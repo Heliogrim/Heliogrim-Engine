@@ -37,7 +37,7 @@ bool service::isActorKey(ref<const ComponentKey> key_) noexcept {
 }
 
 ptr<Actor> service::resolveActor(ref<const ComponentKey> key_) {
-	if (key_.serial != invalidSerial) {
+	if (key_.serial != invalidSerial || key_ == ComponentKey {}) {
 		return nullptr;
 	}
 

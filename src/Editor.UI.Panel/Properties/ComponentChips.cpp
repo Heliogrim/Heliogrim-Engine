@@ -26,6 +26,8 @@ namespace {
 
 	[[nodiscard]] sptr<Widget> makeRow(ref<const ComponentChipsOptions> options_);
 
+	[[nodiscard]] sptr<ClickChip> makeAddChip(ref<const ComponentChipsOptions> options_);
+
 	void updateChips(
 		ref<Chips> chips_,
 		ref<uikit::OverflowRow> row_,
@@ -71,7 +73,7 @@ namespace {
 			"panel.actor"
 		);
 		auto more = makeMoreChip({});
-		auto row = uikit::makeOverflowRow(more);
+		auto row = uikit::makeOverflowRow(more, makeAddChip(options_));
 		/* The row holds the chip as long as it reports. */
 		row->onOverflow = [more = more.get()](const u32 hidden_, const bool currentHidden_) {
 			more->setLabel(String { std::format("+{} \u25BE", hidden_) });
@@ -99,6 +101,36 @@ namespace {
 		padded->set<attr::BoxLayout::widthGrow>(1.F);
 		padded->addChild(::hg::move(row));
 		return padded;
+	}
+
+	sptr<ClickChip> makeAddChip(ref<const ComponentChipsOptions> options_) {
+
+		auto add = makeClickChip("Add", {}, "panel.add");
+		add->setEnabled(false);
+		watch(
+			*add,
+			"tooltip",
+			options_.actorKey,
+			[chip = wptr<ClickChip> { add }, tooltips = options_.tooltips](ref<const engine::acs::ComponentKey> key_) {
+				const auto target = chip.lock();
+				const auto service = tooltips.lock();
+				if (target == nullptr || service == nullptr) {
+					return;
+				}
+
+				const auto* const actor = service::resolveActor(key_);
+				const auto fixed = actor != nullptr && actor->getArchetype() != nullptr;
+				service->attach(
+					target,
+					uikit::TooltipContent {
+						.text = fixed ?
+							"This kind of actor has a fixed set of components." :
+							"Adding components is not available here yet."
+					}
+				);
+			}
+		);
+		return add;
 	}
 
 	void updateChips(
