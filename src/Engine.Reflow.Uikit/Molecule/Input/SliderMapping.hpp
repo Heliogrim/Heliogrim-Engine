@@ -27,6 +27,17 @@ namespace hg::engine::reflow::uikit {
 		const SliderScale scale_
 	);
 
+	/** span_ with both ends clamped into limits_. */
+	[[nodiscard]] extern math::dvec2 spanWithin(ref<const math::dvec2> span_, ref<const math::dvec2> limits_);
+
+	/** Where Home or End takes value_: the limit, at an endless one the end of the span unless value_ is beyond it. */
+	[[nodiscard]] extern f64 edgeValue(
+		const f64 value_,
+		ref<const math::dvec2> limits_,
+		ref<const math::dvec2> span_,
+		const bool upper_
+	);
+
 	/** A limit no track can draw, at least the largest f32. */
 	[[nodiscard]] extern bool isEndless(const f64 limit_);
 }

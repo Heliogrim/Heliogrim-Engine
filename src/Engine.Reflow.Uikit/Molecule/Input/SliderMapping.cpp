@@ -68,6 +68,24 @@ f64 uikit::steppedValue(
 	return math::clamp(from + steps_ * size, span_.x, span_.y);
 }
 
+math::dvec2 uikit::spanWithin(ref<const math::dvec2> span_, ref<const math::dvec2> limits_) {
+	return { math::clamp(span_.x, limits_.x, limits_.y), math::clamp(span_.y, limits_.x, limits_.y) };
+}
+
+f64 uikit::edgeValue(
+	const f64 value_,
+	ref<const math::dvec2> limits_,
+	ref<const math::dvec2> span_,
+	const bool upper_
+) {
+
+	if (upper_) {
+		return isEndless(limits_.y) ? std::max(value_, span_.y) : limits_.y;
+	}
+
+	return isEndless(limits_.x) ? std::min(value_, span_.x) : limits_.x;
+}
+
 bool uikit::isEndless(const f64 limit_) {
 	return std::abs(limit_) >= static_cast<f64>(std::numeric_limits<f32>::max());
 }

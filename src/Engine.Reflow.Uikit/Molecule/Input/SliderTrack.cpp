@@ -2,6 +2,7 @@
 
 #include "SliderHandle.hpp"
 #include "TextEditInternal.hpp"
+#include "../../UikitComponentNames.hpp"
 #include "../../Desc/Surface.hpp"
 
 import Engine.Common;
@@ -400,6 +401,19 @@ SharedPtr<uikit::SliderTrack> uikit::makeSliderTrack(ref<const SliderTrackNames>
 	auto track = make_sptr<SliderTrack>(names_, handles_);
 	track->build();
 	return track;
+}
+
+SharedPtr<uikit::SliderTrack> uikit::makeInputSliderTrack(const u32 handles_) {
+	return makeSliderTrack(
+		{
+			.track = UikitComponentNames::sliderTrack,
+			.bar = UikitComponentNames::sliderBar,
+			.fills = { UikitComponentNames::sliderFill },
+			.handle = UikitComponentNames::sliderHandle,
+			.handleMixed = UikitComponentNames::sliderHandleMixed
+		},
+		handles_
+	);
 }
 
 /**/

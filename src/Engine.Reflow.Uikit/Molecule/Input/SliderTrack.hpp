@@ -134,4 +134,7 @@ namespace hg::engine::reflow::uikit {
 	};
 
 	[[nodiscard]] extern SharedPtr<SliderTrack> makeSliderTrack(ref<const SliderTrackNames> names_, const u32 handles_);
+
+	/** A track with one fill and the component styles of the slider inputs. */
+	[[nodiscard]] extern SharedPtr<SliderTrack> makeInputSliderTrack(const u32 handles_);
 }
