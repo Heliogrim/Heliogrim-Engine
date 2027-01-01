@@ -6,6 +6,7 @@
 
 #include "Arguments.hpp"
 
+import Editor.Agent.Commands;
 import Editor.Core;
 import Engine.Cli;
 import Engine.Common;
@@ -64,6 +65,11 @@ int main_impl(const int argc_, char** argv_) {
 	 * Boot Engine
 	 */
 	engine->preInit();
+	/* added here, not in Editor.Boot: test executables link that, and only the editor may reach the agent bundles */
+	const auto added = engine->getModules().addSubModule(make_uptr<editor::agent::AgentModule>(*engine.get()));
+	if (added != engine::core::DependencyValidationResult::eSuccess) {
+			::hg::Logger::warn("Agent interface is off: its sub-module could not be added");
+		}
 	engine->init();
 	engine->postInit();
 
