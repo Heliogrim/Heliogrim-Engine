@@ -26,6 +26,7 @@ uikit::SliderTrack::SliderTrack(ref<const SliderTrackNames> names_, const u32 ha
 	_bounds(handles_, std::pair { 0., 1. }),
 	_drag(),
 	_locked(false),
+	_used(handles_),
 	_bar(),
 	_fillSurfaces(),
 	_handles(),
@@ -58,6 +59,25 @@ void uikit::SliderTrack::setFill(const u32 fill_, const f64 low_, const f64 high
 void uikit::SliderTrack::setBounds(const u32 handle_, const f64 low_, const f64 high_) {
 	const auto low = unit(low_);
 	_bounds[handle_] = { low, std::max(low, unit(high_)) };
+}
+
+void uikit::SliderTrack::setUsed(const u32 handles_) {
+
+	if (_used == handles_) {
+		return;
+	}
+
+	_used = handles_;
+	for (u32 i = 0u; i < _handles.size(); ++i) {
+		if (i < _used) {
+			_handles[i]->state().set(WidgetStateFlagBits::eVisible);
+
+		} else {
+			_handles[i]->state().unset(WidgetStateFlagBits::eVisible);
+		}
+	}
+
+	markAsPending(true, true);
 }
 
 void uikit::SliderTrack::setMixed(const u32 handle_, const bool mixed_) {
@@ -101,6 +121,11 @@ SharedPtr<uikit::SliderHandle> uikit::SliderTrack::handle(const u32 index_) cons
 f32 uikit::SliderTrack::travel() const noexcept {
 	const auto size = layout::outerToInnerSize(getLayoutAttributes(), getLayoutState().layoutSize);
 	return std::max(size.x - handleWidth(), 0.F);
+}
+
+f32 uikit::SliderTrack::centreOf(const f64 position_) const noexcept {
+	const auto left = layout::outerToInnerOffset(getLayoutAttributes(), getLayoutState().layoutOffset).x;
+	return left + handleWidth() / 2.F + static_cast<f32>(position_) * travel();
 }
 
 void uikit::SliderTrack::onStyleStatesChanged() {
@@ -251,15 +276,10 @@ f32 uikit::SliderTrack::handleWidth() const noexcept {
 	return std::max(_handles.front()->getLayoutState().computeSize.x, 0.F);
 }
 
-f32 uikit::SliderTrack::centreOf(const f64 position_) const noexcept {
-	const auto left = layout::outerToInnerOffset(getLayoutAttributes(), getLayoutState().layoutOffset).x;
-	return left + handleWidth() / 2.F + static_cast<f32>(position_) * travel();
-}
-
 u32 uikit::SliderTrack::pickHandle(const f32 x_) const noexcept {
 
 	u32 nearest = 0u;
-	for (u32 i = 1u; i < _positions.size(); ++i) {
+	for (u32 i = 1u; i < _used; ++i) {
 		if (std::abs(x_ - centreOf(_positions[i])) < std::abs(x_ - centreOf(_positions[nearest]))) {
 			nearest = i;
 		}
@@ -267,7 +287,7 @@ u32 uikit::SliderTrack::pickHandle(const f32 x_) const noexcept {
 
 	// The last handle at the same place, the side of the press picks between the two
 	auto upper = nearest;
-	for (u32 i = nearest + 1u; i < _positions.size(); ++i) {
+	for (u32 i = nearest + 1u; i < _used; ++i) {
 		if (centreOf(_positions[i]) == centreOf(_positions[nearest])) {
 			upper = i;
 		}

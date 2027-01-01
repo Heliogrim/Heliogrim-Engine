@@ -185,6 +185,8 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto cascadeSegmentFarAlt = "cascade-segment-far-alt"sv;
 		constexpr static auto cascadeBorder = "cascade-border"sv;
 		constexpr static auto cascadeBorderMixed = "cascade-border-mixed"sv;
+		constexpr static auto cascadeLabel = "cascade-label"sv;
+		constexpr static auto cascadeEndText = "cascade-end-text"sv;
 
 		constexpr static auto dialogScrim = "dialog-scrim"sv;
 		constexpr static auto dialogCard = "dialog-card"sv;

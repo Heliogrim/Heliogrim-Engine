@@ -1,10 +1,15 @@
 #include "CascadeSplit.hpp"
 
 #include <Engine.Common/Math/MathDefaultDefine.hpp>
+#include <Engine.Reflow/Widget/SettleEdits.hpp>
 
+#include "SliderHandle.hpp"
 #include "SliderMapping.hpp"
 #include "../../UikitComponentNames.hpp"
+#include "../../Atom/Text.hpp"
+#include "../../Atom/Layout/HorizontalLayout.hpp"
 #include "../../Atom/Layout/VerticalLayout.hpp"
+#include "../../Desc/Surface.hpp"
 
 import Engine.Common;
 import Engine.Graphics;
@@ -43,14 +48,30 @@ uikit::CascadeSplit::CascadeSplit(
 		CascadeSplitDataAttributes { spaced(near_, far_, 0.5F, count_) }
 	),
 	_blend(hg::move(blend_)),
+	_labels(make_sptr<CascadeLabels>(clone(track_))),
 	_near(near_),
 	_far(far_),
 	_count(count_) {
 
 	// The blend goes below the track, which the base has taken as its only content
 	auto column = make_sptr<VerticalLayout>();
+	// The words at the ends of the blend
+	const auto ends = make_sptr<HorizontalLayout>();
+	const auto word = [&ends](const StringView text_) {
+		auto text = make_sptr<Text>(ReflowClassList { UikitComponentNames::cascadeEndText }, nullptr);
+		text->setText(string { text_ });
+		ends->addChild(text);
+	};
+	word("Linear"sv);
+	ends->addChild(makeSpacer(UikitComponentNames::sliderGap));
+	ends->addChild(_blend);
+	ends->addChild(makeSpacer(UikitComponentNames::sliderGap));
+	word("Log"sv);
+
+	_labels->build();
 	column->addChild(track_);
-	column->addChild(_blend);
+	column->addChild(_labels);
+	column->addChild(ends);
 	_children.setChild(column);
 }
 
@@ -62,6 +83,34 @@ string uikit::CascadeSplit::getTag() const noexcept {
 
 uikit::CascadeSplit::value_type uikit::CascadeSplit::value() const noexcept {
 	return taken(SliderInput::value());
+}
+
+SharedPtr<uikit::Text> uikit::CascadeSplit::label(const u32 index_) const {
+	return _labels->label(index_);
+}
+
+void uikit::CascadeSplit::setRange(const f32 near_, const f32 far_) {
+	checkArguments(near_, far_, _count);
+	if (near_ == _near && far_ == _far) {
+		return;
+	}
+
+	// The handler of the eCancel may drop the widget, or set the other property
+	const auto self = shared_from_this();
+	settleEdit();
+	respace(near_, far_, _count);
+}
+
+void uikit::CascadeSplit::setCount(const u32 count_) {
+	checkArguments(_near, _far, count_);
+	if (count_ == _count) {
+		return;
+	}
+
+	// The handler of the eCancel may drop the widget, or set the other property
+	const auto self = shared_from_this();
+	settleEdit();
+	respace(_near, _far, count_);
 }
 
 void uikit::CascadeSplit::setValue(const value_type next_) {
@@ -88,7 +137,8 @@ void uikit::CascadeSplit::setDefaultValue(Opt<value_type> default_) {
 void uikit::CascadeSplit::setMixed(const bool mixed_) {
 
 	_mixed = mixed_;
-	for (u32 border = 0u; border + 1u < _count; ++border) {
+	// Also the handles not in use, a new count shows them
+	for (u32 border = 0u; border < 3u; ++border) {
 		_track->setMixed(border, mixed_);
 	}
 
@@ -255,6 +305,25 @@ void uikit::CascadeSplit::commitKey(const u32 border_, const f64 requested_) {
 	send(next, InputChangePhase::eCommit);
 }
 
+void uikit::CascadeSplit::respace(const f32 near_, const f32 far_, const u32 count_) {
+
+	_near = near_;
+	_far = far_;
+	_count = count_;
+	_track->setUsed(count_ - 1u);
+
+	if (_default != None) {
+		SliderInput::setDefaultValue(spaced(near_, far_, _default->lambda, count_));
+	}
+	write(spaced(near_, far_, value().lambda, count_));
+
+	// Last, so a blur listener sees a finished split and may call a setter or drop it
+	const auto kept = _track->handle(0u);
+	for (u32 unused = count_ - 1u; unused < 3u; ++unused) {
+		moveFocusOut(_track->handle(unused), kept);
+	}
+}
+
 void uikit::CascadeSplit::write(const value_type next_) {
 
 	getDataAttributes().update<attr::InputData::value>(next_);
@@ -292,49 +361,67 @@ void uikit::CascadeSplit::showValue() {
 }
 
 void uikit::CascadeSplit::showFills() {
-	for (u32 segment = 0u; segment < _count; ++segment) {
+	for (u32 segment = 0u; segment < 4u; ++segment) {
+		const auto used = segment < _count;
 		_track->setFill(
 			segment,
-			segment == 0u ? 0.0 : _track->position(segment - 1u),
-			segment + 1u == _count ? 1.0 : _track->position(segment)
+			not used || segment == 0u ? 0.0 : _track->position(segment - 1u),
+			not used ? 0.0 : segment + 1u == _count ? 1.0 : _track->position(segment)
 		);
 	}
+	showLabels();
+}
+
+void uikit::CascadeSplit::showLabels() {
+
+	const auto shown = value();
+	std::array<f32, 5> metres { _near };
+	for (u32 border = 0u; border + 1u < _count; ++border) {
+		metres[border + 1u] = shown.borders[border];
+	}
+	metres[_count] = _far;
+
+	_labels->show(std::span { metres }.first(_count + 1u));
 }
 
 SharedPtr<uikit::CascadeSplit> uikit::makeCascadeSplit(const f32 near_, const f32 far_, const u32 count_) {
 
 	checkArguments(near_, far_, count_);
 
-	auto fills = Vector<StringView> {};
-	for (const auto name : {
-		UikitComponentNames::cascadeSegment,
-		UikitComponentNames::cascadeSegmentAlt,
-		UikitComponentNames::cascadeSegmentFar,
-		UikitComponentNames::cascadeSegmentFarAlt
-	}) {
-		if (fills.size() < count_) {
-			fills.emplace_back(name);
-		}
-	}
-
+	// Built for four cascades, what a smaller count leaves over is hidden
 	auto track = makeSliderTrack(
 		SliderTrackNames {
 			.track = UikitComponentNames::cascadeTrack,
 			.bar = UikitComponentNames::cascadeAxis,
-			.fills = hg::move(fills),
+			.fills = {
+				UikitComponentNames::cascadeSegment,
+				UikitComponentNames::cascadeSegmentAlt,
+				UikitComponentNames::cascadeSegmentFar,
+				UikitComponentNames::cascadeSegmentFarAlt
+			},
 			.handle = UikitComponentNames::cascadeBorder,
 			.handleMixed = UikitComponentNames::cascadeBorderMixed
 		},
-		count_ - 1u
+		3u
 	);
+	track->setUsed(count_ - 1u);
 	auto blend = makeSlider();
 	blend->getDataAttributes().update<attr::InputData::precision>(InputFloatPrecision::eF32);
 
 	auto result = make_sptr<CascadeSplit>(clone(track), clone(blend), near_, far_, count_);
 	const auto column = result->_children.getChild();
 	column->setParent(result);
-	track->setParent(column);
-	blend->setParent(column);
+	for (const auto& row : *column->children()) {
+		row->setParent(column);
+		if (row != track) {
+			for (const auto& child : *row->children()) {
+				child->setParent(row);
+			}
+		}
+	}
+
+	// As a tick, a layout may come before the first one
+	result->showValue();
 
 	// Held during the call, a listener may drop the split
 	const auto weak = wptr<CascadeSplit> { result };

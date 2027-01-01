@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CascadeLabels.hpp"
 #include "CascadeSplitValue.hpp"
 #include "Slider.hpp"
 
@@ -10,7 +11,6 @@ import std;
 #endif
 
 namespace hg::engine::reflow::uikit {
-
 	struct CascadeSplitDataAttributes final :
 		public engine::reflow::DataAttributes<
 			engine::reflow::NamedAttribute<
@@ -51,6 +51,7 @@ namespace hg::engine::reflow::uikit {
 
 	private:
 		SharedPtr<Slider> _blend;
+		SharedPtr<CascadeLabels> _labels;
 		::hg::f32 _near;
 		::hg::f32 _far;
 		::hg::u32 _count;
@@ -60,7 +61,16 @@ namespace hg::engine::reflow::uikit {
 
 		[[nodiscard]] value_type value() const noexcept override;
 
+		/** 0 is near, the count of cascades is far. */
+		[[nodiscard]] SharedPtr<Text> label(const ::hg::u32 index_) const;
+
 		void setSpan(ref<const math::dvec2>) = delete;
+
+		/** A new range or count cancels an open gesture and writes the borders of the formula, without an event. */
+		void setRange(const ::hg::f32 near_, const ::hg::f32 far_);
+
+		/** 2 to 4 cascades, else as setRange(). */
+		void setCount(const ::hg::u32 count_);
 
 		/** As SliderInput::setValue(), also for a drag of the blend. */
 		void setValue(const value_type next_);
@@ -109,11 +119,15 @@ namespace hg::engine::reflow::uikit {
 		// One gesture with a single eCommit
 		void commitKey(const ::hg::u32 border_, const ::hg::f64 requested_);
 
+		void respace(const ::hg::f32 near_, const ::hg::f32 far_, const ::hg::u32 count_);
+
 		void write(const value_type next_) override;
 
 		void showValue() override;
 
 		void showFills();
+
+		void showLabels();
 	};
 
 	/** 2 to 4 cascades between near_ and far_, with 0 < near_ < far_. */

@@ -4,8 +4,10 @@
 
 #include "DeathProbe.hpp"
 #include "SliderFixture.hpp"
+#include "TestWindowManager.hpp"
 
 import Engine.Common;
+import Engine.Graphics;
 import Engine.Input;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
@@ -27,6 +29,17 @@ namespace hg::test {
 
 		// The borders by the formula, near 0.5 and far 320, four cascades
 		[[nodiscard]] uikit::CascadeSplitValue formula(const f32 lambda_);
+
+		// The value the setters write
+		[[nodiscard]] uikit::CascadeSplitValue spacedBy(const f32 far_, const f32 lambda_, const u32 count_);
+
+		// Notes on its death where the first border of the track was by then
+		struct RespaceProbe {
+			sptr<SliderTrack> track {};
+			f64& positionAtDeath;
+
+			~RespaceProbe();
+		};
 
 		struct CascadeSplit :
 			public ReflowModule::SliderFixture<Sent> {
@@ -66,6 +79,8 @@ namespace hg::test {
 			/** Moves a border by offset_ px and releases it. */
 			void pull(const u32 border_, const s32 offset_);
 
+			/** Borders, handles in use and labels of lambda 0.5 and near 0.5. */
+			void expectSpaced(const f32 far_, const u32 count_) const;
 		};
 	}
 
@@ -542,6 +557,400 @@ namespace hg::test {
 		EXPECT_EQ(split->blend()->value(), 0.25);
 	}
 
+	TEST_F(CascadeSplit, RangeAndCountFollowTheFormula) {
+
+		split->setDefaultValue(split->value());
+		EXPECT_FALSE(split->isChanged());
+
+		split->setRange(0.5F, 100.F);
+		EXPECT_EQ(split->value(), spacedBy(100.F, 0.5F, 4u));
+		EXPECT_FALSE(split->isChanged());
+
+		split->setCount(3u);
+		EXPECT_EQ(split->value(), spacedBy(100.F, 0.5F, 3u));
+		EXPECT_FALSE(split->isChanged());
+
+		split->setCount(4u);
+		EXPECT_EQ(split->value(), spacedBy(100.F, 0.5F, 4u));
+		EXPECT_TRUE(sent.empty());
+	}
+
+	TEST_F(CascadeSplit, SameRangeKeepsMovedBorders) {
+
+		pull(1u, 20);
+		const auto moved = split->value();
+
+		split->setRange(0.5F, 320.F);
+		split->setCount(4u);
+		EXPECT_EQ(split->value(), moved);
+	}
+
+	TEST_F(CascadeSplit, LabelsShowWholeMetres) {
+
+		const std::array<StringView, 5> expected { "0", "41", "86", "152", "320 m" };
+		for (u32 i = 0u; i < 5u; ++i) {
+			EXPECT_EQ(split->label(i)->getText(), expected[i]);
+		}
+
+		// A label is no control
+		const auto start = split->value();
+		const auto& state = split->label(2u)->getLayoutState();
+		const auto x = static_cast<s32>(state.layoutOffset.x + state.layoutSize.x / 2.F);
+		const auto y = static_cast<s32>(state.layoutOffset.y + state.layoutSize.y / 2.F);
+		press(x, y);
+		release(x, y);
+		EXPECT_EQ(split->value(), start);
+		EXPECT_TRUE(sent.empty());
+		EXPECT_FALSE(split->label(2u)->isFocusable());
+
+		split->setRange(0.5F, 100.F);
+		EXPECT_EQ(split->label(4u)->getText(), "100 m");
+		split->setCount(2u);
+		EXPECT_EQ(split->label(2u)->getText(), "100 m");
+		EXPECT_EQ(split->label(3u)->getText(), "");
+		EXPECT_EQ(split->label(4u)->getText(), "");
+	}
+
+	TEST_F(CascadeSplit, OverlappingLabelsHide) {
+
+		const auto centre = [](ref<const sptr<uikit::Text>> label_) {
+			const auto& state = label_->getLayoutState();
+			return state.layoutOffset.x + state.layoutSize.x / 2.F;
+		};
+		const auto& axis = split->track()->getLayoutState();
+
+		for (u32 i = 0u; i < 5u; ++i) {
+			EXPECT_TRUE(split->label(i)->state().isVisible()) << i;
+		}
+		for (u32 i = 0u; i < 3u; ++i) {
+			EXPECT_NEAR(centre(split->label(i + 1u)), static_cast<f32>(borderX(i)), 1.F) << i;
+		}
+		EXPECT_EQ(split->label(0u)->getLayoutState().layoutOffset.x, axis.layoutOffset.x);
+		EXPECT_EQ(centre(split->label(4u)) + 15.F, axis.layoutOffset.x + axis.layoutSize.x);
+		const auto rowBottom = blendY();
+
+		show(spacedBy(320.F, 1.F, 4u));
+		constexpr std::array shown { true, false, false, true, true };
+		for (u32 i = 0u; i < 5u; ++i) {
+			EXPECT_EQ(split->label(i)->state().isVisible(), shown[i]) << i;
+		}
+		EXPECT_EQ(blendY(), rowBottom);
+
+		// A border label gives way to the far one
+		show({ { 41.F, 86.F, 319.F }, 0.5F });
+		EXPECT_FALSE(split->label(3u)->state().isVisible());
+		EXPECT_TRUE(split->label(4u)->state().isVisible());
+	}
+
+	TEST_F(CascadeSplit, LabelsFollowALiveDrag) {
+
+		const auto x = borderX(1u);
+		press(x, borderY());
+		drag(x + 20, borderY());
+		tick(window);
+		EXPECT_EQ(split->label(2u)->getText(), std::format("{:.0f}", split->value().borders[1]));
+		const auto& state = split->label(2u)->getLayoutState();
+		EXPECT_NEAR(state.layoutOffset.x + state.layoutSize.x / 2.F, static_cast<f32>(x + 20), 1.F);
+		release(x + 20, borderY());
+	}
+
+	TEST_F(CascadeSplit, LabelsFollowWithinOneMetre) {
+
+		// About 30 px to a metre, so the drag keeps the text
+		attach(0.5F, 10.F, 4u, 300.F);
+		const auto row = split->label(2u)->parent();
+		const auto text = string { split->label(2u)->getText() };
+		const auto centre = [this]() {
+			const auto& state = split->label(2u)->getLayoutState();
+			return state.layoutOffset.x + state.layoutSize.x / 2.F;
+		};
+
+		const auto x = borderX(1u);
+		press(x, borderY());
+		drag(x + 5, borderY());
+		tick(window);
+		EXPECT_EQ(split->label(2u)->getText(), text);
+		EXPECT_NEAR(centre(), static_cast<f32>(x + 5), 1.F);
+
+		release(x + 5, borderY());
+		EXPECT_NEAR(centre(), static_cast<f32>(x + 5), 1.F);
+
+		split->tick();
+		EXPECT_FALSE(row->state().isAnyPending());
+	}
+
+	TEST_F(CascadeSplit, LabelsAreFilledBeforeTheFirstTick) {
+
+		const auto fresh = makeCascadeSplit(0.5F, 320.F, 4u);
+		EXPECT_EQ(fresh->label(0u)->getText(), "0");
+		EXPECT_EQ(fresh->label(4u)->getText(), "320 m");
+
+		fresh->label(0u)->parent()->applyLayout(state);
+		EXPECT_TRUE(fresh->label(0u)->state().isVisible());
+	}
+
+	TEST_F(CascadeSplit, ABlurListenerMayCallASetter) {
+
+		struct Case {
+			std::function<void(uikit::CascadeSplit&)> inner {};
+			f32 far = 320.F;
+			u32 count = 2u;
+		};
+
+		const std::array<Case, 2> cases {
+			Case { [](uikit::CascadeSplit& split_) { split_.setCount(4u); }, 320.F, 4u },
+			Case { [](uikit::CascadeSplit& split_) { split_.setRange(0.5F, 100.F); }, 100.F, 2u }
+		};
+
+		TestWindowManager::install(window);
+		for (const auto& entry : cases) {
+
+			attach(0.5F, 320.F, 4u, 331.5F);
+			focusBorder(2u);
+
+			auto runs = 0;
+			::hg::discard = split->track()->handle(2u)->onBlur([this, &entry, &runs](ref<const FocusEvent>) {
+				if (runs++ == 0) {
+					entry.inner(*split);
+				}
+				return EventResponse::eUnhandled;
+			});
+
+			split->setCount(2u);
+			tick(window);
+
+			EXPECT_GT(runs, 0);
+			expectSpaced(entry.far, entry.count);
+		}
+		TestWindowManager::uninstall(window);
+	}
+
+	TEST_F(CascadeSplit, ABlurListenerMayRemoveTheHandleWhichTakesTheFocus) {
+
+		TestWindowManager::install(window);
+		focusBorder(2u);
+		::hg::discard = split->track()->handle(2u)->onBlur([this](ref<const FocusEvent>) {
+			split->setCount(2u);
+			return EventResponse::eUnhandled;
+		});
+
+		split->setCount(3u);
+		tick(window);
+
+		EXPECT_TRUE(split->track()->handle(0u)->state().isFocus());
+		EXPECT_FALSE(split->track()->handle(1u)->state().isFocus());
+		TestWindowManager::uninstall(window);
+	}
+
+	TEST_F(CascadeSplit, AScopeForgetsARemovedHandle) {
+
+		const auto scope = make_sptr<FocusScope>(FocusScopeKind::ePanel);
+		mount(scope);
+		scope->setContent(provider);
+		tick(window);
+		focusBorder(2u);
+		ASSERT_EQ(scope->remembered(), split->track()->handle(2u));
+		router.focus(window, window);
+
+		split->setCount(2u);
+
+		EXPECT_EQ(scope->remembered(), nullptr);
+	}
+
+	TEST_F(CascadeSplit, TheBlendStandsBetweenGaps) {
+
+		const auto& ends = *split->blend()->parent()->children();
+		ASSERT_EQ(ends.size(), 5u);
+		EXPECT_EQ(ends[2], split->blend());
+	}
+
+	TEST_F(CascadeSplit, ABlurListenerMayDropTheSplit) {
+
+		TestWindowManager::install(window);
+		focusBorder(2u);
+
+		const auto track = split->track();
+		const auto label = split->label(2u);
+		const auto beyond = split->label(3u);
+		const auto weak = wptr<uikit::CascadeSplit> { split };
+		auto runs = 0;
+		::hg::discard = track->handle(2u)->onBlur([this, &label, &runs](ref<const FocusEvent>) {
+			// All is written before the focus moves
+			EXPECT_EQ(label->getText(), "320 m");
+			++runs;
+			provider->setChild(makeCascadeSplit(0.5F, 320.F, 2u));
+			split = nullptr;
+			return EventResponse::eUnhandled;
+		});
+
+		const auto raw = split.get();
+		raw->setCount(2u);
+
+		EXPECT_EQ(runs, 1);
+		EXPECT_TRUE(weak.expired());
+		EXPECT_FALSE(track->handle(1u)->state().isVisible());
+		EXPECT_NEAR(track->position(0u), (spacedBy(320.F, 0.5F, 2u).borders[0] - 0.5F) / 319.5F, 1e-5);
+		EXPECT_EQ(label->getText(), "320 m");
+		EXPECT_EQ(beyond->getText(), "");
+		TestWindowManager::uninstall(window);
+	}
+
+	TEST_F(CascadeSplit, SettersKeepAChangeOfTheListener) {
+
+		const std::array<std::pair<std::function<void()>, std::function<void()>>, 2> cases {
+			std::pair<std::function<void()>, std::function<void()>> {
+				[this]() { split->setRange(0.5F, 100.F); },
+				[this]() { split->setCount(3u); }
+			},
+			std::pair<std::function<void()>, std::function<void()>> {
+				[this]() { split->setCount(3u); },
+				[this]() { split->setRange(0.5F, 100.F); }
+			}
+		};
+
+		for (const auto& [outer, inner] : cases) {
+
+			attach(0.5F, 320.F, 4u, 331.5F);
+			const auto x = borderX(1u);
+			press(x, borderY());
+			drag(x + 20, borderY());
+			then = [&inner](const InputChangePhase phase_) {
+				if (phase_ == InputChangePhase::eCancel) {
+					inner();
+				}
+			};
+
+			outer();
+			then = {};
+			tick(window);
+
+			expectSpaced(100.F, 3u);
+			release(x + 20, borderY());
+		}
+	}
+
+	TEST_F(CascadeSplit, SettersCancelTheGestureFirst) {
+
+		const auto start = split->value();
+
+		press(blendX(0.5), blendY());
+		drag(blendX(0.8), blendY());
+		split->setRange(0.5F, 100.F);
+		EXPECT_EQ(count(InputChangePhase::eCancel), 1);
+		EXPECT_EQ(sent.back().value, start);
+		EXPECT_EQ(split->value(), spacedBy(100.F, 0.5F, 4u));
+		release(blendX(0.8), blendY());
+
+		const auto x = borderX(1u);
+		press(x, borderY());
+		drag(x + 20, borderY());
+		split->setCount(3u);
+		EXPECT_EQ(count(InputChangePhase::eCancel), 2);
+		EXPECT_EQ(sent.back().value, spacedBy(100.F, 0.5F, 4u));
+		EXPECT_EQ(split->value(), spacedBy(100.F, 0.5F, 3u));
+		release(x + 20, borderY());
+		EXPECT_EQ(count(InputChangePhase::eCommit), 0);
+	}
+
+	TEST_F(CascadeSplit, SettersOutliveADroppingHandler) {
+
+		const std::array<std::function<void(uikit::CascadeSplit&)>, 2> setters {
+			[](uikit::CascadeSplit& split_) { split_.setRange(0.5F, 100.F); },
+			[](uikit::CascadeSplit& split_) { split_.setCount(2u); }
+		};
+
+		for (const auto& setter : setters) {
+
+			attach(0.5F, 320.F, 4u, 331.5F);
+			sent.clear();
+			const auto x = borderX(1u);
+			press(x, borderY());
+			drag(x + 20, borderY());
+
+			const auto before = split->track()->position(0u);
+			auto positionAtDeath = before;
+			::hg::discard = split->onInputChange(
+				[probe = make_sptr<RespaceProbe>(split->track(), positionAtDeath)](ref<const InputChangeEvent>) {
+					return EventResponse::eUnhandled;
+				}
+			);
+			const auto weak = wptr<uikit::CascadeSplit> { split };
+			then = [this](const InputChangePhase phase_) {
+				if (phase_ == InputChangePhase::eCancel) {
+					provider->setChild(makeCascadeSplit(0.5F, 320.F, 2u));
+					split = nullptr;
+				}
+			};
+
+			const auto raw = split.get();
+			const auto y = borderY();
+			setter(*raw);
+			then = {};
+
+			EXPECT_EQ(count(InputChangePhase::eCancel), 1);
+			EXPECT_TRUE(weak.expired());
+			EXPECT_NE(positionAtDeath, before);
+			release(x + 20, y);
+		}
+	}
+
+	TEST_F(CascadeSplit, ABindingWinsOverTheSetters) {
+
+		const auto boundValue = uikit::CascadeSplitValue { { 40.F, 100.F, 200.F }, 0.25F };
+		auto bound = Signal<uikit::CascadeSplitValue> { boundValue };
+		bindSlot<attr::InputData::value>(*split, bound.source());
+		runBindings();
+		tick(window);
+
+		split->setRange(0.5F, 100.F);
+		EXPECT_EQ(split->value(), spacedBy(100.F, 0.25F, 4u));
+
+		split->setCount(3u);
+		EXPECT_EQ(split->value(), spacedBy(100.F, 0.25F, 3u));
+
+		bound.set({ { 10.F, 20.F, 30.F }, 0.25F });
+		runBindings();
+		tick(window);
+		EXPECT_EQ(split->value().borders[0], 10.F);
+	}
+
+	TEST_F(CascadeSplit, ANotFiniteLambdaGivesNotFiniteBorders) {
+
+		show({ { 40.F, 100.F, 200.F }, std::numeric_limits<f32>::quiet_NaN() });
+		split->setRange(0.5F, 100.F);
+		split->setCount(3u);
+		tick(window);
+		EXPECT_TRUE(std::isnan(split->value().borders[0]));
+		EXPECT_EQ(split->label(1u)->getText(), "nan");
+		EXPECT_EQ(split->label(3u)->getText(), "100 m");
+	}
+
+	TEST_F(CascadeSplit, ARemovedHandleGivesUpFocusAndPresses) {
+
+		TestWindowManager::install(window);
+		focusBorder(2u);
+		const auto x = borderX(2u);
+		const auto third = split->track()->handle(2u);
+		ASSERT_TRUE(third->state().isFocus());
+
+		split->setCount(2u);
+		tick(window);
+		EXPECT_FALSE(third->state().isVisible());
+		EXPECT_FALSE(third->state().isFocus());
+		EXPECT_TRUE(split->track()->handle(0u)->state().isFocus());
+
+		// Where the third handle was
+		const auto before = split->value().borders[0];
+		press(x, borderY());
+		release(x, borderY());
+		EXPECT_GT(split->value().borders[0], before);
+		EXPECT_EQ(split->value().borders[2], 0.F);
+
+		split->setCount(4u);
+		EXPECT_TRUE(third->state().isVisible());
+		TestWindowManager::uninstall(window);
+	}
+
 	/**/
 
 	namespace {
@@ -553,6 +962,18 @@ namespace hg::test {
 				result.borders[i] = lambda_ * (0.5F * std::pow(640.F, p) - linear) + linear;
 			}
 			return result;
+		}
+
+		uikit::CascadeSplitValue spacedBy(const f32 far_, const f32 lambda_, const u32 count_) {
+			auto result = uikit::CascadeSplitValue { {}, lambda_ };
+			for (u32 i = 0u; i + 1u < count_; ++i) {
+				result.borders[i] = ::hg::engine::graphics::cascadeSplitDepth(0.5F, far_, lambda_, i, count_);
+			}
+			return result;
+		}
+
+		RespaceProbe::~RespaceProbe() {
+			positionAtDeath = track->position(0u);
 		}
 
 		void CascadeSplit::SetUp() {
@@ -579,6 +1000,11 @@ namespace hg::test {
 			auto theme = sliderTheme(blendWidth);
 			theme.addComponentStyle(UikitComponentNames::cascadeTrack, sized(axisWidth_, 28.F));
 			theme.addComponentStyle(UikitComponentNames::cascadeBorder, handleStyle());
+
+			auto label = theming::ComponentStyle {};
+			label.box.with<attr::BoxLayout::minWidth>(absolute(30.F));
+			label.box.with<attr::BoxLayout::maxWidth>(absolute(30.F));
+			theme.addComponentStyle(UikitComponentNames::cascadeLabel, hg::move(label));
 
 			useTheme(::hg::move(theme));
 			mount(provider);
@@ -662,6 +1088,25 @@ namespace hg::test {
 			release(x + offset_, borderY());
 		}
 
+		void CascadeSplit::expectSpaced(const f32 far_, const u32 count_) const {
+
+			const auto expected = spacedBy(far_, 0.5F, count_);
+			EXPECT_EQ(split->value(), expected);
+
+			for (u32 i = 0u; i < 3u; ++i) {
+				EXPECT_EQ(split->track()->handle(i)->state().isVisible(), i + 1u < count_) << i;
+			}
+			for (u32 i = 0u; i + 1u < count_; ++i) {
+				const auto depth = expected.borders[i];
+				EXPECT_NEAR(split->track()->position(i), (depth - 0.5F) / (far_ - 0.5F), 1e-5) << i;
+				EXPECT_EQ(split->label(i + 1u)->getText(), std::format("{:.0f}", depth)) << i;
+			}
+			EXPECT_EQ(split->label(count_)->getText(), std::format("{:.0f} m", far_));
+			for (u32 i = count_ + 1u; i < 5u; ++i) {
+				EXPECT_EQ(split->label(i)->getText(), "") << i;
+				EXPECT_FALSE(split->label(i)->state().isVisible()) << i;
+			}
+		}
 	}
 
 	TEST_F(CascadeSplit, ResetEndsAnOpenDrag) {

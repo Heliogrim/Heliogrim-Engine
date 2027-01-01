@@ -52,6 +52,8 @@ namespace hg::engine::reflow::uikit {
 		Vector<std::pair<f64, f64>> _bounds;
 		Opt<Drag> _drag;
 		bool _locked;
+		// The leading handles which are shown and take input
+		u32 _used;
 
 		SharedPtr<Surface> _bar;
 		Vector<SharedPtr<Surface>> _fillSurfaces;
@@ -78,6 +80,9 @@ namespace hg::engine::reflow::uikit {
 
 		void setBounds(const u32 handle_, const f64 low_, const f64 high_);
 
+		/** 1 to all handles, the others are hidden. The caller moves a focus out of those. */
+		void setUsed(const u32 handles_);
+
 		void setMixed(const u32 handle_, const bool mixed_);
 
 		/** No press, no focus and no keys, without the look of a disabled widget. */
@@ -96,6 +101,9 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] f32 travel() const noexcept;
 
 	public:
+		// The x of the centre of a handle at position_
+		[[nodiscard]] f32 centreOf(const f64 position_) const noexcept;
+
 		void onStyleStatesChanged() override;
 
 		void applyLayout(ref<ReflowState> state_) override;
@@ -111,8 +119,6 @@ namespace hg::engine::reflow::uikit {
 		void build();
 
 		[[nodiscard]] f32 handleWidth() const noexcept;
-
-		[[nodiscard]] f32 centreOf(const f64 position_) const noexcept;
 
 		// The handle a press at x_ takes
 		[[nodiscard]] u32 pickHandle(const f32 x_) const noexcept;
