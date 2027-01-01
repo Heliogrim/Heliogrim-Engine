@@ -26,6 +26,35 @@ f32 hg::engine::reflow::advanceTo(const StringView text_, const String::size_typ
 	return sum;
 }
 
+bool hg::engine::reflow::isBreakPoint(const u32 codePoint_) noexcept {
+	return codePoint_ < 0x80u && (std::isspace(static_cast<int>(codePoint_)) || codePoint_ == '-' || codePoint_ == '_');
+}
+
+u32 hg::engine::reflow::lineCount(const StringView text_, const f32 width_, FnRef<f32(u32)> advance_) {
+
+	auto lines = text_.empty() ? u32 { 0u } : u32 { 1u };
+	auto lss = f32 { 0.F };
+	auto fwd = f32 { 0.F };
+
+	for (auto offset = String::size_type { 0uz }; offset < text_.size();) {
+
+		const auto code = decodeUtf8(text_, offset);
+		lss += advance_(code);
+
+		if (wrapsBefore(fwd, lss, width_)) {
+			++lines;
+			fwd = 0.F;
+		}
+
+		if (isBreakPoint(code)) {
+			fwd += lss;
+			lss = 0.F;
+		}
+	}
+
+	return lines;
+}
+
 String::size_type hg::engine::reflow::byteIndexAt(const StringView text_, const f32 x_, ref<const GlyphAdvanceFn> advance_) {
 
 	auto sum = f32 { 0.F };
@@ -47,7 +76,7 @@ String::size_type hg::engine::reflow::byteIndexAt(const StringView text_, const 
 String hg::engine::reflow::ellipsize(const StringView text_, const bool front_, const f32 width_, ref<const GlyphAdvanceFn> advance_) {
 
 	const auto total = advanceTo(text_, text_.size(), advance_);
-	if (total <= width_) {
+	if (fitsWidth(total, width_)) {
 		return String { text_ };
 	}
 

@@ -170,10 +170,6 @@ String::size_type Text::hitIndex(const f32 localX_) const {
 	return byteIndexAt(getDataAttributes().valueOf<attr::TextData::text>(), localX_ - lineShift(*font), advanceOf);
 }
 
-bool Text::isBreakPoint(char ch_) const noexcept {
-	return std::isspace(ch_) || ch_ == '-' || ch_ == '_';
-}
-
 math::fvec2 Text::measure1DimText(ref<const reflow::Font> font_) const {
 
 	const auto& data = getDataAttributes();
@@ -212,7 +208,7 @@ math::fvec2 Text::measure1DimText(ref<const reflow::Font> font_) const {
 		const auto advance = advanceOf(code);
 		sum += advance;
 
-		if (code < 0x80u && isBreakPoint(static_cast<char>(code))) {
+		if (isBreakPoint(code)) {
 			min = std::max(min, fwd);
 			fwd = 0.F;
 			continue;
@@ -268,25 +264,7 @@ f32 Text::measure1CrossDimChunked(ref<const reflow::Font> font_, f32 chunkLimit_
 
 	const auto advanceOf = fontAdvance(font_, style.valueOf<attr::TextStyle::fontSize>());
 
-	auto lines = text.empty() ? 0uL : 1uL;
-	auto lss = f32 { 0.F };
-	auto fwd = f32 { 0.F };
-	for (auto offset = String::size_type { 0uz }; offset < text.size();) {
-
-		const auto code = decodeUtf8(text, offset);
-		const auto advance = advanceOf(code);
-		lss += advance;
-
-		if (fwd > 0.F && fwd + lss > chunkLimit_) {
-			++lines;
-			fwd = 0.F;
-		}
-
-		if (code < 0x80u && isBreakPoint(static_cast<char>(code))) {
-			fwd += lss;
-			lss = 0.F;
-		}
-	}
+	const auto lines = lineCount(text, chunkLimit_, advanceOf);
 
 	/**/
 
@@ -354,7 +332,7 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 	);
 
 	// Note: The drawn line of an ellipsizing text, which the marks and the glyphs share
-	const auto cutsText = ellipsizes() && advanceTo(text, text.size(), advanceOf) > space.x;
+	const auto cutsText = ellipsizes() && not fitsWidth(advanceTo(text, text.size(), advanceOf), space.x);
 	const auto cut = cutsText ?
 		ellipsize(text, style.valueOf<attr::TextStyle::textEllipse>() == attr::TextEllipse::front, space.x, advanceOf) :
 		String {};
@@ -458,9 +436,9 @@ void Text::render(const ptr<ReflowCommandBuffer> cmd_) {
 		const auto idx = offset;
 		const auto code = decodeUtf8(text, offset);
 		const auto advance = advanceOf(code);
-		const auto isBreak = code < 0x80u && isBreakPoint(static_cast<char>(code));
+		const auto isBreak = isBreakPoint(code);
 
-		if (not oneLine && lineFwd > 0.F && lineFwd + wordFwd + advance > space.x) {
+		if (not oneLine && wrapsBefore(lineFwd, wordFwd + advance, space.x)) {
 			renderTextLine(lineIdx, text.substr(lineStartIdx, wordStartIdx - lineStartIdx), lineFwd);
 
 			++lineIdx;
