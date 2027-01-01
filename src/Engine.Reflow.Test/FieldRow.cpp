@@ -148,7 +148,8 @@ namespace hg::test {
 		}
 
 		[[nodiscard]] u64 controlChildren() const {
-			return row->controlColumn()->children()->size();
+			// the control line, and the message line while a message shows
+			return (*row->children())[1uz]->children()->size();
 		}
 	};
 
@@ -172,6 +173,27 @@ namespace hg::test {
 			EXPECT_GT(axis.layoutSize.x, 0.F) << i;
 			EXPECT_LE(axis.layoutOffset.x + axis.layoutSize.x, outer.layoutOffset.x + outer.layoutSize.x) << i;
 		}
+	}
+
+	TEST_F(FieldRow, LabelIsCentredToATallerControl) {
+		const auto control = make_sptr<uikit::VerticalLayout>();
+		control->set<attr::BoxLayout::minHeight>({ ReflowUnitType::eAbsolute, 80.F });
+		const auto tall = uikit::makeFieldRow("Position", Vector<sptr<InputBase>> {}, control);
+		const auto column = make_sptr<uikit::VerticalLayout>();
+		column->addChild(tall);
+		tall->setParent(column);
+		window->setClientSize(math::vec2 { 400.F, 240.F });
+		mount(column);
+		tick(window);
+
+		const auto line = Cast<uikit::VerticalLayout>((*tall->children())[1uz])->children()->front();
+		const auto cell = line->children()->front();
+		const auto& label = (*cell->children()->front()->children())[0uz]->getLayoutState();
+		const auto& outer = control->getLayoutState();
+		ASSERT_GE(outer.layoutSize.y, 80.F);
+		EXPECT_NEAR(
+			label.layoutOffset.y + label.layoutSize.y * 0.5F, outer.layoutOffset.y + outer.layoutSize.y * 0.5F, 0.5F
+		);
 	}
 
 	TEST_F(FieldRow, MessageTakesSpaceOnlyWhenShown) {

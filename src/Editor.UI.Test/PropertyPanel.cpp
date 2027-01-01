@@ -575,6 +575,25 @@ namespace hg::test {
 		EXPECT_EQ(std::ranges::count(shown, "Shadows · Point Light 2"), 1);
 	}
 
+	TEST_F(PropertyPanel, EveryRowCentresItsControl) {
+		showThemed();
+		const auto actor = spawnActor<HierarchyComponent, CameraComponent, PointLightComponent, SpotLightComponent,
+			DirectionalLightComponent, StaticGeometryComponent, SkeletalGeometryComponent, BoxShapeGeometryComponent,
+			SphereShapeGeometryComponent, BoxShapeCollisionComponent, SphereShapeCollisionComponent, SkyboxComponent>();
+		select(actor);
+		for (const auto& header : allOf<eui::FoldHeader>(controller->getView().main)) {
+			Cast<eui::Collapse>(header->parent())->setCollapsed(false);
+		}
+		host->tick();
+		host->reflow();
+
+		const auto rows = allOf<uikit::FieldRow>(controller->getView().main);
+
+		auto measured = 0uz;
+		EXPECT_EQ(offCentreRows(rows, measured), std::vector<std::string> {});
+		EXPECT_GT(measured, 20uz);
+	}
+
 	TEST(SubjectName, NamesEveryComponentType) {
 		using eui::service::componentTypeName;
 		for (const auto& [typeId, name] : std::initializer_list<std::pair<ComponentTypeId, std::string_view>> {

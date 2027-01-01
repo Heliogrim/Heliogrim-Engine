@@ -901,6 +901,9 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		resetText.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, withAlpha(n.n9, 0.F)));
 		theme.addComponentStyle(Names::fieldResetText, ::hg::move(resetText));
 
+		addSpace(theme, clear, Names::fieldRowControl, 0.F, sz.fieldHostHeight);
+		addSpace(theme, clear, Names::fieldRowMessageIndent, sz.fieldRowLabelWidth + sz.fieldRowGap, None);
+
 		auto rowLabel = surface(clear, 0.F);
 		fixedSize(rowLabel, sz.fieldRowLabelWidth, sz.fieldHostHeight);
 		theme.addComponentStyle(Names::fieldRowLabel, ::hg::move(rowLabel));

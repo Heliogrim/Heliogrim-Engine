@@ -208,6 +208,72 @@ namespace hg::test {
 		return result;
 	}
 
+	/* The top and bottom of what root_ paints: its outermost surfaces, itself without one. */
+	[[nodiscard]] inline math::vec2 paintedSpan(ref<const sptr<engine::reflow::Widget>> root_) {
+		const auto spanOf = [](const auto& widget_) {
+			const auto& state = widget_->getLayoutState();
+			return math::vec2 { state.layoutOffset.y, state.layoutOffset.y + state.layoutSize.y };
+		};
+
+		auto result = Opt<math::vec2> {};
+		const auto visit = [&](const auto& self_, const sptr<engine::reflow::Widget>& widget_) -> void {
+			if (widget_ == nullptr || not widget_->state().isVisible() || widget_->getLayoutState().layoutSize.y <= 0.F) {
+				return;
+			}
+
+			if (Cast<engine::reflow::uikit::Surface>(widget_) != nullptr) {
+				const auto span = spanOf(widget_);
+				result = result == None ? span : math::vec2 { std::min(result->x, span.x), std::max(result->y, span.y) };
+				return;
+			}
+
+			if (const auto children = widget_->children()) {
+				for (const auto& child : *children) {
+					self_(self_, child);
+				}
+			}
+		};
+		visit(visit, root_);
+
+		return result == None ? spanOf(root_) : *result;
+	}
+
+	/* The field rows without a height, or whose control is not in the middle of the label cell. */
+	[[nodiscard]] inline std::vector<std::string> offCentreRows(
+		ref<const std::vector<sptr<engine::reflow::uikit::FieldRow>>> rows_,
+		ref<std::size_t> measured_
+	) {
+		auto result = std::vector<std::string> {};
+		for (const auto& row : rows_) {
+			if (row->getLayoutState().layoutSize.y <= 0.F) {
+				result.push_back(std::format("{}: no height", row->getTag()));
+				continue;
+			}
+
+			++measured_;
+
+			const auto& cell = childOf(childOf(childOf(row, 1uz), 0uz), 0uz)->getLayoutState();
+			const auto control = childOf(row->controlColumn(), 0uz);
+			const auto span = paintedSpan(control);
+			const auto off = (span.x + span.y) * 0.5F - (cell.layoutOffset.y + cell.layoutSize.y * 0.5F);
+			if (std::abs(off) <= 0.5F) {
+				continue;
+			}
+
+			auto label = std::string {};
+			if (row->label() != nullptr) {
+				label = std::string { row->label()->labelText()->getText() };
+
+			} else if (const auto text = textOf(row, engine::reflow::uikit::UikitComponentNames::fieldLabelText)) {
+				label = std::string { text->getText() };
+			}
+			result.push_back(
+				std::format("{}: off {} px, height {} in {}, {}", label, off, span.y - span.x, cell.layoutSize.y, control->getTag())
+			);
+		}
+		return result;
+	}
+
 	class PropertyPanel : public ::testing::Test {
 	protected:
 		inline static uptr<HeliogrimApi::test_engine::SpawnEngine> _engine;

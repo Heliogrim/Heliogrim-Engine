@@ -52,8 +52,6 @@ void uikit::FieldRow::build(
 	set<attr::BoxLayout::widthGrow>(1.F);
 	set<attr::BoxLayout::heightShrink>(0.F);
 	set<attr::FlexLayout::colGap>(0.F);
-	// Label and control stay where they are while the message grows the row
-	set<attr::FlexLayout::align>(ReflowAlignment::eStart);
 
 	auto labelCell = make_sptr<HorizontalLayout>();
 	labelCell->set<attr::FlexLayout::colGap>(0.F);
@@ -86,13 +84,40 @@ void uikit::FieldRow::build(
 	}
 	_controlColumn->addChild(::hg::move(control_));
 
+	// Label and control share a line, so the message below it moves neither
+	auto line = make_sptr<HorizontalLayout>();
+	line->set<attr::BoxLayout::widthGrow>(1.F);
+	line->set<attr::FlexLayout::colGap>(0.F);
+	line->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
+	line->addChild(::hg::move(labelColumn));
+	line->addChild(makeSpacer(UikitComponentNames::fieldRowGap));
+	line->addChild(_controlColumn);
+	// Gives the line its least height, a layout takes none from the theme
+	line->addChild(makeSpacer(UikitComponentNames::fieldRowControl));
+
 	_message = make_sptr<Text>(ReflowClassList { UikitComponentNames::fieldRowMessage }, nullptr);
 	_message->stateHost = _message;
 
+	auto messageColumn = make_sptr<VerticalLayout>();
+	messageColumn->set<attr::BoxLayout::widthGrow>(1.F);
+	messageColumn->set<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, 0.F });
+	messageColumn->set<attr::FlexLayout::rowGap>(0.F);
+	messageColumn->addChild(_message);
+
+	_messageLine = make_sptr<HorizontalLayout>();
+	_messageLine->set<attr::BoxLayout::widthGrow>(1.F);
+	_messageLine->set<attr::FlexLayout::colGap>(0.F);
+	_messageLine->addChild(makeSpacer(UikitComponentNames::fieldRowMessageIndent));
+	_messageLine->addChild(::hg::move(messageColumn));
+
+	_lines = make_sptr<VerticalLayout>();
+	_lines->set<attr::BoxLayout::widthGrow>(1.F);
+	_lines->set<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, 0.F });
+	_lines->set<attr::FlexLayout::rowGap>(0.F);
+	_lines->addChild(::hg::move(line));
+
 	addChild(makeSpacer(UikitComponentNames::fieldRowPad));
-	addChild(::hg::move(labelColumn));
-	addChild(makeSpacer(UikitComponentNames::fieldRowGap));
-	addChild(_controlColumn);
+	addChild(_lines);
 	addChild(makeSpacer(UikitComponentNames::fieldRowPad));
 
 	refresh();
@@ -104,14 +129,14 @@ void uikit::FieldRow::refresh() {
 	// An empty message is no child, so it takes no space
 	if (wanted.empty()) {
 		if (showsMessage()) {
-			_controlColumn->removeChild(_message);
+			_lines->removeChild(_messageLine);
 		}
 		return;
 	}
 
 	_message->setText(String { wanted });
 	if (not showsMessage()) {
-		_controlColumn->addChild(_message);
+		_lines->addChild(_messageLine);
 	}
 }
 
@@ -125,7 +150,7 @@ StringView uikit::FieldRow::wantedMessage() const noexcept {
 }
 
 bool uikit::FieldRow::showsMessage() const noexcept {
-	return _controlColumn->children()->size() > 1uz;
+	return _lines->children()->size() > 1uz;
 }
 
 SharedPtr<uikit::FieldRow> uikit::makeFieldRow(
