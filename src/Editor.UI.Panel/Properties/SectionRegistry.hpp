@@ -15,6 +15,7 @@ namespace hg::editor::ui {
 	private:
 		Vector<LiveSection> _sections;
 		FoldStates _folds;
+		bool _searching = false;
 
 	public:
 		void add(LiveSection section_);
@@ -25,6 +26,16 @@ namespace hg::editor::ui {
 		/* Of the live sections of the asked subject, shown or not; returns the number of fields written. */
 		/* An actor includes its components. Settle open edits first, else a later commit writes over the default. */
 		u32 resetAll(ref<const engine::acs::ComponentKey> asked_);
+
+		/* While searching, parts with hits are opened; when it ends, every live section gets its remembered folds. */
+		void setSearching(const bool searching_);
+
+		[[nodiscard]] bool isSearching() const noexcept;
+
+		/* Remembered states; at first an open section and a closed Advanced. */
+		void applyFolds(ref<const LiveSection> live_) const;
+		/* Only the Advanced part of the above. */
+		void applyAdvancedFold(ref<const LiveSection> live_) const;
 
 		/* The live ones only. The visit must not add a section. */
 		void forEach(FnRef<void(ref<LiveSection>)> visit_);
