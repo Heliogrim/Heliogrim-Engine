@@ -27,8 +27,8 @@ namespace hg::editor::ui {
 		[[nodiscard]] string getTag() const noexcept override;
 
 	public:
-		/** Builds the children; call once, on an owned chip. */
-		void build(String label_, const StringView icon_);
+		/** Builds the children; call once, on an owned chip. With fill_ the text takes the whole width, centred. */
+		void build(String label_, const StringView icon_, const bool fill_ = false);
 
 		void setLabel(String label_);
 
@@ -42,4 +42,7 @@ namespace hg::editor::ui {
 		std::function<void()> onClick_,
 		const StringView icon_ = {}
 	);
+
+	/** The "+N" chip of an overflow row: of fixed width, its text centred. The caller sets the text. */
+	[[nodiscard]] sptr<ClickChip> makeMoreChip(std::function<void()> onClick_);
 }

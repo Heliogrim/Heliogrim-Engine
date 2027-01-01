@@ -23,6 +23,8 @@ namespace {
 	const auto galleryGap = editorTokens.size.islandGap;
 	constexpr auto galleryFieldWidth = 160.F;
 	constexpr auto galleryTextFieldWidth = 120.F;
+	constexpr auto galleryWideRowWidth = 480.F;
+	constexpr auto galleryNarrowRowWidth = 200.F;
 	constexpr auto galleryFormWidth = 376.F;
 	const auto galleryPadding = Padding { editorTokens.size.buttonPad };
 
@@ -88,6 +90,8 @@ namespace {
 
 	void addSearchFields(ref<VerticalLayout> section_);
 
+	void addOverflowRows(ref<VerticalLayout> section_);
+
 	[[nodiscard]] sptr<Text> makeHint(const StringView text_);
 
 	void addSections(VerticalLayout& section_);
@@ -143,6 +147,10 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<TooltipService> tooltips_) {
 	auto labels = makeGallerySection("Chip, badge, dot, kbd");
 	addLabels(*labels);
 	column->addChild(::hg::move(labels));
+
+	auto overflow = makeGallerySection("Overflow row");
+	addOverflowRows(*overflow);
+	column->addChild(::hg::move(overflow));
 
 	auto notices = makeGallerySection("Notice");
 	addNotices(*notices);
@@ -486,6 +494,32 @@ namespace {
 		}
 
 		section_.addChild(::hg::move(row));
+	}
+
+	void addOverflowRows(ref<VerticalLayout> section_) {
+		constexpr auto names = std::array { "Transform", "Mesh", "Material", "Light", "Camera", "Audio" };
+
+		for (const auto width : { galleryWideRowWidth, galleryNarrowRowWidth }) {
+			auto items = Vector<sptr<Widget>> {};
+			for (const auto* const name : names) {
+				const auto chip = makeClickChip(name, {});
+				// The last one is current, so the narrow row marks its "+N" chip
+				chip->setOn(items.size() + 1uz == names.size());
+				items.emplace_back(chip);
+			}
+
+			auto more = makeMoreChip({});
+			auto row = makeOverflowRow(more);
+			row->onOverflow = [more](const u32 hidden_, const bool currentHidden_) {
+				more->setLabel(String { std::format("+{} \u25BE", hidden_) });
+				more->setOn(currentHidden_);
+			};
+			row->setItems(items);
+			row->setCurrent(Some(static_cast<u32>(items.size() - 1uz)));
+			row->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, width });
+			row->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, width });
+			section_.addChild(::hg::move(row));
+		}
 	}
 
 	void applyRowState(auto& input_, const RowState state_) {
