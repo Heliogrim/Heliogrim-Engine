@@ -1002,7 +1002,9 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		const auto chevron = [&](auto color_) {
 			return paddedText(font_, t.type.secondary, TextAlign::eMiddleLeft, color_, Padding {});
 		};
-		label(Names::sectionTitle, title(n.n11), n.n12);
+		auto sectionTitle = title(n.n11);
+		sectionTitle.text.with<attr::TextStyle::highlightColor>(withAlpha(t.frost.v500, 0.22F));
+		label(Names::sectionTitle, ::hg::move(sectionTitle), n.n12);
 		label(Names::sectionChevron, chevron(n.n8), n.n11);
 		label(Names::advancedTitle, title(n.n9), n.n9);
 		label(Names::advancedChevron, chevron(n.n9), n.n9);

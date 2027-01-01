@@ -7,6 +7,7 @@
 #include "LockBar.hpp"
 #include "PropertyHead.hpp"
 #include "PropertyModel.hpp"
+#include "PropertySearch.hpp"
 
 import Editor.UI;
 import Editor.UI.Service;
@@ -75,7 +76,7 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 	body->addChild(clone(list));
 	body->addChild(clone(noMatch));
 	body->setShown(noMatch, false);
-	container->addChild(::hg::move(body));
+	container->addChild(clone(body));
 
 	auto registry = make_sptr<SectionRegistry>();
 	uikit::bindChildren(
@@ -131,12 +132,12 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 	column->addChild(makeLockBar(::hg::move(options_.locked), ::hg::move(options_.name)));
 	column->addChild(makeComponentChips(::hg::move(chips)));
 	auto search = make_sptr<uikit::Stack>(ReflowClassList { EditorUiComponentNames::propertySearch });
-	search->addChild(
-		uikit::makeSearchField(
-			"Filter properties and values",
-			makeIcon("header.search"sv, uikit::UikitComponentNames::searchIcon, *column)
-		)
+	const auto field = uikit::makeSearchField(
+		"Filter properties and values",
+		makeIcon("header.search"sv, uikit::UikitComponentNames::searchIcon, *column)
 	);
+	attachSearch(make_sptr<PropertySearch>(registry), *container, body, field);
+	search->addChild(clone(field));
 	column->addChild(::hg::move(search));
 	column->addChild(clone(container));
 	card->addChild(::hg::move(column));
