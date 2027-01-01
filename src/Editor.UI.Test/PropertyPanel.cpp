@@ -721,6 +721,261 @@ namespace hg::test {
 		EXPECT_EQ(head(), (Head { "Lamp", "Actor" }));
 	}
 
+	class PropertyLock :
+		public PropertyPanel {
+	protected:
+		void lock() {
+			controller->getModel().setLocked(true, model.scene.selected, controller->getView().main);
+			host->tick();
+		}
+
+		void unlock() {
+			controller->getModel().setLocked(false, model.scene.selected, controller->getView().main);
+			host->tick();
+		}
+
+		[[nodiscard]] bool locked() const {
+			auto value = false;
+			return controller->getModel().locked().read(value) && value;
+		}
+
+		/* Empty while there is no bar. */
+		[[nodiscard]] std::string bar() const {
+			const auto text = headText(Names::lockBarText);
+			return text == nullptr ? std::string {} : std::string { text->getText() };
+		}
+	};
+
+	TEST_F(PropertyLock, SelectionChangesNothing) {
+		const auto actors = PlacedActors {};
+		actors.first->setLabel(ActorLabel { .text = "First" });
+		select(actors.first);
+		lock();
+		const auto before = sections();
+
+		select(actors.second);
+
+		EXPECT_EQ(head().first, "First");
+		EXPECT_EQ(sections(), before);
+		EXPECT_EQ(positionX(sections()[1])->value(), 1.0);
+		EXPECT_EQ(bar(), "Locked to First \u00B7 selection in the scene no longer changes this panel");
+	}
+
+	TEST_F(PropertyLock, UnlockAppliesTheSelection) {
+		const auto actors = PlacedActors {};
+		actors.first->setLabel(ActorLabel { .text = "First" });
+		actors.second->setLabel(ActorLabel { .text = "Second" });
+		select(actors.first);
+		lock();
+		select(actors.second);
+		EXPECT_TRUE(locked());
+		EXPECT_EQ(head().first, "First");
+
+		unlock();
+
+		EXPECT_EQ(head().first, "Second");
+		EXPECT_EQ(bar(), "");
+	}
+
+	TEST_F(PropertyLock, BarFollowsARename) {
+		const auto actor = spawnActor<HierarchyComponent>();
+		actor->setLabel(ActorLabel { .text = "Old" });
+		select(actor);
+		lock();
+
+		actor->setLabel(ActorLabel { .text = "New" });
+		host->tick(std::chrono::milliseconds { 300 });
+		host->tick();
+
+		EXPECT_EQ(bar(), "Locked to New \u00B7 selection in the scene no longer changes this panel");
+	}
+
+	/* Test programs have no font, so the height of the wrapped lines cannot be measured. */
+	TEST_F(PropertyLock, BarTextWrapsInsideThePanel) {
+		showThemed();
+		const auto actor = spawnActor<HierarchyComponent>();
+		actor->setLabel(ActorLabel { .text = String(200uz, 'W') });
+		select(actor);
+		lock();
+		host->reflow();
+
+		const auto text = headText(Names::lockBarText);
+		ASSERT_NE(text, nullptr);
+		EXPECT_EQ(text->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eWrap);
+		EXPECT_LE(text->getLayoutState().layoutSize.x, 320.F);
+
+		/* A fixed height is a maximum too; none of the bar's widgets may cut a second line. */
+		const auto expectUncut = [](const auto& widget_) {
+			ASSERT_NE(widget_, nullptr);
+			const auto& box = widget_->getLayoutAttributes();
+			/* Some attribute sets hand out the unit itself, others the attribute that wraps it. */
+			decltype(auto) read = box.template get<attr::BoxLayout::maxHeight>();
+			auto unit = ReflowUnitType {};
+			if constexpr (requires { read.type; }) {
+				unit = read.type;
+
+			} else {
+				unit = read.value().type;
+			}
+			EXPECT_NE(unit, ReflowUnitType::eAbsolute);
+			EXPECT_NE(unit, ReflowUnitType::eRelative);
+		};
+		const auto row = Cast<uikit::HorizontalLayout>(text->parent());
+		ASSERT_NE(row, nullptr);
+		const auto surface = Cast<uikit::Stack>(row->parent());
+		ASSERT_NE(surface, nullptr);
+		expectUncut(text);
+		expectUncut(row);
+		expectUncut(surface);
+		expectUncut(Cast<uikit::Stack>(surface->parent()));
+	}
+
+	TEST_F(PropertyLock, BarTextHasRoomForDescenders) {
+		showThemed();
+		const auto actor = spawnActor<HierarchyComponent>();
+		actor->setLabel(ActorLabel { .text = "Lamp" });
+		select(actor);
+		lock();
+		host->reflow();
+
+		const auto text = headText(Names::lockBarText);
+		ASSERT_NE(text, nullptr);
+		const auto surface = Cast<uikit::Stack>(text->parent()->parent());
+		const auto& box = text->getLayoutState();
+		const auto& bar = surface->getLayoutState();
+
+		/* Without a font the lines are 0 high, so the box is what lies around them. */
+		constexpr auto room = 5.F;
+		const auto padding = text->getLayoutAttributes().valueOf<attr::BoxLayout::padding>();
+		EXPECT_GE(padding.y, room);
+		EXPECT_GE(padding.w, room);
+		EXPECT_GE(box.layoutSize.y, 2.F * room);
+		EXPECT_GE(box.layoutOffset.y, bar.layoutOffset.y);
+		EXPECT_LE(box.layoutOffset.y + box.layoutSize.y, bar.layoutOffset.y + bar.layoutSize.y);
+
+		/* One line is as high as the icon and 5 around it; more lines add to the same 5 above and below. */
+		EXPECT_FLOAT_EQ(bar.layoutSize.y, eui::editorTokens.size.lockIcon + 2.F * room);
+		const auto barPadding = surface->getLayoutAttributes().valueOf<attr::BoxLayout::padding>();
+		EXPECT_FLOAT_EQ(barPadding.y + padding.y, room);
+		EXPECT_FLOAT_EQ(barPadding.w + padding.w, room);
+	}
+
+	TEST_F(PropertyLock, DeletedActorEndsTheLock) {
+		auto first = spawnActor<HierarchyComponent>();
+		const auto second = spawnActor<HierarchyComponent>();
+		second->setLabel(ActorLabel { .text = "Second" });
+		first->setLabel(ActorLabel { .text = "First" });
+		select(first);
+		lock();
+		select(second);
+		EXPECT_TRUE(locked());
+		EXPECT_EQ(head().first, "First");
+
+		first.reset();
+		host->tick(std::chrono::milliseconds { 300 });
+		host->tick();
+		host->tick();
+
+		EXPECT_FALSE(locked());
+		EXPECT_EQ(head().first, "Second");
+		EXPECT_EQ(bar(), "");
+	}
+
+	TEST_F(PropertyLock, DeletedActorDropsItsOpenText) {
+		auto actors = PlacedActors {};
+		actors.second->setLabel(ActorLabel { .text = "Second" });
+		select(actors.first);
+		lock();
+		const auto input = positionX(sections()[1]);
+		ASSERT_NE(input, nullptr);
+		WindowManager::get()->focus(host->window, input);
+		input->setEditText("7");
+		select(actors.second);
+		EXPECT_TRUE(locked());
+		EXPECT_EQ(actors.firstX(), 1.F);
+
+		actors.first.reset();
+		host->tick(std::chrono::milliseconds { 300 });
+		host->tick();
+		host->tick();
+		WindowManager::get()->route(
+			host->window,
+			engine::input::event::KeyboardEvent { engine::input::key::enter, true, 0u }
+		);
+		host->tick();
+		// The axes show what the bindings wrote
+		host->reflow();
+
+		EXPECT_FALSE(locked());
+		EXPECT_EQ(head().first, "Second");
+		EXPECT_EQ(positionX(sections()[1])->value(), 2.0);
+		EXPECT_EQ(actors.secondX(), 2.F);
+	}
+
+	TEST_F(PropertyLock, DeadActorCannotBeLocked) {
+		auto actor = spawnActor<HierarchyComponent>();
+		select(actor);
+
+		actor.reset();
+		lock();
+
+		EXPECT_FALSE(locked());
+		host->tick(std::chrono::milliseconds { 300 });
+		host->tick();
+		EXPECT_TRUE(sections().empty());
+	}
+
+	TEST_F(PropertyLock, TypedTextStaysWithTheLockedActor) {
+		const auto actors = PlacedActors {};
+		select(actors.first);
+		lock();
+		const auto input = positionX(sections()[1]);
+		WindowManager::get()->focus(host->window, input);
+		input->setEditText("7");
+
+		select(actors.second);
+		EXPECT_EQ(actors.firstX(), 1.F);
+		WindowManager::get()->route(
+			host->window,
+			engine::input::event::KeyboardEvent { engine::input::key::enter, true, 0u }
+		);
+
+		EXPECT_EQ(actors.firstX(), 7.F);
+		EXPECT_EQ(actors.secondX(), 2.F);
+	}
+
+	TEST_F(PropertyHead, LockByKeyboard) {
+		const auto actor = spawnActor<HierarchyComponent>();
+		select(actor);
+		host->reflow();
+		const auto ide = ideButton();
+		ASSERT_NE(ide, nullptr);
+		auto button = sptr<uikit::ActionButton> {};
+		for (const auto& child : *ide->parent()->children()) {
+			if (const auto other = Cast<uikit::ActionButton>(child); other != nullptr && other != ide) {
+				button = other;
+			}
+		}
+		ASSERT_NE(button, nullptr);
+		const auto press = [this](const auto key_) {
+			WindowManager::get()->route(host->window, engine::input::event::KeyboardEvent { key_, true, 0u });
+			host->tick();
+		};
+		for (auto i = 0; i < 16 && host->window->getFocusTarget() != button; ++i) {
+			press(engine::input::key::tab);
+		}
+		ASSERT_EQ(host->window->getFocusTarget(), button);
+		const auto locked = [this] {
+			auto value = false;
+			return controller->getModel().locked().read(value) && value;
+		};
+
+		press(engine::input::key::space);
+		EXPECT_TRUE(locked());
+		press(engine::input::key::space);
+		EXPECT_FALSE(locked());
+	}
+
 	TEST_F(PropertyHead, FollowsARename) {
 		const auto actor = spawnActor<HierarchyComponent>();
 		actor->setLabel(ActorLabel { .text = "Before" });
@@ -826,7 +1081,11 @@ namespace hg::test {
 		);
 		const auto& ide = ideButton()->getLayoutState();
 		EXPECT_LE(typeLayout.layoutOffset.x + typeLayout.layoutSize.x, ide.layoutOffset.x);
-		EXPECT_FLOAT_EQ(ide.layoutOffset.x + ide.layoutSize.x, 320.F - t.size.headPadRight);
+		/* The lock button is the rightmost one. */
+		EXPECT_FLOAT_EQ(
+			ide.layoutOffset.x + ide.layoutSize.x,
+			320.F - t.size.headPadRight - t.size.iconButton - t.size.headButtonGap
+		);
 
 		const auto container = controller->getView().container.lock();
 		const auto& head = name->parent()->parent()->getLayoutState();
@@ -1559,12 +1818,13 @@ namespace hg::test {
 			}
 		};
 
-		const auto all = focusables();
+		const auto box = controller->getView().container.lock();
+		ASSERT_NE(box, nullptr);
+		/* Those of the sections; the buttons of the head draw a border on focus, not a ring. */
+		const auto all = focusablesOf(box);
 		ASSERT_FALSE(all.empty());
 		expectUncut(all.front());
 
-		const auto box = controller->getView().container.lock();
-		ASSERT_NE(box, nullptr);
 		box->invokeOnWheel(WheelEvent { math::ivec2 { 5, 200 }, math::vec2 { 0.F, -100000.F } });
 		settle();
 		expectUncut(all.back());

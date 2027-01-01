@@ -25,9 +25,13 @@ namespace hg::editor::ui {
 
 	private:
 		engine::reflow::Signal<engine::acs::ComponentKey> _subject;
+		engine::reflow::Signal<bool> _locked;
 
 	public:
-		/* Settles the open edits under the panel first, so that they reach the subject they were made for. */
+		/*
+		 * Settles the open edits under the panel first, so that they reach the subject they were made for.
+		 * Does nothing while locked.
+		 */
 		void changeSubject(
 			ref<const engine::reflow::Signal<engine::acs::ComponentKey>> selected_,
 			ref<const sptr<engine::reflow::Widget>> panel_
@@ -35,6 +39,15 @@ namespace hg::editor::ui {
 
 		/* Shows another subject than the selected one, the selection stays. Settles like changeSubject. */
 		void show(ref<const engine::acs::ComponentKey> key_, ref<const sptr<engine::reflow::Widget>> panel_);
+
+		/* Keeps the shown subject while the selection changes; a subject without actor cannot be locked. */
+		void setLocked(
+			const bool locked_,
+			ref<const engine::reflow::Signal<engine::acs::ComponentKey>> selected_,
+			ref<const sptr<engine::reflow::Widget>> panel_
+		);
+
+		[[nodiscard]] engine::reflow::Source<bool> locked() const;
 
 		[[nodiscard]] engine::reflow::Source<engine::acs::ComponentKey> shown() const;
 

@@ -38,6 +38,9 @@ namespace hg::editor::ui {
 		sptr<PropertySectionList> sections_,
 		engine::reflow::Source<String> name_,
 		engine::reflow::Source<String> type_,
+		engine::reflow::Source<bool> locked_,
+		/* Gets the panel, whose open edits an unlock settles. */
+		std::function<void(ref<const sptr<engine::reflow::Widget>>)> toggleLock_,
 		wptr<engine::reflow::uikit::TooltipService> tooltips_
 	);
 }
