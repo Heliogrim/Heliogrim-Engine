@@ -444,6 +444,21 @@ namespace hg::test {
 		EXPECT_EQ(window->getFocusTarget(), focus);
 	}
 
+	TEST_F(ComponentTree, TheClosedArrowSitsAPixelAboveTheOpenOne) {
+		open(1u);
+		// Middle of the text of Arm's arrow, from the top of its row
+		const auto arrow = [this] {
+			const auto row = rows()[2];
+			const auto button = allOf<uikit::ActionButton>(row).front();
+			const auto& state = allOf<uikit::Text>(button).front()->getLayoutState();
+			return state.layoutOffset.y + state.layoutSize.y * 0.5F - row->getLayoutState().layoutOffset.y;
+		};
+
+		const auto opened = arrow();
+		click(allOf<uikit::ActionButton>(rows()[2]).front());
+		EXPECT_EQ(arrow(), opened - 1.F);
+	}
+
 	TEST_F(ComponentTree, CompositionKeepsItsKeys) {
 		open(2u);
 		::hg::discard = router.route(window, input::event::TextInputEvent { String { "a" }, true });

@@ -236,8 +236,12 @@ sptr<Widget> ComponentTree::makeRowContent(ref<const ComponentTreeItem> item_) {
 		[serial = item_.key.serial](ref<const ComponentTreeItem> child_) { return child_.parent == serial; }
 	);
 	if (parents) {
+		const bool open = _tree->isOpen(item_);
+		if (not open) {
+			slot->getStaticClassList() = ReflowClassList { Names::foldChevronSlotClosed };
+		}
 		auto glyph = make_sptr<uikit::Text>(ReflowClassList { Names::componentTreeChevron }, nullptr);
-		glyph->setText(_tree->isOpen(item_) ? "\u25BE" : "\u203A");
+		glyph->setText(open ? "\u25BE" : "\u203A");
 
 		auto chevron = make_sptr<uikit::ActionButton>();
 		chevron->takesFocus = false;
