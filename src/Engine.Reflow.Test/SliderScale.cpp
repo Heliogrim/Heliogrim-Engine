@@ -56,6 +56,27 @@ namespace hg::test {
 		EXPECT_EQ(valueAt(1.5, linearSpan, SliderScale::eLinear), linearSpan.y);
 	}
 
+	TEST(SliderScale, StepIsInValues) {
+		EXPECT_DOUBLE_EQ(steppedValue(10.0, 1.0, 5.0, logSpan, SliderScale::eLog), 15.0);
+		EXPECT_DOUBLE_EQ(steppedValue(10.0, -1.0, 5.0, logSpan, SliderScale::eLog), 5.0);
+	}
+
+	TEST(SliderScale, NotANumberDoesNotStep) {
+		constexpr auto nan = std::numeric_limits<f64>::quiet_NaN();
+
+		EXPECT_TRUE(std::isnan(steppedValue(nan, 1.0, 0.0, logSpan, SliderScale::eLog)));
+		EXPECT_TRUE(std::isnan(steppedValue(nan, -1.0, 0.0, logSpan, SliderScale::eLinear)));
+	}
+
+	TEST(SliderScale, LargestFloatIsEndless) {
+		constexpr auto largest = static_cast<f64>(std::numeric_limits<f32>::max());
+
+		EXPECT_TRUE(isEndless(largest));
+		EXPECT_TRUE(isEndless(-largest));
+		EXPECT_TRUE(isEndless(std::numeric_limits<f64>::infinity()));
+		EXPECT_FALSE(isEndless(1e38));
+	}
+
 	TEST(SliderScale, EmptySpanIsFinite) {
 		constexpr auto span = math::dvec2 { 5.0, 5.0 };
 

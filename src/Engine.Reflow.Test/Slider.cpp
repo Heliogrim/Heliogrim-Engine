@@ -31,8 +31,8 @@ namespace hg::test {
 
 			void listen();
 
-			/** Puts a fresh slider in place, its limits set ahead of the first tick. */
-			void rebuild();
+			/** Puts a fresh slider in place, its limits and span set ahead of the first tick. */
+			void rebuild(const SliderScale scale_, ref<const math::dvec2> limits_, ref<const math::dvec2> span_);
 
 			void show(const f64 value_);
 
@@ -211,6 +211,13 @@ namespace hg::test {
 
 		constexpr Row rows[] {
 			{ "disable", [](uikit::Slider& slider_) { slider_.disable(); }, InputChangePhase::eCancel, true },
+			{ "read-only", [](uikit::Slider& slider_) { slider_.setReadOnly(true); }, InputChangePhase::eCancel, true },
+			{
+				"binding missing",
+				[](uikit::Slider& slider_) { slider_.onBindingMissing(attr::InputData::value, true); },
+				InputChangePhase::eCancel,
+				true
+			},
 			{ "reset", [](uikit::Slider& slider_) { slider_.reset(); }, InputChangePhase::eCommit, false },
 			{ "settle edit", [](uikit::Slider& slider_) { slider_.settleEdit(); }, InputChangePhase::eCancel, false }
 		};
@@ -218,7 +225,7 @@ namespace hg::test {
 		auto disabledAtDeath = false;
 		for (const auto& [name, call, ends, disables] : rows) {
 			SCOPED_TRACE(name);
-			rebuild();
+			rebuild(SliderScale::eLinear, { 0., 100. }, { 0., 100. });
 			slider->setDefaultValue(Some(f64 { 25. }));
 			show(10.);
 			press(0.1);
@@ -355,6 +362,292 @@ namespace hg::test {
 		EXPECT_TRUE(slider->isChanged());
 	}
 
+	TEST_F(Slider, ValueAboveSpanIsKept) {
+
+		rebuild(SliderScale::eLog, { 0., std::numeric_limits<f32>::max() }, { 0.1, 320. });
+		show(500.);
+		EXPECT_EQ(position(), 1.);
+
+		press(1.);
+		release(1.);
+		tap(::hg::engine::input::key::right);
+		tap(::hg::engine::input::key::end);
+		press(1.);
+		drag(1.2);
+		release(1.2);
+
+		EXPECT_EQ(slider->value(), 500.);
+		EXPECT_TRUE(sent.empty());
+
+		press(1.);
+		drag(0.8);
+		EXPECT_LT(slider->value(), 320.);
+		drag(1.);
+		release(1.);
+
+		EXPECT_EQ(slider->value(), 500.);
+		EXPECT_EQ(count(InputChangePhase::eCancel), 1);
+		EXPECT_EQ(count(InputChangePhase::eCommit), 0);
+
+		tap(::hg::engine::input::key::left);
+		EXPECT_NEAR(slider->value(), 295.19, 0.01);
+	}
+
+	TEST_F(Slider, ZeroOnLogCanGoUp) {
+
+		rebuild(SliderScale::eLog, { 0., std::numeric_limits<f32>::max() }, { 0.1, 320. });
+		show(0.);
+
+		press(0.);
+		release(0.);
+		tap(::hg::engine::input::key::right);
+
+		EXPECT_NEAR(slider->value(), 0.1084, 1e-4);
+	}
+
+	TEST_F(Slider, EndGoesToTheLimit) {
+
+		rebuild(SliderScale::eLinear, { 0., 200. }, { 0., 100. });
+		show(100.);
+
+		press(1.);
+		release(1.);
+		tap(::hg::engine::input::key::right);
+		EXPECT_TRUE(sent.empty());
+
+		tap(::hg::engine::input::key::end);
+		EXPECT_EQ(slider->value(), 200.);
+		EXPECT_EQ(count(InputChangePhase::eCommit), 1);
+	}
+
+	TEST_F(Slider, EndOnAnEndlessLimitStopsAtTheSpan) {
+
+		rebuild(SliderScale::eLinear, { 0., std::numeric_limits<f32>::max() }, { 0., 100. });
+		show(20.);
+
+		press(0.2);
+		release(0.2);
+		tap(::hg::engine::input::key::end);
+
+		EXPECT_EQ(slider->value(), 100.);
+	}
+
+	TEST_F(Slider, HomeOnAnEndlessLimitStopsAtTheSpan) {
+
+		rebuild(SliderScale::eLinear, { -std::numeric_limits<f32>::max(), 200. }, { 0., 100. });
+		show(50.);
+
+		press(0.5);
+		release(0.5);
+		tap(::hg::engine::input::key::home);
+		EXPECT_EQ(slider->value(), 0.);
+		EXPECT_EQ(count(InputChangePhase::eCommit), 1);
+
+		show(-20.);
+		sent.clear();
+		tap(::hg::engine::input::key::home);
+		EXPECT_TRUE(sent.empty());
+		EXPECT_EQ(slider->value(), -20.);
+	}
+
+	TEST_F(Slider, ValueWhichIsNotFiniteIsNotSent) {
+
+		for (const auto start : { std::numeric_limits<f64>::infinity(), std::numeric_limits<f64>::quiet_NaN() }) {
+			rebuild(SliderScale::eLinear, { 0., 100. }, { 0., 100. });
+			show(start);
+
+			press(0.2);
+			drag(0.5);
+			::hg::discard = key(::hg::engine::input::key::escape);
+			release(0.5);
+
+			for (const auto keycode : {
+				::hg::engine::input::key::right,
+				::hg::engine::input::key::left,
+				::hg::engine::input::key::home,
+				::hg::engine::input::key::end
+			}) {
+				tap(keycode);
+			}
+
+			EXPECT_TRUE(sent.empty());
+			EXPECT_EQ(std::isnan(slider->value()), std::isnan(start));
+			EXPECT_FALSE(std::isfinite(slider->value()));
+		}
+	}
+
+	TEST_F(Slider, EmptySpanSendsNothing) {
+
+		rebuild(SliderScale::eLinear, { 0., 100. }, { 50., 50. });
+		show(20.);
+
+		press(0.2);
+		release(0.2);
+		for (const auto keycode : {
+			::hg::engine::input::key::right,
+			::hg::engine::input::key::left,
+			::hg::engine::input::key::home,
+			::hg::engine::input::key::end
+		}) {
+			tap(keycode);
+		}
+
+		EXPECT_TRUE(sent.empty());
+		EXPECT_EQ(slider->value(), 20.);
+	}
+
+	TEST_F(Slider, NarrowedValueAtTheLimitSendsNothing) {
+
+		// As f32, 0.1 reads as slightly more than the f64 limit
+		rebuild(SliderScale::eLinear, { 0.1, 100. }, { 0.1, 100. });
+		::hg::discard = slider->getDataAttributes().update<attr::InputData::precision>(InputFloatPrecision::eF32);
+		show(static_cast<f64>(0.1F));
+
+		press(0.);
+		release(0.);
+		tap(::hg::engine::input::key::left);
+		tap(::hg::engine::input::key::home);
+
+		EXPECT_TRUE(sent.empty());
+	}
+
+	TEST_F(Slider, NarrowedDragAndResetSendTheF32) {
+
+		rebuild(SliderScale::eLinear, { 0., 0.7 }, { 0., 0.7 });
+		::hg::discard = slider->getDataAttributes().update<attr::InputData::precision>(InputFloatPrecision::eF32);
+		show(0.);
+
+		press(0.);
+		drag(0.3);
+		release(0.3);
+
+		ASSERT_FALSE(sent.empty());
+		EXPECT_GT(sent.back().value, 0.);
+		EXPECT_EQ(sent.back().value, static_cast<f64>(static_cast<f32>(sent.back().value)));
+
+		slider->setDefaultValue(Some(f64 { 0.1 }));
+		slider->reset();
+
+		EXPECT_EQ(slider->value(), static_cast<f64>(0.1F));
+		EXPECT_FALSE(slider->isChanged());
+
+		// A default outside the limits compares as the value reset() sends
+		slider->setDefaultValue(Some(f64 { 5. }));
+		slider->reset();
+
+		EXPECT_FALSE(slider->isChanged());
+	}
+
+	TEST_F(Slider, NarrowedValueStaysInsideTheLimits) {
+
+		// As f32, 0.1 reads as slightly more than the f64 limit
+		rebuild(SliderScale::eLinear, { 0., 0.1 }, { 0., 0.1 });
+		::hg::discard = slider->getDataAttributes().update<attr::InputData::precision>(InputFloatPrecision::eF32);
+		show(0.);
+
+		press(0.);
+		drag(1.);
+		release(1.);
+		EXPECT_EQ(slider->value(), 0.1);
+
+		show(0.05);
+		sent.clear();
+		tap(::hg::engine::input::key::end);
+		EXPECT_EQ(slider->value(), 0.1);
+		tap(::hg::engine::input::key::end);
+		EXPECT_EQ(sent.size(), 1u);
+
+		slider->setDefaultValue(Some(f64 { 0.1 }));
+		slider->reset();
+		EXPECT_EQ(slider->value(), 0.1);
+		EXPECT_FALSE(slider->isChanged());
+
+		// The f32 a binding reads back is at the limit too
+		show(static_cast<f64>(0.1F));
+		sent.clear();
+		tap(::hg::engine::input::key::end);
+		EXPECT_TRUE(sent.empty());
+		EXPECT_FALSE(slider->isChanged());
+	}
+
+	TEST_F(Slider, MixedReportsTheDelta) {
+
+		show(20.);
+		slider->setMixed(true);
+		tick(window);
+
+		press(0.2);
+		drag(0.5);
+
+		EXPECT_FALSE(slider->isMixed());
+		EXPECT_EQ(sent.back().delta, 30.);
+
+		::hg::discard = key(::hg::engine::input::key::escape);
+
+		EXPECT_TRUE(slider->isMixed());
+		EXPECT_EQ(slider->value(), 20.);
+		EXPECT_EQ(sent.back().delta, 0.);
+		release(0.5);
+
+		tap(::hg::engine::input::key::right);
+		EXPECT_FALSE(slider->isMixed());
+		EXPECT_EQ(sent.back().delta, 1.);
+	}
+
+	TEST_F(Slider, LocksCancelTheDrag) {
+
+		struct Row {
+			const char* name;
+			void (*lock)(uikit::Slider&);
+		};
+
+		constexpr Row rows[] {
+			{
+				"disable",
+				[](uikit::Slider& slider_) { slider_.disable(); }
+			},
+			{
+				"read-only",
+				[](uikit::Slider& slider_) { slider_.setReadOnly(true); }
+			},
+			{
+				"binding missing",
+				[](uikit::Slider& slider_) { slider_.onBindingMissing(attr::InputData::value, true); }
+			}
+		};
+
+		for (const auto& [name, lock] : rows) {
+			SCOPED_TRACE(name);
+			rebuild(SliderScale::eLinear, { 0., 100. }, { 0., 100. });
+			show(10.);
+			press(0.1);
+			drag(0.4);
+
+			const auto handle = slider->track()->handle(0u);
+			ASSERT_TRUE(handle->state().isFocus());
+			lock(*slider);
+			tick(window);
+			EXPECT_TRUE(handle->state().isFocus());
+			EXPECT_EQ(slider->value(), 10.);
+			EXPECT_EQ(count(InputChangePhase::eCancel), 1);
+			EXPECT_FALSE(slider->isDragging());
+			release(0.4);
+
+			// A press gives neither focus nor drag
+			rebuild(SliderScale::eLinear, { 0., 100. }, { 0., 100. });
+			show(10.);
+			lock(*slider);
+			tick(window);
+			press(0.1);
+			drag(0.4);
+
+			EXPECT_FALSE(slider->track()->handle(0u)->state().isFocus());
+			EXPECT_FALSE(slider->isDragging());
+			EXPECT_TRUE(sent.empty());
+			release(0.4);
+		}
+	}
+
 	/**/
 
 	namespace {
@@ -384,10 +677,14 @@ namespace hg::test {
 			);
 		}
 
-		void Slider::rebuild() {
-
-			slider = makeSlider();
-			::hg::discard = slider->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 100. });
+		void Slider::rebuild(
+			const SliderScale scale_,
+			ref<const math::dvec2> limits_,
+			ref<const math::dvec2> span_
+		) {
+			slider = makeSlider(scale_);
+			::hg::discard = slider->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { limits_ });
+			slider->setSpan(span_);
 			provider->setChild(slider);
 			provider->cascadeContextChange(false);
 			tick(window);

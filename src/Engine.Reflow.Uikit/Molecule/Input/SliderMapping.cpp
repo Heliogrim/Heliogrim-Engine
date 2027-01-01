@@ -1,5 +1,7 @@
 #include "SliderMapping.hpp"
 
+#include <Engine.Common/Math/MathDefaultDefine.hpp>
+
 import Engine.Common;
 import std;
 
@@ -42,4 +44,30 @@ f64 uikit::valueAt(const f64 position_, ref<const math::dvec2> span_, const Slid
 	}
 
 	return std::lerp(span_.x, span_.y, position_);
+}
+
+f64 uikit::steppedValue(
+	const f64 value_,
+	const f64 steps_,
+	const f64 step_,
+	ref<const math::dvec2> span_,
+	const SliderScale scale_
+) {
+
+	if (std::isnan(value_) || (steps_ > 0.0 ? value_ >= span_.y : value_ <= span_.x)) {
+		return value_;
+	}
+
+	// From the end of the span when the value comes from outside
+	const auto from = steps_ > 0.0 ? std::max(value_, span_.x) : std::min(value_, span_.y);
+	if (step_ <= 0.0 && scale_ == SliderScale::eLog) {
+		return valueAt(positionOf(from, span_, scale_) + steps_ / 100.0, span_, scale_);
+	}
+
+	const auto size = step_ > 0.0 ? step_ : (span_.y - span_.x) / 100.0;
+	return math::clamp(from + steps_ * size, span_.x, span_.y);
+}
+
+bool uikit::isEndless(const f64 limit_) {
+	return std::abs(limit_) >= static_cast<f64>(std::numeric_limits<f32>::max());
 }
