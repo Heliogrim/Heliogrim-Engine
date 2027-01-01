@@ -1,4 +1,6 @@
-#include "MessageTable.hpp"
+module;
+
+module Engine.ACS;
 
 import Engine.Common;
 

@@ -10,6 +10,10 @@ import Engine.Common;
 #endif
 
 namespace hg {
+	class Universe;
+}
+
+namespace hg {
 	class LevelAssetHandle;
 }
 

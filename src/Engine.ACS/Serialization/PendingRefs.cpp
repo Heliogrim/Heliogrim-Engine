@@ -1,11 +1,6 @@
-#include "PendingRefs.hpp"
+module;
 
-#include <Engine.ACS/ActorModule.hpp>
-#include <Engine.ACS/Registry.hpp>
-
-#include "../Actor/Actor.hpp"
-#include "../Actor/Class/ActorClass.hpp"
-#include "../Component/HierarchyComponent.hpp"
+module Engine.ACS;
 
 import Engine.Common;
 import Engine.Reflect;
@@ -26,40 +21,43 @@ namespace {
 	[[nodiscard]] String holderText(ref<Actor> owner_, ref<const PendingRef> entry_);
 }
 
-/**/
+// Members of declarations that stay attached to the global module.
+extern "C++" {
+	/**/
 
-void PendingRefs::setOwner(const u32 staged_) noexcept {
-	_owner = staged_;
-}
-
-void PendingRefs::push(u32 holder_, u32 ordinal_, mref<RefTarget> target_, bind_fn bind_, StringView field_, type_id expected_) {
-	_entries.push_back(PendingRef { _owner, holder_, ordinal_, ::hg::move(target_), bind_, field_, expected_ });
-}
-
-void PendingRefs::truncate(const size_t size_) noexcept {
-	if (size_ < _entries.size()) {
-		_entries.erase(_entries.begin() + static_cast<std::ptrdiff_t>(size_), _entries.end());
+	void PendingRefs::setOwner(const u32 staged_) noexcept {
+		_owner = staged_;
 	}
-}
 
-void PendingRefs::rebindHolder(const size_t from_, const ComponentSerial serial_) noexcept {
-	for (size_t index = from_; index < _entries.size(); ++index) {
-		if (_entries[index].holder == unboundHolder) {
-			_entries[index].holder = static_cast<u32>(serial_);
+	void PendingRefs::push(u32 holder_, u32 ordinal_, mref<RefTarget> target_, bind_fn bind_, StringView field_, type_id expected_) {
+		_entries.push_back(PendingRef { _owner, holder_, ordinal_, ::hg::move(target_), bind_, field_, expected_ });
+	}
+
+	void PendingRefs::truncate(const size_t size_) noexcept {
+		if (size_ < _entries.size()) {
+			_entries.erase(_entries.begin() + static_cast<std::ptrdiff_t>(size_), _entries.end());
 		}
 	}
-}
 
-u32 PendingRefs::owner() const noexcept {
-	return _owner;
-}
+	void PendingRefs::rebindHolder(const size_t from_, const ComponentSerial serial_) noexcept {
+		for (size_t index = from_; index < _entries.size(); ++index) {
+			if (_entries[index].holder == unboundHolder) {
+				_entries[index].holder = static_cast<u32>(serial_);
+			}
+		}
+	}
 
-size_t PendingRefs::size() const noexcept {
-	return _entries.size();
-}
+	u32 PendingRefs::owner() const noexcept {
+		return _owner;
+	}
 
-std::span<const PendingRef> PendingRefs::entries() const noexcept {
-	return _entries;
+	size_t PendingRefs::size() const noexcept {
+		return _entries.size();
+	}
+
+	std::span<const PendingRef> PendingRefs::entries() const noexcept {
+		return _entries;
+	}
 }
 
 Vector<UnresolvedRef> engine::acs::resolvePending(

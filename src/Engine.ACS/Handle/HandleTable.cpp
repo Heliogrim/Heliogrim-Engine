@@ -1,7 +1,7 @@
-#include "HandleTable.hpp"
-
-#include <Engine.ACS/Actor/Actor.hpp>
+module;
 #include <Engine.Common/__macro.hpp>
+
+module Engine.ACS;
 
 import Engine.Asserts;
 import Engine.Common;

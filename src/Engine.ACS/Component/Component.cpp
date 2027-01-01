@@ -1,10 +1,6 @@
-#include "Component.hpp"
+module;
 
-#include <Engine.ACS/Actor/ActorGuid.hpp>
-#include <Engine.ACS/Component/LogicComponent.hpp>
-
-#include "../ActorModule.hpp"
-#include "../Registry.hpp"
+module Engine.ACS;
 
 import Engine.Common;
 import Engine.Core;

@@ -1,0 +1,80 @@
+module;
+
+export module Engine.ACS:Fwd;
+
+import Engine.Common;
+import Engine.Reflect;
+import std;
+
+// Other bundles name or define these outside this module, so they stay attached to the global module.
+export extern "C++" {
+	namespace hg {
+		class Actor;
+
+		class ActorClass;
+
+		class HierarchyComponent;
+
+		class SceneComponent;
+	}
+
+	namespace hg::engine::acs {
+		class Registry;
+
+		class RelocationTable;
+	}
+}
+
+export namespace hg {
+	class ActorInitializer;
+
+	template <typename Type_>
+	struct ActorRef;
+
+	struct CachedActorPointer;
+
+	class ComponentRange;
+
+	template <typename>
+	struct ComponentRef;
+
+	class LogicComponent;
+
+	template <typename>
+	class TypedActorClass;
+}
+
+export namespace hg::engine::acs {
+	class AccumulatorWriter;
+
+	template <typename Info_, u32 Slot_, typename Byte_>
+	class ArrayView;
+
+	class ClusterRegion;
+
+	struct MessageInfo;
+
+	class NumberStore;
+
+	class ReactorRegistry;
+
+	struct RefAccess;
+
+	struct ResolvedComponent;
+
+	template <typename Type_>
+	class ShardBuffers;
+
+	struct Sum;
+
+	template <typename KeyType_, typename StoredType_, KeyType_ InvalidKey_>
+	class hybrid_storage;
+}
+
+export namespace hg::engine::serialization {
+	template <CompleteType Type_> requires std::derived_from<Type_, Actor>
+	struct ActorScheme;
+
+	template <CompleteType Type_> requires std::derived_from<Type_, LogicComponent> && HasOwnMetaClass<Type_>
+	struct ComponentScheme;
+}

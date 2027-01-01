@@ -1,6 +1,6 @@
-#include "ReactorBuild.hpp"
+module;
 
-#include "../Actor/Class/ActorClass.hpp"
+module Engine.ACS;
 
 import Engine.Common;
 

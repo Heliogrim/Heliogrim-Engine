@@ -2,6 +2,7 @@
  * Feeds arbitrary bytes to the archetype layout loader. A rejected load must leave the target slots untouched.
  * Probe archetype mirrors `TestLinker` of Heliogrim.Test (plain fields, a mask field and both ref kinds).
  */
+#include <stdint.h>
 #include <Engine.ACS/Archetype/ArchetypeDefinition.inl.hpp>
 #include <Engine.ACS/Archetype/ArchetypeLayout.inl.hpp>
 

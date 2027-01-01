@@ -1,0 +1,11 @@
+module;
+
+export module Engine.ACS:Component.ComponentLabel;
+
+import Engine.Common;
+
+export namespace hg {
+	struct ComponentLabel {
+		String text;
+	};
+}

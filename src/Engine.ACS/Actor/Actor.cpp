@@ -1,14 +1,7 @@
-#include "Actor.hpp"
-
+module;
 #include <Engine.Common/__macro.hpp>
 
-#include "ActorInitializer.hpp"
-#include "ActorRef.hpp"
-#include "Class/ActorClass.hpp"
-#include "../ActorModule.hpp"
-#include "../Registry.hpp"
-#include "../Change/NumberStore.hpp"
-#include "../Component/HierarchyComponent.hpp"
+module Engine.ACS;
 
 import Engine.Asserts;
 import Engine.Common;
@@ -37,291 +30,294 @@ namespace {
 	);
 }
 
-Actor::Actor(cref<ActorInitializer> initializer_) noexcept :
-	_guid(initializer_._guid),
-	_label(),
-	_universe(None),
-	_rootComponent(None),
-	_archetype(initializer_._archetype),
-	_components() {
+// Members of declarations that stay attached to the global module.
+extern "C++" {
+	Actor::Actor(cref<ActorInitializer> initializer_) noexcept :
+		_guid(initializer_._guid),
+		_label(),
+		_universe(None),
+		_rootComponent(None),
+		_archetype(initializer_._archetype),
+		_components() {
 
-	if (_archetype != nullptr) {
-		// The root is entry 0, constructed in front of the actor before this constructor runs.
-		auto* const slot = reinterpret_cast<std::byte*>(this) - _archetype->desc().actorOffset;
-		const auto offsets = _archetype->componentOffsets();
-		for (auto i = 0uLL; i < offsets.size(); ++i) {
-			std::launder(reinterpret_cast<ptr<HierarchyComponent>>(slot + offsets[i]))->_serial = engine::acs::ComponentSerial { static_cast<u32>(i) };
+		if (_archetype != nullptr) {
+			// The root is entry 0, constructed in front of the actor before this constructor runs.
+			auto* const slot = reinterpret_cast<std::byte*>(this) - _archetype->desc().actorOffset;
+			const auto offsets = _archetype->componentOffsets();
+			for (auto i = 0uLL; i < offsets.size(); ++i) {
+				std::launder(reinterpret_cast<ptr<HierarchyComponent>>(slot + offsets[i]))->_serial = engine::acs::ComponentSerial { static_cast<u32>(i) };
+			}
+			_nextSerial = static_cast<u32>(offsets.size());
+			_rootComponent = Some<ref<HierarchyComponent>>(
+				*std::launder(reinterpret_cast<ptr<HierarchyComponent>>(slot + _archetype->componentOffsets().front()))
+			);
 		}
-		_nextSerial = static_cast<u32>(offsets.size());
-		_rootComponent = Some<ref<HierarchyComponent>>(
-			*std::launder(reinterpret_cast<ptr<HierarchyComponent>>(slot + _archetype->componentOffsets().front()))
+	}
+
+	Actor::~Actor() noexcept = default;
+
+	ActorGuid Actor::guid() const noexcept {
+		return _guid;
+	}
+
+	ref<const ActorLabel> Actor::label() const noexcept {
+		return _label;
+	}
+
+	void Actor::setLabel(mref<ActorLabel> label_) {
+		_label = ::hg::move(label_);
+	}
+
+	void Actor::unsafe_set_guid(cref<ActorGuid> guid_) {
+		_guid = guid_;
+	}
+
+	bool Actor::carriesUnknownData() const noexcept {
+		return _unknownData;
+	}
+
+	void Actor::markUnknownData() noexcept {
+		_unknownData = true;
+	}
+
+	Opt<ref<engine::core::Universe>> Actor::getUniverse() const noexcept {
+		return _universe;
+	}
+
+	Opt<ref<engine::core::Level>> Actor::getLevel() const noexcept {
+		return _level;
+	}
+
+	Opt<ref<HierarchyComponent>> Actor::getRootComponent() const noexcept {
+		return _rootComponent;
+	}
+
+	void Actor::setOwnerLevel(mref<Opt<ref<engine::core::Level>>> owner_) {
+		_level = ::hg::move(owner_);
+	}
+
+	ptr<const ActorClass> Actor::getArchetype() const noexcept {
+		return _archetype;
+	}
+
+	void Actor::rejectSealed(const std::string_view message_) const {
+		// shortcut: sealed archetypes reject runtime component changes until de-optimization exists (spec 11).
+		if (_archetype != nullptr) [[unlikely]] {
+			::hg::panic(message_);
+		}
+	}
+
+	void Actor::scheduleComponentRegister(const ptr<HierarchyComponent> component_) {
+		_universe->getScene()->registerContext()->add(component_);
+	}
+
+	void Actor::scheduleComponentRemoval(mref<ptr<HierarchyComponent>> component_) {
+		_universe->getScene()->registerContext()->remove(component_);
+	}
+
+	void Actor::scheduleComponentRelease(mref<ptr<LogicComponent>> component_) const {
+		engine::ActorModule::get()->getRegistry()->releaseActorComponent(VolatileComponent<> { ::hg::move(component_) });
+	}
+
+	void Actor::placeNumbers(ref<HierarchyComponent> component_) {
+		if (_numbers != nullptr) {
+			_numbers->append(component_, getComponents());
+		}
+	}
+
+	void Actor::destroyBranch(ref<HierarchyComponent> component_) {
+		// A callback for one component of a branch may destroy another one, which left the set with the branch.
+		if (not _components.contains(&component_)) {
+			return;
+		}
+
+		const std::array alone { &component_ };
+		const auto below = branchOf(component_);
+		const auto branch = below.empty()
+			? std::span<const ptr<HierarchyComponent>> { alone }
+			: std::span<const ptr<HierarchyComponent>> { below };
+		for (auto* const entry : branch) {
+			_components.erase(entry);
+		}
+		if (_rootComponent.address() == &component_) {
+			_rootComponent = None;
+		}
+
+		// The components are released below; cached component refs must not serve them.
+		engine::acs::Epoch::bump();
+
+		if (_numbers != nullptr) {
+			_numbers->release(branch, getComponents());
+		}
+		for (auto* const entry : branch | std::views::reverse) {
+			if (_universe.has_value()) {
+				scheduleComponentRemoval(clone(entry));
+			}
+			scheduleComponentRelease(entry);
+		}
+	}
+
+	Vector<ptr<HierarchyComponent>> Actor::branchOf(ref<HierarchyComponent> component_) const {
+		const auto parentOf = [](const ptr<const HierarchyComponent> entry_) { return entry_->getParentComponent(); };
+		if (not std::ranges::contains(_components.values(), &component_, parentOf)) {
+			return {};
+		}
+
+		const auto serialOf = [](const ptr<const HierarchyComponent> entry_) { return entry_->_serial; };
+		Vector<ptr<HierarchyComponent>> branch {};
+		branch.reserve(_components.size());
+		branch.push_back(&component_);
+		for (auto* const entry : _components.values()) {
+			if (entry->_serial > component_._serial) {
+				branch.push_back(entry);
+			}
+		}
+		if (not std::ranges::is_sorted(branch, {}, serialOf)) {
+			std::ranges::sort(branch, {}, serialOf);
+		}
+
+		// A parent is always added before its children, so one pass in serial order finds the whole branch.
+		auto count = 1uLL;
+		for (auto* const entry : std::span { branch }.subspan(1uLL)) {
+			const auto* const parent = entry->getParentComponent();
+			if (parent == nullptr) {
+				continue;
+			}
+
+			// The parent may belong to another actor and have the serial of a component of this one.
+			const auto found = std::span { branch }.first(count);
+			const auto at = hg::LowerBound(found, parent->_serial, {}, serialOf);
+			if (at != found.end() && *at == parent) {
+				branch[count++] = entry;
+			}
+		}
+		branch.resize(count);
+		return branch;
+	}
+
+	bool Actor::addComponent(mref<VolatileComponent<HierarchyComponent>> component_, Opt<ref<const AddComponentOptions>> options_) {
+
+		rejectSealed("Actor::addComponent: sealed archetype actor rejects runtime components");
+
+		if (_nextSerial == static_cast<u32>(engine::acs::invalidSerial)) {
+			IM_CORE_ERROR("component serials of actor exhausted");
+			::hg::assertd(false);
+			scheduleComponentRelease(::hg::move(component_).release());
+			return false;
+		}
+
+		component_->_serial = engine::acs::ComponentSerial { _nextSerial++ };
+
+		if (not options_.is_null() && options_->autoRegister && not _universe.is_null()) {
+			scheduleComponentRegister(component_.get());
+		}
+
+		if (options_.is_null() || options_->parent.is_null()) {
+			::hg::assertrt(component_->getParentComponent() == nullptr && _rootComponent.is_null());
+			auto* const component = ::hg::move(component_).release();
+			_rootComponent = Some<ref<HierarchyComponent>>(*component);
+			_components.insert(component);
+			placeNumbers(*component);
+			return true;
+		}
+
+		::hg::assertrt(component_->getParentComponent() == options_->parent.address());
+		::hg::assertd(
+			/* Check: Failed to ensure acknowledged parent component.*/
+			_components.contains(component_->getParentComponent())
 		);
-	}
-}
 
-Actor::~Actor() noexcept = default;
-
-ActorGuid Actor::guid() const noexcept {
-	return _guid;
-}
-
-ref<const ActorLabel> Actor::label() const noexcept {
-	return _label;
-}
-
-void Actor::setLabel(mref<ActorLabel> label_) {
-	_label = ::hg::move(label_);
-}
-
-void Actor::unsafe_set_guid(cref<ActorGuid> guid_) {
-	_guid = guid_;
-}
-
-bool Actor::carriesUnknownData() const noexcept {
-	return _unknownData;
-}
-
-void Actor::markUnknownData() noexcept {
-	_unknownData = true;
-}
-
-Opt<ref<engine::core::Universe>> Actor::getUniverse() const noexcept {
-	return _universe;
-}
-
-Opt<ref<engine::core::Level>> Actor::getLevel() const noexcept {
-	return _level;
-}
-
-Opt<ref<HierarchyComponent>> Actor::getRootComponent() const noexcept {
-	return _rootComponent;
-}
-
-void Actor::setOwnerLevel(mref<Opt<ref<engine::core::Level>>> owner_) {
-	_level = ::hg::move(owner_);
-}
-
-ptr<const ActorClass> Actor::getArchetype() const noexcept {
-	return _archetype;
-}
-
-void Actor::rejectSealed(const std::string_view message_) const {
-	// shortcut: sealed archetypes reject runtime component changes until de-optimization exists (spec 11).
-	if (_archetype != nullptr) [[unlikely]] {
-		::hg::panic(message_);
-	}
-}
-
-void Actor::scheduleComponentRegister(const ptr<HierarchyComponent> component_) {
-	_universe->getScene()->registerContext()->add(component_);
-}
-
-void Actor::scheduleComponentRemoval(mref<ptr<HierarchyComponent>> component_) {
-	_universe->getScene()->registerContext()->remove(component_);
-}
-
-void Actor::scheduleComponentRelease(mref<ptr<LogicComponent>> component_) const {
-	engine::ActorModule::get()->getRegistry()->releaseActorComponent(VolatileComponent<> { ::hg::move(component_) });
-}
-
-void Actor::placeNumbers(ref<HierarchyComponent> component_) {
-	if (_numbers != nullptr) {
-		_numbers->append(component_, getComponents());
-	}
-}
-
-void Actor::destroyBranch(ref<HierarchyComponent> component_) {
-	// A callback for one component of a branch may destroy another one, which left the set with the branch.
-	if (not _components.contains(&component_)) {
-		return;
-	}
-
-	const std::array alone { &component_ };
-	const auto below = branchOf(component_);
-	const auto branch = below.empty()
-		? std::span<const ptr<HierarchyComponent>> { alone }
-		: std::span<const ptr<HierarchyComponent>> { below };
-	for (auto* const entry : branch) {
-		_components.erase(entry);
-	}
-	if (_rootComponent.address() == &component_) {
-		_rootComponent = None;
-	}
-
-	// The components are released below; cached component refs must not serve them.
-	engine::acs::Epoch::bump();
-
-	if (_numbers != nullptr) {
-		_numbers->release(branch, getComponents());
-	}
-	for (auto* const entry : branch | std::views::reverse) {
-		if (_universe.has_value()) {
-			scheduleComponentRemoval(clone(entry));
-		}
-		scheduleComponentRelease(entry);
-	}
-}
-
-Vector<ptr<HierarchyComponent>> Actor::branchOf(ref<HierarchyComponent> component_) const {
-	const auto parentOf = [](const ptr<const HierarchyComponent> entry_) { return entry_->getParentComponent(); };
-	if (not std::ranges::contains(_components.values(), &component_, parentOf)) {
-		return {};
-	}
-
-	const auto serialOf = [](const ptr<const HierarchyComponent> entry_) { return entry_->_serial; };
-	Vector<ptr<HierarchyComponent>> branch {};
-	branch.reserve(_components.size());
-	branch.push_back(&component_);
-	for (auto* const entry : _components.values()) {
-		if (entry->_serial > component_._serial) {
-			branch.push_back(entry);
-		}
-	}
-	if (not std::ranges::is_sorted(branch, {}, serialOf)) {
-		std::ranges::sort(branch, {}, serialOf);
-	}
-
-	// A parent is always added before its children, so one pass in serial order finds the whole branch.
-	auto count = 1uLL;
-	for (auto* const entry : std::span { branch }.subspan(1uLL)) {
-		const auto* const parent = entry->getParentComponent();
-		if (parent == nullptr) {
-			continue;
-		}
-
-		// The parent may belong to another actor and have the serial of a component of this one.
-		const auto found = std::span { branch }.first(count);
-		const auto at = hg::LowerBound(found, parent->_serial, {}, serialOf);
-		if (at != found.end() && *at == parent) {
-			branch[count++] = entry;
-		}
-	}
-	branch.resize(count);
-	return branch;
-}
-
-bool Actor::addComponent(mref<VolatileComponent<HierarchyComponent>> component_, Opt<ref<const AddComponentOptions>> options_) {
-
-	rejectSealed("Actor::addComponent: sealed archetype actor rejects runtime components");
-
-	if (_nextSerial == static_cast<u32>(engine::acs::invalidSerial)) {
-		IM_CORE_ERROR("component serials of actor exhausted");
-		::hg::assertd(false);
-		scheduleComponentRelease(::hg::move(component_).release());
-		return false;
-	}
-
-	component_->_serial = engine::acs::ComponentSerial { _nextSerial++ };
-
-	if (not options_.is_null() && options_->autoRegister && not _universe.is_null()) {
-		scheduleComponentRegister(component_.get());
-	}
-
-	if (options_.is_null() || options_->parent.is_null()) {
-		::hg::assertrt(component_->getParentComponent() == nullptr && _rootComponent.is_null());
 		auto* const component = ::hg::move(component_).release();
-		_rootComponent = Some<ref<HierarchyComponent>>(*component);
 		_components.insert(component);
 		placeNumbers(*component);
 		return true;
 	}
 
-	::hg::assertrt(component_->getParentComponent() == options_->parent.address());
-	::hg::assertd(
-		/* Check: Failed to ensure acknowledged parent component.*/
-		_components.contains(component_->getParentComponent())
-	);
+	ComponentRange Actor::getComponents() const noexcept {
+		if (_archetype == nullptr) {
+			return ComponentRange::dynamic(_components);
+		}
 
-	auto* const component = ::hg::move(component_).release();
-	_components.insert(component);
-	placeNumbers(*component);
-	return true;
-}
-
-ComponentRange Actor::getComponents() const noexcept {
-	if (_archetype == nullptr) {
-		return ComponentRange::dynamic(_components);
+		const auto desc = _archetype->desc();
+		return ComponentRange::archetype(
+			const_cast<std::byte*>(reinterpret_cast<const std::byte*>(this)) - desc.actorOffset,
+			_archetype->componentOffsets(),
+			_archetype->startBitmap(),
+			desc.actorOffset,
+			_archetype->minAlign()
+		);
 	}
 
-	const auto desc = _archetype->desc();
-	return ComponentRange::archetype(
-		const_cast<std::byte*>(reinterpret_cast<const std::byte*>(this)) - desc.actorOffset,
-		_archetype->componentOffsets(),
-		_archetype->startBitmap(),
-		desc.actorOffset,
-		_archetype->minAlign()
-	);
-}
+	void Actor::registerComponents(ref<engine::core::Universe> universe_, ref<IComponentRegisterContext> context_) {
 
-void Actor::registerComponents(ref<engine::core::Universe> universe_, ref<IComponentRegisterContext> context_) {
+		if (_universe != None && _universe.address() != std::addressof(universe_)) [[unlikely]] {
+			IM_CORE_WARN("Tried to register actor components in a mismatching scene.");
+			return;
+		}
 
-	if (_universe != None && _universe.address() != std::addressof(universe_)) [[unlikely]] {
-		IM_CORE_WARN("Tried to register actor components in a mismatching scene.");
-		return;
-	}
+		_universe = Some<ref<engine::core::Universe>>(universe_);
 
-	_universe = Some<ref<engine::core::Universe>>(universe_);
+		/**
+		 * Guard for non rooted actor
+		 */
+		if (not _rootComponent.has_value()) {
+			return;
+		}
 
-	/**
-	 * Guard for non rooted actor
-	 */
-	if (not _rootComponent.has_value()) {
-		return;
-	}
+		/**
+		 * Archetype entries are already ordered parent before child
+		 */
+		if (_archetype != nullptr) {
+			for (auto* const entry : getComponents()) {
+				context_.add(entry);
+			}
+			return;
+		}
 
-	/**
-	 * Archetype entries are already ordered parent before child
-	 */
-	if (_archetype != nullptr) {
-		for (auto* const entry : getComponents()) {
+		/**
+		 * Insert components ordered by hierarchy from parent to child (copy components)
+		 */
+		auto components { _components };
+
+		auto iter { components.begin() };
+		while (!components.empty()) {
+			/**
+			 *
+			 */
+			auto* const entry = *iter;
+			const auto parent { entry->getParentComponent() };
+
+			/**
+			 *
+			 */
+			auto prevIter = components.find(parent);
+			if (prevIter != components.end()) {
+				iter = std::move(prevIter);
+				continue;
+			}
+
+			/**
+			 * Insert component
+			 */
 			context_.add(entry);
+
+			/**
+			 *
+			 */
+			auto nextIter { components.erase(iter) };
+			iter = std::move(nextIter != components.end() ? nextIter : components.begin());
 		}
-		return;
 	}
 
-	/**
-	 * Insert components ordered by hierarchy from parent to child (copy components)
-	 */
-	auto components { _components };
+	void Actor::unregisterComponents(ref<IComponentRegisterContext> context_) {
 
-	auto iter { components.begin() };
-	while (!components.empty()) {
-		/**
-		 *
-		 */
-		auto* const entry = *iter;
-		const auto parent { entry->getParentComponent() };
-
-		/**
-		 *
-		 */
-		auto prevIter = components.find(parent);
-		if (prevIter != components.end()) {
-			iter = std::move(prevIter);
-			continue;
+		// TODO: Check whether we need to remove components in (hierarchical) order
+		for (const auto& entry : getComponents()) {
+			context_.remove(entry);
 		}
 
-		/**
-		 * Insert component
-		 */
-		context_.add(entry);
-
-		/**
-		 *
-		 */
-		auto nextIter { components.erase(iter) };
-		iter = std::move(nextIter != components.end() ? nextIter : components.begin());
+		_universe = None;
 	}
-}
-
-void Actor::unregisterComponents(ref<IComponentRegisterContext> context_) {
-
-	// TODO: Check whether we need to remove components in (hierarchical) order
-	for (const auto& entry : getComponents()) {
-		context_.remove(entry);
-	}
-
-	_universe = None;
 }
 
 template <>
@@ -429,6 +425,8 @@ namespace {
 	}
 }
 
-void Actor::debugSetNextSerial(const u32 next_) noexcept {
-	_nextSerial = next_;
+extern "C++" {
+	void Actor::debugSetNextSerial(const u32 next_) noexcept {
+		_nextSerial = next_;
+	}
 }

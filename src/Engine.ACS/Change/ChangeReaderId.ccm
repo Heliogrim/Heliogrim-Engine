@@ -1,0 +1,9 @@
+module;
+
+export module Engine.ACS:Change.ChangeReaderId;
+
+import Engine.Common;
+
+export namespace hg::engine::acs {
+	enum class ChangeReaderId : u8 {};
+}

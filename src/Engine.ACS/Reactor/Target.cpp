@@ -1,15 +1,9 @@
-#include "MessageTable.hpp"
+module;
 
-#include <Engine.ACS/Actor/Actor.hpp>
-#include <Engine.ACS/Actor/Class/ActorClass.hpp>
-#include <Engine.ACS/Component/LogicComponent.hpp>
+module Engine.ACS;
 
-#include "../Registry.hpp"
-#include "Apply.hpp"
-#include "Target.hpp"
-
-import std;
 import Engine.Common;
+import std;
 
 using namespace hg::engine::acs;
 using namespace hg;

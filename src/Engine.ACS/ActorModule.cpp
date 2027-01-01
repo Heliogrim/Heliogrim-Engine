@@ -1,6 +1,6 @@
-#include "ActorModule.hpp"
+module;
 
-#include "Registry.hpp"
+module Engine.ACS;
 
 import Engine.Common;
 

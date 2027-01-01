@@ -1,6 +1,7 @@
 #include "SpotLightComponent.hpp"
 
 import Engine.Common;
+import Engine.Reflect;
 
 using namespace hg;
 

@@ -1,0 +1,14 @@
+module;
+
+export module Engine.ACS:Change.KindReaders;
+
+import Engine.Common;
+
+export namespace hg::engine::acs {
+	/** Who wants a kind of component, one bit per reader. */
+	struct KindReaders {
+	public:
+		u32 transform = 0u;
+		u32 value = 0u;
+	};
+}

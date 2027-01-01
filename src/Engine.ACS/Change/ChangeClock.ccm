@@ -1,0 +1,26 @@
+module;
+
+export module Engine.ACS:Change.ChangeClock;
+
+import Engine.Common;
+import std;
+
+import :Change.ChangeNumber;
+
+export namespace hg::engine::acs {
+	/** Starts at 1, so that everything is new to a reader that has seen 0. */
+	class ChangeClock {
+	private:
+		std::atomic<u64> _now = 1uLL;
+
+	public:
+		[[nodiscard]] ChangeNumber now() const noexcept;
+
+		/** Sync points only: no writer runs. @returns the number just closed */
+		ChangeNumber advance() noexcept;
+
+	public:
+		/** Test-only. */
+		void debugStartAt(const ChangeNumber number_) noexcept;
+	};
+}

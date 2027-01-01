@@ -1,7 +1,9 @@
-#include "Accumulator.hpp"
+module;
 
-import std;
+module Engine.ACS;
+
 import Engine.Common;
+import std;
 
 using namespace hg::engine::acs;
 using namespace hg;

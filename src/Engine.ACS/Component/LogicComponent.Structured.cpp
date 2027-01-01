@@ -1,15 +1,13 @@
-#include "LogicComponent.hpp"
+module;
 
-#include <Engine.ACS/Component/ComponentGuid.hpp>
-#include <Engine.ACS/Component/ComponentTypeId.hpp>
-#include <Engine.ACS/Serialization/FreshGuids.hpp>
-#include <Engine.ACS/Serialization/SerializationModule.hpp>
+module Engine.ACS;
 
 import Engine.Core;
 import Engine.Serialization;
 import Engine.Serialization.Structures;
 
-namespace hg::engine::serialization {
+// Specializations of a global-module template.
+extern "C++" namespace hg::engine::serialization {
 	template <>
 	void access::Structure<LogicComponent>::serialize(
 		const LogicComponent& self_,

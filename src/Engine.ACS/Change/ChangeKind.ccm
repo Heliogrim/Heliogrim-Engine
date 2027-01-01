@@ -1,0 +1,14 @@
+module;
+
+export module Engine.ACS:Change.ChangeKind;
+
+import Engine.Common;
+
+export namespace hg::engine::acs {
+	/** What changed in a component. The order is that of the numbers in a group of a `NumberPage`. */
+	enum class ChangeKind : u8 {
+		eTransform,
+		// Any other stored value of the component.
+		eValue
+	};
+}
