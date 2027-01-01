@@ -40,8 +40,20 @@ namespace hg::engine::render::graph {
 		eCount
 	};
 
+	/** What keeps the draw lists consistent. Tests remove one to show that they notice it. */
+	enum class DrawGuard : u8 {
+		eNone,
+		/** A pair takes its rank only after it got its items. */
+		eItemsBeforeRank,
+		/** The scatter stops at the last pair of its phase. */
+		eScatterEnd
+	};
+
 	/** Null if its shader does not parse. */
-	[[nodiscard]] EffectRef makeCullInstancesEffect(const CullChecks checks_ = CullChecks::eNone);
+	[[nodiscard]] EffectRef makeCullInstancesEffect(
+		const CullChecks checks_ = CullChecks::eNone,
+		const DrawGuard removed_ = DrawGuard::eNone
+	);
 
 	/** The scene tables the cull passes read. */
 	struct CullSceneTables {

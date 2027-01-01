@@ -17,6 +17,7 @@ using namespace hg::engine::graphics::scene;
 using namespace hg::test::gpu;
 
 using hg::engine::render::graph::CullChecks;
+using hg::engine::render::graph::DrawGuard;
 
 namespace {
 	constexpr auto blockSizes = std::array { 1u, 63u, 64u, 65u, 256u };
@@ -80,6 +81,9 @@ namespace {
 
 	[[nodiscard]] Scene makeScene();
 
+	/** Appends copies of all instances with their own blocks; `times_` counts the original too. */
+	void repeat(ref<Scene> scene_, const u32 times_);
+
 	/** Gives the static blocks of the scene real bounds and lets them be culled; returns their node list. */
 	[[nodiscard]] NodeList boundStatics(ref<Scene> scene_);
 
@@ -114,6 +118,20 @@ namespace {
 		ref<const CullViewRange> range_,
 		ref<const DrawCursor> cursor_
 	);
+
+	/** What is wrong with the commands, draw counts and records one view got from the pairs of a phase. */
+	[[nodiscard]] Vector<String> drawErrors(
+		ref<const Scene> scene_,
+		ref<const CullInputs> inputs_,
+		ref<const BatchResult> result_,
+		const u32 view_,
+		const u32 phase_,
+		const u32 pairEnd_,
+		const u32 marked_
+	);
+
+	/** A second phase that draws some pairs of the last view again; makes room for them and the stale ones. */
+	[[nodiscard]] DrawTest secondPhase(ref<const Scene> scene_, ref<CullInputs> inputs_);
 
 	/** Commands, draw counts and records of one view hold exactly its checked pairs, without gaps in any bin. */
 	void expectDraws(
@@ -435,7 +453,7 @@ namespace hg::test::gpu {
 			scene.blocks,
 			static_cast<u32>(scene.blocks.size()),
 			&scene.tables,
-			engine::render::graph::CullChecks::eCount
+			CullChecks::eCount
 		);
 		expectLists(scene, inputs, results);
 
@@ -466,7 +484,7 @@ namespace hg::test::gpu {
 			scene.blocks,
 			static_cast<u32>(scene.blocks.size()),
 			&scene.tables,
-			engine::render::graph::CullChecks::eCount
+			CullChecks::eCount
 		);
 		ASSERT_EQ(results.size(), 1uz);
 		ASSERT_EQ(results[0].cursors.size(), 1uz);
@@ -474,6 +492,83 @@ namespace hg::test::gpu {
 		EXPECT_EQ(results[0].cursors[0].pairs, expected);
 		EXPECT_EQ(results[0].cursors[0].droppedPairs, 0u);
 		EXPECT_EQ(results[0].counters[0].duplicates, 1u);
+	}
+
+	TEST_F(InstanceCullInstances, DrawsTenThousandInstances) {
+		auto scene = makeScene();
+		repeat(scene, 23u);
+		ASSERT_GE(scene.tables.refs.size(), 10000uz);
+
+		const auto inputs = makeInputs(scene, firstViews(4u));
+		const auto results = cull(inputs, scene.blocks, static_cast<u32>(scene.blocks.size()), &scene.tables);
+		expectLists(scene, inputs, results);
+	}
+
+	TEST_F(InstanceCullInstances, TwoPhasesShareThePairList) {
+		const auto scene = makeScene();
+		auto inputs = makeInputs(scene, std::array { 1u, 0u });
+		const auto test = secondPhase(scene, inputs);
+		const auto blocks = static_cast<u32>(scene.blocks.size());
+
+		const auto results = cull(inputs, scene.blocks, blocks, &scene.tables, CullChecks::eNone, test);
+		ASSERT_EQ(results.size(), 1uz);
+		ASSERT_EQ(results[0].cursors.size(), 2uz);
+		ASSERT_FALSE(test.second.empty());
+		ASSERT_NE(test.second.size() % 64uz, 0uz);
+
+		for (auto v = 0u; v < 2u; ++v) {
+			const auto& cursor = results[0].cursors[v];
+			const auto first = static_cast<u32>(expectedPairs(scene, inputs.views[v]).size());
+			const auto added = v == test.view ? static_cast<u32>(test.second.size()) : 0u;
+			EXPECT_EQ(cursor.pairs, first + added);
+			EXPECT_TRUE(drawErrors(scene, inputs, results[0], v, 0u, first, 0u).empty()) << "view " << v;
+			EXPECT_TRUE(drawErrors(scene, inputs, results[0], v, 1u, first + added, 0u).empty()) << "view " << v;
+		}
+
+		EXPECT_EQ(std::ranges::count(results[0].records, staleInstance, &DrawRecord::instance), 0);
+	}
+
+	TEST_F(InstanceCullInstances, WithoutTheScatterEndStalePairsAreDrawn) {
+		const auto scene = makeScene();
+		auto inputs = makeInputs(scene, std::array { 1u, 0u });
+		auto test = secondPhase(scene, inputs);
+		test.removed = DrawGuard::eScatterEnd;
+		const auto blocks = static_cast<u32>(scene.blocks.size());
+
+		const auto results = cull(inputs, scene.blocks, blocks, &scene.tables, CullChecks::eNone, test);
+		ASSERT_EQ(results.size(), 1uz);
+		EXPECT_GT(std::ranges::count(results[0].records, staleInstance, &DrawRecord::instance), 0);
+	}
+
+	TEST_F(InstanceCullInstances, ACursorResetBetweenPhasesFaults) {
+		const auto scene = makeScene();
+		auto inputs = makeInputs(scene, std::array { 1u, 0u });
+		auto test = secondPhase(scene, inputs);
+		test.resetCursors = true;
+		const auto blocks = static_cast<u32>(scene.blocks.size());
+
+		const auto results = cull(inputs, scene.blocks, blocks, &scene.tables, CullChecks::eNone, test);
+		ASSERT_EQ(results.size(), 1uz);
+		ASSERT_GT(results[0].phases[test.view][1].pairs, test.second.size());
+		EXPECT_EQ(results[0].phases[test.view][1].faults, 0u);
+		EXPECT_EQ(results[0].phases[test.view][2].faults, 1u);
+		// no scatter thread ran for the lost pairs
+		EXPECT_EQ(results[0].phases[test.view][2].pairs, results[0].phases[test.view][1].pairs);
+	}
+
+	TEST_F(InstanceCullInstances, RanksBeforeTheItemsFault) {
+		const auto scene = makeScene();
+		auto inputs = makeInputs(scene, std::array { 0u });
+		inputs.ranges[0].itemCapacity /= 64u;
+		const auto blocks = static_cast<u32>(scene.blocks.size());
+
+		const auto results = cull(
+			inputs, scene.blocks, blocks, &scene.tables, CullChecks::eNone,
+			DrawTest { .removed = DrawGuard::eItemsBeforeRank }
+		);
+		ASSERT_EQ(results.size(), 1uz);
+		ASSERT_GT(results[0].cursors[0].marked, 0u);
+		EXPECT_EQ(results[0].phases[0][1].faults, 1u);
 	}
 
 	TEST_F(InstanceCullInstances, CountsSectionsOutsideTheTables) {
@@ -805,6 +900,31 @@ namespace {
 		return scene;
 	}
 
+	void repeat(ref<Scene> scene_, const u32 times_) {
+		auto& tables = scene_.tables;
+		const auto transforms = tables.transforms;
+		const auto refs = tables.refs;
+		const auto blocks = scene_.blocks;
+		for (auto i = 1u; i < times_; ++i) {
+			const auto first = i * slotCount;
+			tables.transforms.append_range(transforms);
+			tables.refs.append_range(refs);
+
+			for (auto block : blocks) {
+				block.first += first;
+				scene_.blocks.push_back(block);
+			}
+
+			for (const auto slot : escapedSlots) {
+				tables.escapedSlots.push_back(first + slot);
+			}
+		}
+
+		// one block holds all escaped instances
+		ASSERT_LE(tables.escapedSlots.size(), 256uz);
+		scene_.escaped.count += (times_ - 1u) * static_cast<u32>(escapedSlots.size());
+	}
+
 	NodeList boundStatics(ref<Scene> scene_) {
 		const auto& tables = scene_.tables;
 		auto nodes = NodeList {};
@@ -861,7 +981,7 @@ namespace {
 		const auto count = static_cast<u32>(views_.size());
 		auto inputs = CullInputs {};
 		auto all = DrawCounts {};
-		for (auto slot = 0u; slot < slotCount; ++slot) {
+		for (auto slot = 0u; slot < scene_.tables.refs.size(); ++slot) {
 			all += drawsOf(scene_.tables, slot);
 		}
 
@@ -888,7 +1008,7 @@ namespace {
 		inputs.escaped.push_back(scene_.escaped);
 		inputs.pairCapacity = std::min(count, batchViews) * pairs;
 		inputs.geometryCount = geometryCount;
-		inputs.instanceCount = slotCount;
+		inputs.instanceCount = static_cast<u32>(scene_.tables.refs.size());
 		return inputs;
 	}
 
@@ -900,7 +1020,7 @@ namespace {
 
 	Vector<u32> expectedSlots(ref<const Scene> scene_, ref<const ViewRecord> view_) {
 		auto slots = Vector<u32> {};
-		for (auto slot = 0u; slot < slotCount; ++slot) {
+		for (auto slot = 0u; slot < scene_.tables.refs.size(); ++slot) {
 			const auto [reason, nearBorder] = judge(scene_.tables, slot, view_);
 			EXPECT_FALSE(nearBorder) << "slot " << slot << " is too close to a border";
 			if (reason == Reject::eNone) {
@@ -1081,20 +1201,40 @@ namespace {
 		}
 	}
 
-	void expectDraws(
+	Vector<String> drawErrors(
 		ref<const Scene> scene_,
 		ref<const CullInputs> inputs_,
 		ref<const BatchResult> result_,
 		const u32 view_,
-		ref<const DrawCursor> cursor_
+		const u32 phase_,
+		const u32 pairEnd_,
+		const u32 marked_
 	) {
+		auto errors = Vector<String> {};
+		const auto check = [&](const bool holds_, const StringView what_) {
+			if (not holds_) {
+				errors.emplace_back(std::format("view {}, phase {}: {}", view_, phase_, what_));
+			}
+		};
+
 		const auto& range = inputs_.ranges[view_];
-		const auto pairs = std::span { result_.pairs }.subspan(range.first, std::min(cursor_.pairs, range.capacity));
+		const auto& slotCounts = phase_ == 0u ? result_.slotCounts : result_.secondSlotCounts;
+		const auto& allCommands = phase_ == 0u ? result_.commands : result_.secondCommands;
+		const auto& drawCounts = phase_ == 0u ? result_.drawCounts : result_.secondDrawCounts;
+		const auto& start = result_.phases[view_][phase_];
+		const auto& end = result_.phases[view_][phase_ + 1u];
+
+		check(start.pairs <= pairEnd_ && end.pairs == pairEnd_, "the pairs end elsewhere");
+		if (not errors.empty()) {
+			return errors;
+		}
+
+		const auto pairs = std::span { result_.pairs }.subspan(range.first + start.pairs, pairEnd_ - start.pairs);
 
 		auto firsts = Vector<u32> {};
 		auto total = 0u;
-		for (const auto count : std::span { result_.slotCounts }.subspan(range.countFirst, range.slotCount)) {
-			firsts.push_back(range.first + total);
+		for (const auto count : std::span { slotCounts }.subspan(range.countFirst, range.slotCount)) {
+			firsts.push_back(range.first + start.records + total);
 			total += count;
 		}
 
@@ -1103,7 +1243,7 @@ namespace {
 			auto commands = Vector<DrawCommand> {};
 			for (auto slot = bin.first; slot < bin.first + bin.capacity; ++slot) {
 				const auto local = slot - range.slotFirst;
-				const auto count = result_.slotCounts[range.countFirst + local];
+				const auto count = slotCounts[range.countFirst + local];
 				if (count != 0u) {
 					const auto& section = scene_.tables.sections[scene_.tables.drawSlots[slot].section];
 					commands.emplace_back(
@@ -1112,15 +1252,17 @@ namespace {
 				}
 			}
 
-			const auto listed = std::span { result_.commands }
+			const auto listed = std::span { allCommands }
 				.subspan(range.countFirst + bin.first - range.slotFirst, commands.size());
-			EXPECT_TRUE(std::ranges::equal(listed, commands)) << "view " << view_ << ", commands of bin " << bin.bin;
+			check(std::ranges::equal(listed, commands), std::format("commands of bin {}", bin.bin));
 
 			auto at = range.drawCountFirst + bin.countFirst - inputs_.drawBins[range.drawBinFirst].countFirst;
 			for (auto before = 0uLL; before < bin.capacity; before += inputs_.drawCountLimit) {
 				const auto left = commands.size() - std::min<u64>(before, commands.size());
-				EXPECT_EQ(result_.drawCounts[at], std::min<u64>(left, inputs_.drawCountLimit))
-					<< "view " << view_ << ", draw counts of bin " << bin.bin;
+				check(
+					drawCounts[at] == std::min<u64>(left, inputs_.drawCountLimit),
+					std::format("draw counts of bin {}", bin.bin)
+				);
 				++at;
 			}
 		}
@@ -1131,23 +1273,49 @@ namespace {
 			}
 
 			if (pair.slot < range.slotFirst || pair.slot >= range.slotFirst + range.slotCount) {
-				ADD_FAILURE() << "a pair has a slot outside the view";
+				check(false, "a pair has a slot outside the view");
 				continue;
 			}
 
+			const auto at = firsts[pair.slot - range.slotFirst] + pair.rank;
 			const auto expected = DrawRecord {
 				.instance = pair.instance,
 				.section = scene_.tables.drawSlots[pair.slot].section,
 				.itemBase = pair.itemBase
 			};
-			EXPECT_EQ(result_.records[firsts[pair.slot - range.slotFirst] + pair.rank], expected) << "view " << view_;
+			check(at < result_.records.size() && result_.records[at] == expected, "a record differs from its pair");
 		}
 
-		const auto& end = result_.phases[view_][1];
-		EXPECT_EQ(end.pairs, pairs.size()) << "view " << view_;
-		EXPECT_EQ(end.records, total) << "view " << view_;
-		EXPECT_EQ(end.marked, cursor_.marked) << "view " << view_;
-		EXPECT_EQ(end.faults, 0u) << "view " << view_;
+		check(end.records == start.records + total, "record count");
+		check(end.marked == marked_, "marked pairs");
+		check(end.faults == 0u, "the slot counts do not add up");
+		return errors;
+	}
+
+	void expectDraws(
+		ref<const Scene> scene_,
+		ref<const CullInputs> inputs_,
+		ref<const BatchResult> result_,
+		const u32 view_,
+		ref<const DrawCursor> cursor_
+	) {
+		const auto pairEnd = std::min(cursor_.pairs, inputs_.ranges[view_].capacity);
+		for (const auto& error : drawErrors(scene_, inputs_, result_, view_, 0u, pairEnd, cursor_.marked)) {
+			ADD_FAILURE() << error;
+		}
+	}
+
+	DrawTest secondPhase(ref<const Scene> scene_, ref<CullInputs> inputs_) {
+		auto test = DrawTest { .view = static_cast<u32>(inputs_.views.size()) - 1u };
+		// not a whole number of scatter groups, so the last one reaches the stale pairs
+		for (const auto& pair : expectedPairs(scene_, inputs_.views[test.view]) | std::views::take(37)) {
+			test.second.emplace_back(pair.instance, static_cast<u32>(test.second.size()), pair.slot);
+		}
+
+		const auto room = static_cast<u32>(test.second.size()) + stalePairs;
+		inputs_.ranges[test.view].capacity += room;
+		inputs_.pairCapacity += room;
+		return test;
 	}
 
 	CullCounters expectedCounters(ref<const Scene> scene_, ref<const ViewRecord> view_) {

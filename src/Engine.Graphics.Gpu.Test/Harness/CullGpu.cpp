@@ -63,8 +63,48 @@ fn main() {
 		std::size_t commands = 0uz;
 		std::size_t drawCounts = 0uz;
 		std::size_t phases = 0uz;
+		std::size_t secondSlotCounts = 0uz;
+		std::size_t secondCommands = 0uz;
+		std::size_t secondDrawCounts = 0uz;
 		std::size_t counters = 0uz;
 	};
+
+	// One thread appends like `cull::instances`, then leaves stale pairs behind the end. Their ranks lie behind all
+	// records of the phase.
+	constexpr auto appendSource = R"ASL(
+@input (mode = bind, id = "appendCursors", class = storage, access = read_write) block cursors { u32[] values; };
+@input (mode = bind, id = "appendCounts", class = storage, access = read_write) block slotCounts { u32[] values; };
+@input (mode = bind, id = "appendPairs", class = storage, access = read_write) block pairs { u32[] values; };
+@input (mode = bind, id = "appendSource", class = storage, access = read) block source { u32[] values; };
+@input (mode = bind, id = "appendParams", class = push) block params {
+	u32 view; u32 first; u32 capacity; u32 countFirst; u32 slotFirst; u32 count; u32 stale; u32 staleInstance;
+};
+@compute (local_size = [1, 1, 1])
+fn main() {
+	for (let i = 0u; i < params.count; ++i) {
+		let p = atomic_add(cursors.values[params.view * 8u], 1u);
+		if (p < params.capacity) {
+			let slot = source.values[i * 4u + 2u];
+			let at = (params.first + p) * 4u;
+			pairs.values[at] = source.values[i * 4u];
+			pairs.values[at + 1u] = source.values[i * 4u + 1u];
+			pairs.values[at + 2u] = slot;
+			pairs.values[at + 3u] = atomic_add(slotCounts.values[params.countFirst + slot - params.slotFirst], 1u);
+		}
+	}
+
+	let end = atomic_add(cursors.values[params.view * 8u], 0u);
+	for (let k = 0u; k < params.stale; ++k) {
+		if (end + k < params.capacity) {
+			let at = (params.first + end + k) * 4u;
+			pairs.values[at] = params.staleInstance;
+			pairs.values[at + 1u] = 4294967295u;
+			pairs.values[at + 2u] = source.values[2u];
+			pairs.values[at + 3u] = params.count + k;
+		}
+	}
+}
+)ASL"_asl;
 
 	struct Copy {
 		ResourceHandle from {};
@@ -334,12 +374,69 @@ namespace hg::test::gpu {
 		backend.release();
 	}
 
+	CullOutputs declareAppendSecond(
+		ref<BlockBuilder> builder_,
+		const ResourceHandle source_,
+		ref<const CullOutputs> outputs_,
+		ref<const CullInputs> inputs_,
+		const u32 view_,
+		const u32 count_,
+		const u32 stale_
+	) {
+		auto second = outputs_;
+		const auto countBytes = u64 { inputs_.slotCountCapacity } * sizeof(u32);
+		second.slotCounts = builder_.resource("secondSlotCounts", bufferDesc(countBytes), Lifetime::eTransient);
+
+		auto clear = builder_.pass(
+			"cullClearSecond",
+			[counts = second.slotCounts, countBytes] {
+				return makeBody<LambdaBody>(
+					[=](ref<PassContext> context_) { context_.commands().fillBuffer(counts, 0uLL, countBytes); }
+				);
+			}
+		);
+		clear.kind(PassKind::eTransfer);
+		clear.writes(second.slotCounts, Access::eTransferDst);
+
+		const auto& range = inputs_.ranges[view_];
+		const auto push = std::array {
+			view_, range.first, range.capacity, range.countFirst, range.slotFirst, count_, stale_, staleInstance
+		};
+		auto append = builder_.pass(
+			"cullAppendSecond",
+			[push] {
+				return makeBody<LambdaBody>(
+					[push](ref<PassContext> context_) {
+						const auto pipeline = context_.pipeline();
+						if (pipeline == nullptr) {
+							return;
+						}
+
+						context_.commands().bindPipeline(pipeline);
+						context_.commands().pushConstants(0u, std::as_bytes(std::span { push }));
+						context_.commands().dispatch(1u, 1u, 1u);
+					}
+				);
+			}
+		);
+		append.effect(makeComputeEffect("cullAppend", { appendSource })).kind(PassKind::eCompute);
+		append.reads(source_, Access::eStorageRead).bind("appendSource", source_);
+		append.writes(outputs_.cursors, Access::eAtomic);
+		append.bind("appendCursors", outputs_.cursors);
+		append.writes(second.slotCounts, Access::eAtomic);
+		append.bind("appendCounts", second.slotCounts);
+		append.writes(outputs_.pairs[0], Access::eAtomic);
+		append.bind("appendPairs", outputs_.pairs[0]);
+		return second;
+	}
+
 	Vector<BatchResult> CullGpu::cull(
 		ref<const CullInputs> inputs_,
 		const std::span<const InstanceBlock> blocks_,
 		const u32 markCount_,
 		const ptr<const CullScene> scene_,
-		const CullChecks checks_
+		const CullChecks checks_,
+		ref<const DrawTest> test_
 	) {
 		const auto batchCount = static_cast<u32>(inputs_.batches.size());
 		const auto rootCount = static_cast<u32>(inputs_.roots.size());
@@ -348,7 +445,7 @@ namespace hg::test::gpu {
 		const auto nodesEffect = makeCullNodesEffect();
 		const auto consumerEffect = makeComputeEffect("cullConsumer", { consumerSource });
 		const auto instancesEffect = scene_ != nullptr ?
-			makeCullInstancesEffect(checks_) :
+			makeCullInstancesEffect(checks_, test_.removed) :
 			decltype(makeCullInstancesEffect()) {};
 
 		expectFitsTables(inputs_, blocks_, scene_);
@@ -418,9 +515,56 @@ namespace hg::test::gpu {
 				.geometrySections = tables.geometrySections
 			};
 			const auto effects = makeDrawEffects();
-			const auto buffers = declareDrawBuffers(builder, batchCount, 1u, &inputs_);
+			const auto twoPhases = not test_.second.empty();
+			const auto buffers = declareDrawBuffers(builder, batchCount, twoPhases ? 2u : 1u, &inputs_);
+
+			if (twoPhases) {
+				const auto records = buffers.records[0];
+				const auto recordBytes = u64 { inputs_.pairCapacity } * sizeof(DrawRecord);
+				auto clear = builder.pass(
+					"cullClearSecondRecords",
+					[records, recordBytes] {
+						return makeBody<LambdaBody>(
+							[=](ref<PassContext> context_) {
+								context_.commands().fillBuffer(records, 0uLL, recordBytes);
+							}
+						);
+					}
+				);
+				clear.kind(PassKind::eTransfer);
+				clear.writes(records, Access::eTransferDst);
+			}
+
 			for (auto b = 0u; b < batchCount; ++b) {
 				declareDrawGeneration(builder, b, 0u, outputs, drawTables, buffers, effects, &inputs_);
+			}
+
+			if (twoPhases && test_.resetCursors) {
+				const auto bytes = inputs_.views.size() * sizeof(DrawCursor);
+				auto reset = builder.pass(
+					"cullResetCursors",
+					[cursors = outputs.cursors, bytes] {
+						return makeBody<LambdaBody>(
+							[=](ref<PassContext> context_) { context_.commands().fillBuffer(cursors, 0uLL, bytes); }
+						);
+					}
+				);
+				reset.kind(PassKind::eTransfer);
+				reset.writes(outputs.cursors, Access::eTransferDst);
+			}
+
+			if (twoPhases) {
+				const auto source = table("secondPairs", std::as_bytes(std::span { test_.second }));
+				const auto count = static_cast<u32>(test_.second.size());
+				const auto second = declareAppendSecond(
+					builder, source, outputs, inputs_, test_.view, count, stalePairs
+				);
+
+				// Only here: in phase 0 the pairs behind the end were never written.
+				const auto unguarded = makeDrawEffects(test_.removed);
+				for (auto b = 0u; b < batchCount; ++b) {
+					declareDrawGeneration(builder, b, 1u, second, drawTables, buffers, unguarded, &inputs_);
+				}
 			}
 		}
 
@@ -535,6 +679,17 @@ namespace hg::test::gpu {
 					u64 { inputs_.drawCountCapacity } * sizeof(u32)
 				);
 				readback.phases = fetched(drawPhases, inputs_.views.size() * sizeof(DrawPhaseEnds));
+				if (not test_.second.empty()) {
+					readback.secondSlotCounts = fetched("secondSlotCounts", slotCountBytes);
+					readback.secondCommands = fetched(
+						std::format("{}1", drawCommands),
+						u64 { inputs_.slotCountCapacity } * sizeof(DrawCommand)
+					);
+					readback.secondDrawCounts = fetched(
+						std::format("{}1", drawCounts),
+						u64 { inputs_.drawCountCapacity } * sizeof(u32)
+					);
+				}
 
 				auto fetch = builder.pass(
 					"cullFetchDraws",
@@ -651,6 +806,11 @@ namespace hg::test::gpu {
 				take(result.commands, at.commands, inputs_.slotCountCapacity);
 				take(result.drawCounts, at.drawCounts, inputs_.drawCountCapacity);
 				take(result.phases, at.phases, inputs_.views.size());
+				if (not test_.second.empty()) {
+					take(result.secondSlotCounts, at.secondSlotCounts, inputs_.slotCountCapacity);
+					take(result.secondCommands, at.secondCommands, inputs_.slotCountCapacity);
+					take(result.secondDrawCounts, at.secondDrawCounts, inputs_.drawCountCapacity);
+				}
 
 				const auto& batch = inputs_.batches[b];
 				result.cursors.resize(batch.viewCount);

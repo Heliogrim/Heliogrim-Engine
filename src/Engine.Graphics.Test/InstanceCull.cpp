@@ -41,7 +41,8 @@ namespace hg::test {
 		using namespace hg::engine::accel::lang::ir;
 
 		for (const auto& effect : {
-			makeCullNodesEffect(), makeCullInstancesEffect(), makeCullInstancesEffect(CullChecks::eCount)
+			makeCullNodesEffect(), makeCullInstancesEffect(), makeCullInstancesEffect(CullChecks::eCount),
+			makeCullInstancesEffect(CullChecks::eNone, DrawGuard::eItemsBeforeRank)
 		}) {
 			ASSERT_TRUE(effect != nullptr);
 			ASSERT_EQ(effect->getStages().size(), 1uz);

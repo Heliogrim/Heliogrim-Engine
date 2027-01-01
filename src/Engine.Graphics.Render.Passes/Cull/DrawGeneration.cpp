@@ -280,6 +280,15 @@ fn main() {
 }
 )ASL"_asl;
 
+	constexpr auto scatterEndSource = R"ASL(
+fn stopsAtEnd() -> bool { return true; }
+)ASL"_asl;
+
+	// Only for tests.
+	constexpr auto scatterNoEndSource = R"ASL(
+fn stopsAtEnd() -> bool { return false; }
+)ASL"_asl;
+
 	// The bounds of the phase keep entries of other phases and stale ones out.
 	constexpr auto scatterSource = R"ASL(
 @input (mode = bind, id = "cullPairs", class = storage, access = read) block pairs { u32[] values; };
@@ -294,7 +303,7 @@ fn main() {
 	let thread = (workgroup_id.y * 65535u + workgroup_id.x) * 64u + local_invocation_index;
 	let index = phases.values[start] + thread;
 
-	if (index < phases.values[start + 4u]) {
+	if (index < phases.values[start + 4u] || !stopsAtEnd()) {
 		let at = (ranges.values[range] + index) * 4u;
 		let slot = pairs.values[at + 2u];
 		if (slot != 4294967295u) {
@@ -383,12 +392,16 @@ u64 hg::engine::render::graph::drawGenerationCount(ref<const CullInputs> inputs_
 	return 0uLL;
 }
 
-DrawEffects hg::engine::render::graph::makeDrawEffects() {
+DrawEffects hg::engine::render::graph::makeDrawEffects(const DrawGuard removed_) {
+	const auto open = removed_ == DrawGuard::eScatterEnd;
 	return DrawEffects {
 		.starts = makeComputeEffect("drawScanStarts", { viewSource, binSource, scanSource, startsSource }),
 		.sums = makeComputeEffect("drawScanSums", { viewSource, scanSource, sumsSource }),
 		.commands = makeComputeEffect("drawScanCommands", { viewSource, binSource, scanSource, commandsSource }),
-		.scatter = makeComputeEffect("drawScatter", { viewSource, scatterSource })
+		.scatter = makeComputeEffect(
+			open ? "drawScatterNoEnd" : "drawScatter",
+			{ viewSource, open ? scatterNoEndSource : scatterEndSource, scatterSource }
+		)
 	};
 }
 

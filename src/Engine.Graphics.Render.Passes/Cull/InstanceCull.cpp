@@ -164,6 +164,15 @@ fn checkUnique(view: u32, slot: u32, wordsPerView: u32) { return; }
 fn sectionFits(view: u32, section: u32, sectionCount: u32) -> bool { return true; }
 )ASL"_asl;
 
+	// Ranks come after the item reservation, so no slot counts a pair without items. Only tests turn that around.
+	constexpr auto cullOrderSource = R"ASL(
+fn ranksFirst() -> bool { return false; }
+)ASL"_asl;
+
+	constexpr auto cullWrongOrderSource = R"ASL(
+fn ranksFirst() -> bool { return true; }
+)ASL"_asl;
+
 	// A reason is the member index in CullCounters. The word bound keeps a wrong instanceCount inside its view.
 	constexpr auto cullCountSource = R"ASL(
 @input (mode = bind, id = "cullCounters", class = storage, access = read_write) block counters { u32[] values; };
@@ -264,6 +273,11 @@ fn emitSection(view: u32, instance: u32, section: u32, materialSlot: u32, flippe
 	let at = (ranges.values[range] + p) * 4u;
 	pairs.values[at] = instance;
 
+	let slot = found - 1u;
+	let count = ranges.values[range + 5u] + slot - ranges.values[range + 3u];
+	let rank = 0u;
+	if (ranksFirst()) { rank = atomic_add(slotCounts.values[count], 1u); }
+
 	let itemBase = 4294967295u;
 	if (!shadow) {
 		let indexCount = sections.values[section * 4u + 1u];
@@ -281,11 +295,11 @@ fn emitSection(view: u32, instance: u32, section: u32, materialSlot: u32, flippe
 		}
 	}
 
-	let slot = found - 1u;
-	let count = ranges.values[range + 5u] + slot - ranges.values[range + 3u];
+	if (!ranksFirst()) { rank = atomic_add(slotCounts.values[count], 1u); }
+
 	pairs.values[at + 1u] = itemBase;
 	pairs.values[at + 2u] = slot;
-	pairs.values[at + 3u] = atomic_add(slotCounts.values[count], 1u);
+	pairs.values[at + 3u] = rank;
 }
 fn emit(view: u32, instance: u32, lod: u32, shadow: bool) {
 	let geometry = refs.values[instance * 8u] * 16u;
@@ -557,11 +571,18 @@ EffectRef hg::engine::render::graph::makeCullNodesEffect() {
 	return makeComputeEffect("cullNodes", { cullViewSource, cullNodesSource });
 }
 
-EffectRef hg::engine::render::graph::makeCullInstancesEffect(const CullChecks checks_) {
+EffectRef hg::engine::render::graph::makeCullInstancesEffect(const CullChecks checks_, const DrawGuard removed_) {
 	const auto counted = checks_ == CullChecks::eCount;
+	const auto wrongOrder = removed_ == DrawGuard::eItemsBeforeRank;
 	return makeComputeEffect(
-		counted ? "cullInstancesCounted" : "cullInstances",
-		{ cullViewSource, counted ? cullCountSource : cullNoChecksSource, spanOfSource, cullInstancesSource }
+		wrongOrder ? "cullInstancesWrongOrder" : counted ? "cullInstancesCounted" : "cullInstances",
+		{
+			cullViewSource,
+			counted ? cullCountSource : cullNoChecksSource,
+			wrongOrder ? cullWrongOrderSource : cullOrderSource,
+			spanOfSource,
+			cullInstancesSource
+		}
 	);
 }
 

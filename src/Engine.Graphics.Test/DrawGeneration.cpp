@@ -32,7 +32,10 @@ namespace hg::test {
 		using namespace hg::engine::accel::lang::ir;
 
 		const auto effects = makeDrawEffects();
-		for (const auto& effect : { effects.starts, effects.sums, effects.commands, effects.scatter }) {
+		const auto unguarded = makeDrawEffects(DrawGuard::eScatterEnd);
+		for (const auto& effect : {
+			effects.starts, effects.sums, effects.commands, effects.scatter, unguarded.scatter
+		}) {
 			ASSERT_TRUE(effect != nullptr);
 			ASSERT_EQ(effect->getStages().size(), 1uz);
 			auto lowered = lowerReferences(*effect->getStages()[0]->getIntermediate()->ir);

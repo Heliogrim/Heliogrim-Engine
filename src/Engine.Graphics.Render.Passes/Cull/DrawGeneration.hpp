@@ -35,7 +35,7 @@ namespace hg::engine::render::graph {
 	};
 
 	/** An effect is null if its shader does not parse. */
-	[[nodiscard]] DrawEffects makeDrawEffects();
+	[[nodiscard]] DrawEffects makeDrawEffects(const DrawGuard removed_ = DrawGuard::eNone);
 
 	struct DrawTables {
 		ResourceHandle drawSlots {};

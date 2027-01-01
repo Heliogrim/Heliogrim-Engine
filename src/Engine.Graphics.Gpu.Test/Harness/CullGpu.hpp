@@ -35,6 +35,20 @@ namespace hg::test::gpu {
 		Vector<engine::graphics::scene::DrawSlot> drawSlots {};
 	};
 
+	/** What a test changes about the draw generation. */
+	struct DrawTest {
+		engine::render::graph::DrawGuard removed = engine::render::graph::DrawGuard::eNone;
+		/** The view of the first batch that gets the pairs of `second`. */
+		u32 view = 0u;
+		/** Appended in a second phase, followed by 64 stale pairs of `staleInstance`; empty runs one phase. */
+		Vector<engine::graphics::scene::DrawPair> second {};
+		/** Clears the cursors between the phases, which no frame may do. */
+		bool resetCursors = false;
+	};
+
+	inline constexpr auto stalePairs = 64u;
+	inline constexpr auto staleInstance = 0xDEADBEEFu;
+
 	struct BatchResult {
 		engine::graphics::scene::CullArgs args {};
 		Vector<engine::graphics::scene::CullLeaf> leaves {};
@@ -50,6 +64,10 @@ namespace hg::test::gpu {
 		Vector<engine::graphics::scene::DrawCommand> commands {};
 		Vector<u32> drawCounts {};
 		Vector<engine::graphics::scene::DrawPhaseEnds> phases {};
+		/** The same of the second phase, if there is one. */
+		Vector<u32> secondSlotCounts {};
+		Vector<engine::graphics::scene::DrawCommand> secondCommands {};
+		Vector<u32> secondDrawCounts {};
 		/** One per view of the batch; only with a scene and `CullChecks::eCount`. */
 		Vector<engine::graphics::scene::CullCounters> counters {};
 	};
@@ -95,6 +113,20 @@ namespace hg::test::gpu {
 		ref<const CullBodyFn> body_
 	);
 
+	/**
+	 * Appends the `count_` pairs of `source_` to the list of view `view_`, then writes `stale_` pairs behind the cursor
+	 * that only the scatter can pick up. Returns the outputs with the slot counts of this second phase.
+	 */
+	[[nodiscard]] engine::render::graph::CullOutputs declareAppendSecond(
+		ref<engine::render::graph::BlockBuilder> builder_,
+		const engine::render::graph::ResourceHandle source_,
+		ref<const engine::render::graph::CullOutputs> outputs_,
+		ref<const engine::graphics::scene::CullInputs> inputs_,
+		const u32 view_,
+		const u32 count_,
+		const u32 stale_
+	);
+
 	template <typename Base_>
 	class CullRunner :
 		public Base_ {
@@ -122,7 +154,8 @@ namespace hg::test::gpu {
 			const std::span<const engine::graphics::scene::InstanceBlock> blocks_,
 			const u32 markCount_,
 			const ptr<const CullScene> scene_ = nullptr,
-			const engine::render::graph::CullChecks checks_ = engine::render::graph::CullChecks::eNone
+			const engine::render::graph::CullChecks checks_ = engine::render::graph::CullChecks::eNone,
+			ref<const DrawTest> test_ = {}
 		);
 	};
 }
