@@ -51,5 +51,13 @@ namespace hg::test {
 			now += passed_;
 			::hg::discard = scheduler.tick(now);
 		}
+
+		/* One frame is a tick, then a reflow. */
+		void frames(const u32 count_, const std::chrono::milliseconds step_ = std::chrono::milliseconds { 50 }) {
+			for (auto i = 0u; i < count_; ++i) {
+				tick(step_);
+				reflow();
+			}
+		}
 	};
 }

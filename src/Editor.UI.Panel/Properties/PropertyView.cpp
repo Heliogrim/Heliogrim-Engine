@@ -1,5 +1,8 @@
 #include "PropertyView.hpp"
 
+#include <Editor.UI/EditorUiComponentNames.hpp>
+#include <Editor.UI/Widget/EditorIcon.hpp>
+
 #include "ComponentChips.hpp"
 #include "LockBar.hpp"
 #include "PropertyHead.hpp"
@@ -59,9 +62,24 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 	container->set<attr::FlexLayout::rowGap>(0.F);
 	container->set<attr::BoxLayout::widthGrow>(1.F);
 	container->set<attr::BoxLayout::heightGrow>(1.F);
+	/* The box scrolls this one child; not shrinking keeps it as high as the sections. */
+	auto body = make_sptr<uikit::FilterColumn>();
+	body->set<attr::FlexLayout::rowGap>(0.F);
+	body->set<attr::BoxLayout::widthGrow>(1.F);
+	body->set<attr::BoxLayout::heightShrink>(0.F);
+	auto list = make_sptr<uikit::FilterColumn>();
+	list->set<attr::FlexLayout::rowGap>(0.F);
+	list->set<attr::BoxLayout::widthGrow>(1.F);
+	auto noMatch = make_sptr<uikit::Text>(ReflowClassList { EditorUiComponentNames::propertySearchEmpty }, nullptr);
+	noMatch->setText("No property matches.");
+	body->addChild(clone(list));
+	body->addChild(clone(noMatch));
+	body->setShown(noMatch, false);
+	container->addChild(::hg::move(body));
+
 	auto registry = make_sptr<SectionRegistry>();
 	uikit::bindChildren(
-		*container,
+		*list,
 		::hg::move(options_.sections),
 		/* Shared with the sections, which may outlive the controller. */
 		[tooltips = options_.tooltips, registry](
@@ -112,6 +130,14 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 	);
 	column->addChild(makeLockBar(::hg::move(options_.locked), ::hg::move(options_.name)));
 	column->addChild(makeComponentChips(::hg::move(chips)));
+	auto search = make_sptr<uikit::Stack>(ReflowClassList { EditorUiComponentNames::propertySearch });
+	search->addChild(
+		uikit::makeSearchField(
+			"Filter properties and values",
+			makeIcon("header.search"sv, uikit::UikitComponentNames::searchIcon, *column)
+		)
+	);
+	column->addChild(::hg::move(search));
 	column->addChild(clone(container));
 	card->addChild(::hg::move(column));
 
