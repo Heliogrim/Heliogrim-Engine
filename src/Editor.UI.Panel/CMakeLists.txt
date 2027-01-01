@@ -18,7 +18,6 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Core
 		${PROJECT_NAME}::Engine.Graphics.Scene
 		${PROJECT_NAME}::Engine.Logging
-		${PROJECT_NAME}::Heliogrim.Actors
 		${PROJECT_NAME}::Engine.Physics.Components
 		${PROJECT_NAME}::Engine.Assets
 		${PROJECT_NAME}::Engine.Assets.Type

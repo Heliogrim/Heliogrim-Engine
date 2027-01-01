@@ -4,8 +4,6 @@
 
 import Editor.Core;
 import Editor.UI;
-import Engine.ACS;
-import Engine.Asserts;
 import Engine.Common;
 import Engine.Graphics;
 import Engine.Graphics.Core;
@@ -14,7 +12,6 @@ import Engine.Graphics.Scene;
 import Engine.Logging;
 import Engine.Reflow.Uikit;
 import Heliogrim;
-import Heliogrim.Actors;
 
 using namespace hg::editor::ui;
 using namespace hg::engine::reflow;
@@ -93,22 +90,7 @@ static void configureViewport(cref<sptr<uikit::HorizontalLayout>> parent_) {
 
 	auto session = HeliogrimEditor::getSession();
 	auto universe = GetUniverse(session);
-	auto camera = CreateActor<CameraActor>();
-	camera->setLabel({ .text = "Editor Camera" });
-
-	/**/
-
-	auto root = camera->getRootComponent();
-	auto next = root->getLocalTransform();
-	next.setLocation(math::Location { 0.F, 0.F, -5.F });
-	root->setLocalTransform(next);
-
-	auto trackedActor = universe.addActor(::hg::move(camera));
-	::hg::assertrt(trackedActor.has_value());
-
-	/**/
-
-	viewport->setViewportTarget("Editor-Viewport-Renderer"sv, universe, ::hg::move(trackedActor).value());
+	viewport->setViewportTarget("Editor-Viewport-Renderer"sv, universe);
 	viewport->rebuildView();
 
 	/**/
