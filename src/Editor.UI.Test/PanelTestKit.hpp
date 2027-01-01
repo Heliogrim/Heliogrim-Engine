@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Editor.UI/Widget/ClickChip.hpp>
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Engine.Reflow.Test/TestWindowManager.hpp>
 #include <Heliogrim.Test/SpawnEngine.hpp>
@@ -7,12 +8,12 @@
 #include "FieldHost.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
-import Engine.ACS;
-import Engine.Common;
 import Editor.UI;
 import Editor.UI.Main;
 import Editor.UI.Panel;
 import Editor.UI.Service;
+import Engine.ACS;
+import Engine.Common;
 import Engine.Input;
 import Engine.Reflect;
 import Engine.Reflow;
@@ -180,7 +181,33 @@ namespace hg::test {
 		return nullptr;
 	}
 
-	/* A properties panel of its own over a spawned engine. */
+	template <class Type_>
+	void collect(ref<const sptr<engine::reflow::Widget>> from_, ref<std::vector<sptr<Type_>>> into_) {
+		if (auto hit = Cast<Type_>(from_); hit != nullptr) {
+			into_.push_back(std::move(hit));
+		}
+		if (const auto children = from_->children()) {
+			for (const auto& child : *children) {
+				collect(child, into_);
+			}
+		}
+	}
+
+	/* All widgets of the type at or below from_, in order. */
+	template <class Type_>
+	[[nodiscard]] std::vector<sptr<Type_>> allOf(ref<const sptr<engine::reflow::Widget>> from_) {
+		auto result = std::vector<sptr<Type_>> {};
+		collect(from_, result);
+		return result;
+	}
+
+	/* The chips at or below root_ in order: the actor, the components, then "+N"; without "+ Add". */
+	[[nodiscard]] inline std::vector<sptr<eui::ClickChip>> chipsOf(ref<const sptr<engine::reflow::Widget>> root_) {
+		auto result = allOf<eui::ClickChip>(root_);
+		std::erase_if(result, [](const auto& chip_) { return chip_->label() == "Add"; });
+		return result;
+	}
+
 	class PropertyPanel : public ::testing::Test {
 	protected:
 		inline static uptr<HeliogrimApi::test_engine::SpawnEngine> _engine;
@@ -268,6 +295,41 @@ namespace hg::test {
 			engine::reflow::WindowManager::get()->registerWindow(host->window);
 		}
 
+		/* The actor, locked, in a themed window of 400 which stays registered and where not all chips fit. */
+		void showLockedHeader(ref<const VolatileActor<>> actor_, const f32 height_) {
+			showRegistered(height_);
+			select(actor_);
+
+			/* Without a font a chip is only as wide as its padding. */
+			const auto chips = chipsOf(controller->getView().main);
+			for (auto i = 1uz; i + 1uz < chips.size(); ++i) {
+				chips[i]->set<engine::reflow::attr::BoxLayout::minWidth>(
+					engine::reflow::ReflowUnit { engine::reflow::ReflowUnitType::eAbsolute, 60.F }
+				);
+			}
+			controller->getModel().setLocked(true, model.scene.selected, controller->getView().main);
+			host->tick(std::chrono::milliseconds { 250 });
+			host->tick();
+			host->tick();
+			host->reflow();
+		}
+
+		/* Of the head: IDE, lock, more. */
+		[[nodiscard]] std::vector<sptr<engine::reflow::uikit::ActionButton>> headButtons() const {
+			auto result = std::vector<sptr<engine::reflow::uikit::ActionButton>> {};
+			const auto name = headText(Names::propertyHeadName);
+			if (name == nullptr) {
+				return result;
+			}
+
+			for (const auto& child : *name->parent()->children()) {
+				if (auto button = Cast<engine::reflow::uikit::ActionButton>(child); button != nullptr) {
+					result.push_back(std::move(button));
+				}
+			}
+			return result;
+		}
+
 		/* Null while the head is hidden. */
 		[[nodiscard]] sptr<engine::reflow::uikit::Text> headText(const StringView class_) const {
 			return textOf(controller->getView().main, class_);
@@ -285,18 +347,8 @@ namespace hg::test {
 		}
 
 		[[nodiscard]] sptr<engine::reflow::uikit::ActionButton> ideButton() const {
-			const auto name = headText(Names::propertyHeadName);
-			if (name == nullptr) {
-				return nullptr;
-			}
-
-			for (const auto& child : *name->parent()->children()) {
-				if (auto button = Cast<engine::reflow::uikit::ActionButton>(child); button != nullptr) {
-					return button;
-				}
-			}
-
-			return nullptr;
+			const auto buttons = headButtons();
+			return buttons.empty() ? nullptr : buttons.front();
 		}
 	};
 }

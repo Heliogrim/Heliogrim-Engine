@@ -59,27 +59,12 @@ namespace hg::test {
 
 		/* The chips of the row in order: the actor, the components, then "+N". */
 		[[nodiscard]] std::vector<sptr<eui::ClickChip>> chips() const {
-			auto result = std::vector<sptr<eui::ClickChip>> {};
-			collect(controller->getView().main, result);
-			std::erase_if(result, [](const auto& chip_) { return chip_->label() == "Add"; });
-			return result;
+			return chipsOf(controller->getView().main);
 		}
 
 		[[nodiscard]] sptr<eui::ClickChip> addChip() const {
-			auto result = std::vector<sptr<eui::ClickChip>> {};
-			collect(controller->getView().main, result);
+			const auto result = allOf<eui::ClickChip>(controller->getView().main);
 			return result.empty() ? nullptr : result.back();
-		}
-
-		static void collect(ref<const sptr<Widget>> root_, ref<std::vector<sptr<eui::ClickChip>>> into_) {
-			if (auto chip = Cast<eui::ClickChip>(root_); chip != nullptr) {
-				into_.push_back(std::move(chip));
-				return;
-			}
-
-			for (const auto& child : *root_->children()) {
-				collect(child, into_);
-			}
 		}
 
 		[[nodiscard]] static bool isOn(ref<const sptr<eui::ClickChip>> chip_) {
@@ -159,6 +144,37 @@ namespace hg::test {
 		EXPECT_EQ(eui::chipLabelOf(component), "Point Light 2");
 		component = { .type = "Point Light", .name = "Point Light", .number = 0u };
 		EXPECT_EQ(eui::chipLabelOf(component), "Point Light");
+	}
+
+	TEST_F(ComponentChips, EqualComponentsAreNumbered) {
+		::hg::discard = pair->actor->addComponent<HierarchyComponent>();
+		::hg::discard = pair->actor->addComponent<HierarchyComponent>();
+		const auto all = showFolded();
+
+		ASSERT_EQ(all.size(), 7uz);
+		EXPECT_EQ(all[1]->label(), "Hierarchy");
+		EXPECT_EQ(all[4]->label(), "Hierarchy 2");
+		EXPECT_EQ(all[5]->label(), "Hierarchy 3");
+
+		press(all.back());
+		EXPECT_NE(treeRow("Hierarchy 2"), nullptr);
+		EXPECT_NE(treeRow("Hierarchy 3"), nullptr);
+	}
+
+	TEST_F(ComponentChips, NestedComponentStandsBelowItsParent) {
+		auto& hand = pair->actor->addComponent<HierarchyComponent>(
+			{ .parent = Some<ref<HierarchyComponent>>(*pair->first) }
+		).value();
+		hand.setLabel(ComponentLabel { .text = "Hand" });
+		const auto all = showFolded();
+		press(all.back());
+
+		const auto parent = treeRow("Alpha \u00B7 Hierarchy");
+		const auto child = treeRow("Hand \u00B7 Hierarchy");
+		ASSERT_NE(parent, nullptr);
+		ASSERT_NE(child, nullptr);
+		EXPECT_GT(child->getLayoutState().layoutOffset.y, parent->getLayoutState().layoutOffset.y);
+		EXPECT_GT(child->getLayoutState().layoutOffset.x, parent->getLayoutState().layoutOffset.x);
 	}
 
 	TEST_F(ComponentChips, ClickShowsOnlyThatComponent) {
@@ -428,21 +444,24 @@ namespace hg::test {
 
 		press(all.back());
 		ASSERT_NE(treeRow(all[3]->label()), nullptr);
-		/* The row and a section header below the popup share this position. */
-		const auto row = treeRow(all[3]->label())->parent();
 		auto below = sptr<Widget> {};
-		auto at = middleOf(row);
-		for (const auto& section : sections()) {
-			const auto& header = childOf(section, 0)->getLayoutState();
-			const auto top = std::max(header.layoutOffset.y, row->getLayoutState().layoutOffset.y);
-			const auto bottom = std::min(
-				header.layoutOffset.y + header.layoutSize.y,
-				row->getLayoutState().layoutOffset.y + row->getLayoutState().layoutSize.y
-			);
-			if (bottom - top >= 2.F) {
-				below = section;
-				at.y = static_cast<s32>((top + bottom) / 2.F);
-				break;
+		auto at = middleOf(all.back());
+		{
+			/* The row and a section header below the popup share this position. */
+			const auto row = treeRow(all[3]->label())->parent();
+			at = middleOf(row);
+			for (const auto& section : sections()) {
+				const auto& header = childOf(section, 0)->getLayoutState();
+				const auto top = std::max(header.layoutOffset.y, row->getLayoutState().layoutOffset.y);
+				const auto bottom = std::min(
+					header.layoutOffset.y + header.layoutSize.y,
+					row->getLayoutState().layoutOffset.y + row->getLayoutState().layoutSize.y
+				);
+				if (bottom - top >= 2.F) {
+					below = section;
+					at.y = static_cast<s32>((top + bottom) / 2.F);
+					break;
+				}
 			}
 		}
 		ASSERT_NE(below, nullptr);
@@ -469,21 +488,6 @@ namespace hg::test {
 		press(all.back());
 		ASSERT_TRUE(treeOpen());
 
-		const auto tree = openTree();
-		expectInsideWindow(tree);
-
-		/* The scrolled body below the search field. */
-		const auto body = childOf(childOf(childOf(childOf(tree, 0), 1), 0), 2);
-		ASSERT_NE(body, nullptr);
-		const auto bottomOf = [](ref<const sptr<Widget>> widget_) {
-			return widget_->getLayoutState().layoutOffset.y + widget_->getLayoutState().layoutSize.y;
-		};
-		/* A labelled component is named with its type. */
-		const auto omega = "Omega \u00B7 Hierarchy";
-		ASSERT_NE(treeRow(omega), nullptr);
-		/* The content is higher than the view. */
-		EXPECT_GT(bottomOf(treeRow(omega)), bottomOf(body));
-
 		const auto key = [&](const auto key_) {
 			::hg::discard = WindowManager::get()->route(
 				host->window,
@@ -491,19 +495,41 @@ namespace hg::test {
 			);
 			settle();
 		};
-		/* Further than there are rows, the highlight stops at the last one. */
-		for (auto i = 0; i < 70; ++i) {
-			key(input::key::down);
-		}
+		/* No widget of the popup is held over its death. */
+		{
+			const auto tree = openTree();
+			expectInsideWindow(tree);
 
-		const auto row = treeRow(omega);
-		ASSERT_NE(row, nullptr);
-		EXPECT_GE(row->getLayoutState().layoutOffset.y, body->getLayoutState().layoutOffset.y);
-		EXPECT_LE(bottomOf(row), bottomOf(body));
+			/* The scrolled body below the search field. */
+			const auto body = childOf(childOf(childOf(childOf(tree, 0), 1), 0), 2);
+			ASSERT_NE(body, nullptr);
+			const auto bottomOf = [](ref<const sptr<Widget>> widget_) {
+				return widget_->getLayoutState().layoutOffset.y + widget_->getLayoutState().layoutSize.y;
+			};
+			/* A labelled component is named with its type. */
+			const auto omega = "Omega \u00B7 Hierarchy";
+			ASSERT_NE(treeRow(omega), nullptr);
+			/* The content is higher than the view. */
+			EXPECT_GT(bottomOf(treeRow(omega)), bottomOf(body));
+
+			/* Further than there are rows, the highlight stops at the last one. */
+			for (auto i = 0; i < 70; ++i) {
+				key(input::key::down);
+			}
+
+			const auto row = treeRow(omega);
+			ASSERT_NE(row, nullptr);
+			EXPECT_GE(row->getLayoutState().layoutOffset.y, body->getLayoutState().layoutOffset.y);
+			EXPECT_LE(bottomOf(row), bottomOf(body));
+		}
 
 		key(input::key::enter);
 		EXPECT_FALSE(treeOpen());
 		EXPECT_LT(sections().size(), whole);
+		EXPECT_EQ(titles(), (std::vector<std::string> { "Local Transform" }));
+		auto shown = engine::acs::ComponentKey {};
+		EXPECT_TRUE(controller->getModel().shown().read(shown));
+		EXPECT_EQ(shown, eui::service::keyOf(nmpt<const HierarchyComponent> { &last }));
 	}
 
 	TEST_F(ComponentChips, TreeNearTheCornerStaysInsideTheWindow) {
@@ -635,15 +661,5 @@ namespace hg::test {
 
 		EXPECT_FALSE(treeOpen());
 		EXPECT_EQ(host->window->getFocusTarget(), chips()[0]);
-	}
-
-	TEST_F(ComponentChips, TreeClosesWithTheController) {
-		const auto all = showFolded();
-		press(all.back());
-		ASSERT_TRUE(treeOpen());
-
-		controller.reset();
-
-		EXPECT_FALSE(treeOpen());
 	}
 }

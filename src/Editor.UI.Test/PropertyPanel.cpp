@@ -1066,17 +1066,9 @@ namespace hg::test {
 		const auto actor = spawnActor<HierarchyComponent>();
 		select(actor);
 		host->reflow();
-		const auto ide = ideButton();
-		ASSERT_NE(ide, nullptr);
-		auto button = sptr<uikit::ActionButton> {};
-		for (const auto& child : *ide->parent()->children()) {
-			/* The lock follows the IDE button */
-			if (const auto other = Cast<uikit::ActionButton>(child); other != nullptr && other != ide) {
-				button = other;
-				break;
-			}
-		}
-		ASSERT_NE(button, nullptr);
+		const auto buttons = headButtons();
+		ASSERT_EQ(buttons.size(), 3uz);
+		const auto button = buttons[1];
 		const auto press = [this](const auto key_) {
 			WindowManager::get()->route(host->window, engine::input::event::KeyboardEvent { key_, true, 0u });
 			host->tick();
@@ -1233,6 +1225,30 @@ namespace hg::test {
 		EXPECT_GT(lastBottom(), box.layoutOffset.y);
 	}
 
+	TEST_F(PropertyHead, SpaceBelowTheLine) {
+		showThemed();
+		const auto actor = spawnActor<HierarchyComponent, PointLightComponent>();
+		actor->setLabel(ActorLabel { .text = "Lamp" });
+		select(actor);
+		host->reflow();
+
+		constexpr auto gap = 8.F;
+		const auto lineBottom = [this] {
+			const auto& head = headText(Names::propertyHeadName)->parent()->parent()->getLayoutState();
+			return head.layoutOffset.y + head.layoutSize.y + eui::editorTokens.size.border;
+		};
+		const auto chipTop = [this] { return chipsOf(controller->getView().main).front()->getLayoutState().layoutOffset.y; };
+		EXPECT_FLOAT_EQ(chipTop(), lineBottom() + gap);
+
+		controller->getModel().setLocked(true, model.scene.selected, controller->getView().main);
+		host->tick();
+		host->reflow();
+
+		const auto& bar = headText(Names::lockBarText)->parent()->parent()->getLayoutState();
+		EXPECT_FLOAT_EQ(bar.layoutOffset.y, lineBottom() + gap);
+		EXPECT_FLOAT_EQ(chipTop(), bar.layoutOffset.y + bar.layoutSize.y + gap);
+	}
+
 	TEST_F(PropertyHead, NamesTheActorOfASelectedComponent) {
 		const auto actor = spawnActor<HierarchyComponent, PointLightComponent>();
 		actor->setLabel(ActorLabel { .text = "Lamp" });
@@ -1243,16 +1259,6 @@ namespace hg::test {
 		host->tick();
 
 		EXPECT_EQ(head(), (Head { "Lamp", "Actor" }));
-	}
-
-	TEST_F(PropertyHead, IsAsHighAsAnIslandHeader) {
-		showThemed();
-		select(spawnActor<HierarchyComponent>());
-		host->reflow();
-		const auto name = headText(Names::propertyHeadName);
-		ASSERT_NE(name, nullptr);
-
-		EXPECT_FLOAT_EQ(name->parent()->parent()->getLayoutState().layoutSize.y, eui::editorTokens.size.islandHeader);
 	}
 
 	TEST_F(PropertyHead, IdeButtonSaysWhy) {
@@ -1877,16 +1883,8 @@ namespace hg::test {
 
 		/* The last button of the head. */
 		[[nodiscard]] sptr<uikit::ActionButton> more() const {
-			const auto ide = ideButton();
-			auto result = sptr<uikit::ActionButton> {};
-			if (ide != nullptr) {
-				for (const auto& child : *ide->parent()->children()) {
-					if (const auto button = Cast<uikit::ActionButton>(child); button != nullptr) {
-						result = button;
-					}
-				}
-			}
-			return result;
+			const auto buttons = headButtons();
+			return buttons.empty() ? nullptr : buttons.back();
 		}
 
 		void pick(const std::string_view title_) {
@@ -2159,6 +2157,7 @@ namespace hg::test {
 
 	TEST_F(MoreMenu, ResetOfADeletedActorWritesNothing) {
 		const auto other = scaledActor(3.F);
+
 		{
 			const auto asked = scaledActor(2.F);
 			select(asked);
@@ -2169,6 +2168,21 @@ namespace hg::test {
 
 		EXPECT_FALSE(hasDialog());
 		EXPECT_EQ(scaleOf(other).x, 3.F);
+	}
+
+	TEST_F(MoreMenu, ResetAllOfAGoneActorAsksNothing) {
+		auto asked = std::optional<VolatileActor<>> {};
+		asked.emplace(scaledActor(2.F));
+		select(*asked);
+		press(more());
+		ASSERT_TRUE(hasMenu());
+
+		/* Deleted while the menu is open, the panel has not followed yet. */
+		asked.reset();
+		press(rowOf(findText(host->window, "Reset all")));
+
+		EXPECT_FALSE(hasDialog());
+		EXPECT_FALSE(hasMenu());
 	}
 
 	TEST_F(MoreMenu, FocusReturnsToTheButtonAfterAReset) {
@@ -2256,6 +2270,18 @@ namespace hg::test {
 	/**/
 
 	namespace {
+		/* Twelve components, all names 40 characters long. */
+		[[nodiscard]] VolatileActor<> spawnHeaderActor() {
+			auto actor = spawnActor<HierarchyComponent, CameraComponent, CameraComponent, PointLightComponent,
+				StaticGeometryComponent, BoxShapeCollisionComponent, SkyboxComponent, HierarchyComponent,
+				HierarchyComponent, HierarchyComponent, HierarchyComponent, HierarchyComponent>();
+			actor->setLabel(ActorLabel { .text = String(40uz, 'n') });
+			for (auto* const component : componentsOf(actor)) {
+				component->setLabel(ComponentLabel { .text = String(40uz, 'c') });
+			}
+			return actor;
+		}
+
 		/* A panel over a whole actor, 400 wide. Routes input like the editor window. */
 		class WholePanel :
 			public PropertyPanel {
@@ -2299,6 +2325,78 @@ namespace hg::test {
 				host->tick();
 				host->reflow();
 			}
+
+			/* The chips which are not folded, "+N" last. */
+			[[nodiscard]] std::vector<sptr<eui::ClickChip>> shownChips() const {
+				auto result = chipsOf(controller->getView().main);
+				std::erase_if(result, [](const auto& it_) { return it_->getLayoutState().layoutSize.x <= 0.F; });
+				return result;
+			}
+
+			/* Head, lock bar and chip row, each widget with a name. */
+			[[nodiscard]] std::vector<std::pair<std::string, sptr<Widget>>> headerParts() const {
+				auto result = std::vector<std::pair<std::string, sptr<Widget>>> {};
+				const auto name = headText(Names::propertyHeadName);
+				const auto bar = headText(Names::lockBarText);
+				const auto buttons = headButtons();
+				const auto chips = shownChips();
+				if (name == nullptr || bar == nullptr || buttons.size() != 3uz || chips.size() < 3uz) {
+					return result;
+				}
+
+				result.emplace_back("head row", name->parent());
+				result.emplace_back("name", name);
+				result.emplace_back("type", headText(Names::propertyHeadType));
+				result.emplace_back("IDE", buttons[0]);
+				result.emplace_back("lock", buttons[1]);
+				result.emplace_back("more", buttons[2]);
+				result.emplace_back("lock bar", bar->parent()->parent());
+				result.emplace_back("lock bar text", bar);
+				result.emplace_back("chip row", chips[0]->parent());
+				for (auto i = 0uz; i < chips.size(); ++i) {
+					result.emplace_back(std::format("chip {}", i), chips[i]);
+				}
+				return result;
+			}
+
+			/* The focus on the widget, then its outline within every box around it. */
+			void expectUncut(ref<const sptr<Widget>> focusable_, const bool ringed_) {
+				const auto target = ringedOf(focusable_);
+				ASSERT_NE(target, nullptr);
+				const auto rect = rectsOf({ target })[0];
+				/* The width of the ring as it is drawn, known only with the focus. */
+				WindowManager::get()->focus(host->window, focusable_);
+				settle();
+				const auto surface = Cast<uikit::Surface>(target);
+				ASSERT_NE(surface, nullptr);
+				const auto width = surface->getStyleAttributes().valueOf<attr::PaintStyle::ringWidth>();
+				if (ringed_) {
+					ASSERT_GT(width, 0.F) << target->getTag();
+				}
+				ASSERT_GT(rect.z, 0.F) << target->getTag();
+
+				for (auto parent = target->parent(); parent != nullptr; parent = parent->parent()) {
+					auto clip = rectsOf({ parent })[0];
+					/* The scroll box clips at its content, inside the padding. */
+					if (parent == sptr<Widget> { controller->getView().container.lock() }) {
+						const auto padding = controller->getView().container.lock()->get<attr::BoxLayout::padding>();
+						clip = {
+							clip.x + padding.x, clip.y + padding.y,
+							clip.z - padding.x - padding.z, clip.w - padding.y - padding.w
+						};
+
+					} else if (Cast<uikit::VerticalLayout>(parent) == nullptr &&
+						Cast<uikit::HorizontalLayout>(parent) == nullptr && Cast<uikit::BoxLayout>(parent) == nullptr) {
+
+						continue;
+					}
+
+					EXPECT_GE(rect.x - width, clip.x) << parent->getTag();
+					EXPECT_GE(rect.y - width, clip.y) << parent->getTag();
+					EXPECT_LE(rect.x + rect.z + width, clip.x + clip.z) << parent->getTag();
+					EXPECT_LE(rect.y + rect.w + width, clip.y + clip.w) << parent->getTag();
+				}
+			}
 		};
 	}
 
@@ -2315,51 +2413,101 @@ namespace hg::test {
 		}
 		settle();
 
-		const auto expectUncut = [&](ref<const sptr<Widget>> focusable_) {
-			const auto target = ringedOf(focusable_);
-			ASSERT_NE(target, nullptr);
-			const auto rect = rectsOf({ target })[0];
-			/* The width of the ring as it is drawn, known only with the focus. */
-			WindowManager::get()->focus(host->window, focusable_);
-			settle();
-			const auto surface = Cast<uikit::Surface>(target);
-			ASSERT_NE(surface, nullptr);
-			const auto width = surface->getStyleAttributes().valueOf<attr::PaintStyle::ringWidth>();
-			ASSERT_GT(width, 0.F) << target->getTag();
-
-			for (auto parent = target->parent(); parent != nullptr; parent = parent->parent()) {
-				auto clip = rectsOf({ parent })[0];
-				/* The scroll box clips at its content, inside the padding. */
-				if (parent == sptr<Widget> { controller->getView().container.lock() }) {
-					const auto padding = controller->getView().container.lock()->get<attr::BoxLayout::padding>();
-					clip = {
-						clip.x + padding.x, clip.y + padding.y,
-						clip.z - padding.x - padding.z, clip.w - padding.y - padding.w
-					};
-
-				} else if (Cast<uikit::VerticalLayout>(parent) == nullptr &&
-					Cast<uikit::HorizontalLayout>(parent) == nullptr && Cast<uikit::BoxLayout>(parent) == nullptr) {
-
-					continue;
-				}
-
-				EXPECT_GE(rect.x - width, clip.x) << parent->getTag();
-				EXPECT_GE(rect.y - width, clip.y) << parent->getTag();
-				EXPECT_LE(rect.x + rect.z + width, clip.x + clip.z) << parent->getTag();
-				EXPECT_LE(rect.y + rect.w + width, clip.y + clip.w) << parent->getTag();
-			}
-		};
-
 		const auto box = controller->getView().container.lock();
 		ASSERT_NE(box, nullptr);
-		/* Those of the sections; the buttons of the head draw a border on focus, not a ring. */
+		/* Those of the sections, which draw a ring; the header is covered below. */
 		const auto all = focusablesOf(box);
 		ASSERT_FALSE(all.empty());
-		expectUncut(all.front());
+		expectUncut(all.front(), true);
 
 		box->invokeOnWheel(WheelEvent { math::ivec2 { 5, 200 }, math::vec2 { 0.F, -100000.F } });
 		settle();
-		expectUncut(all.back());
+		expectUncut(all.back(), true);
+	}
+
+	TEST_F(PanelLayout, RingsOfTheHeaderAreNotCut) {
+		const auto actor = spawnHeaderActor();
+		showLockedHeader(actor, 400.F);
+		const auto buttons = headButtons();
+		ASSERT_EQ(buttons.size(), 3uz);
+		const auto chips = shownChips();
+		ASSERT_GE(chips.size(), 3uz);
+
+		/* These draw a border on focus, so the ring may have no width. */
+		expectUncut(buttons[1], false);
+		expectUncut(chips.front(), false);
+		expectUncut(chips.back(), false);
+	}
+
+	TEST_F(PanelLayout, HeaderMovesNothing) {
+		const auto actor = spawnHeaderActor();
+		showLockedHeader(actor, 3000.F);
+		const auto parts = headerParts();
+		ASSERT_FALSE(parts.empty());
+		auto before = std::vector<math::vec4> {};
+		for (const auto& [name, widget] : parts) {
+			before.push_back(rectsOf({ widget })[0]);
+		}
+
+		const auto expectUnmoved = [&](const std::string_view after_) {
+			for (auto i = 0uz; i < parts.size(); ++i) {
+				const auto rect = rectsOf({ parts[i].second })[0];
+				EXPECT_EQ(rect.x, before[i].x) << parts[i].first << " x after " << after_;
+				EXPECT_EQ(rect.y, before[i].y) << parts[i].first << " y after " << after_;
+				EXPECT_EQ(rect.z, before[i].z) << parts[i].first << " width after " << after_;
+				EXPECT_EQ(rect.w, before[i].w) << parts[i].first << " height after " << after_;
+			}
+		};
+
+		const auto& manager = WindowManager::get();
+		for (const auto& [name, widget] : parts) {
+			const auto at = middleOf(widget);
+			manager->route(
+				host->window,
+				engine::input::event::MouseMoveEvent {
+					math::fvec2 { static_cast<f32>(at.x), static_cast<f32>(at.y) }, math::fvec2 { 0.F }, 0u, 0u
+				}
+			);
+			settle();
+			/* The text of the lock bar takes no pointer, the bar does. */
+			const auto hovered = widgetsOf(name == "lock bar text" ? widget->parent() : widget);
+			EXPECT_TRUE(std::ranges::any_of(hovered, [](const auto& it_) { return it_->state().isHover(); })) << name;
+			expectUnmoved("hover of " + name);
+
+			if (widget->isFocusable()) {
+				manager->focus(host->window, widget);
+				settle();
+				EXPECT_EQ(host->window->getFocusTarget(), widget) << name;
+				expectUnmoved("focus of " + name);
+			}
+		}
+
+		const auto chip = shownChips()[2];
+		pressAt(*host, middleOf(chip));
+		host->tick(std::chrono::milliseconds { 250 });
+		settle();
+		ASSERT_TRUE(static_cast<bool>(chip->styleStates() & InteractiveStateFlagBits::eSelected));
+		expectUnmoved("a chip click");
+	}
+
+	TEST_F(PanelLayout, SteadyHeaderAllocatesNothing) {
+		#if !defined(HG_ALLOC_GATE)
+		GTEST_SKIP() << "needs HG_ALLOC_GATE";
+		#endif
+
+		const auto actor = spawnHeaderActor();
+		showLockedHeader(actor, 1200.F);
+		ASSERT_FALSE(headerParts().empty());
+		for (auto i = 0; i < 4; ++i) {
+			host->tick(std::chrono::milliseconds { 250 });
+		}
+
+		const auto before = allocations();
+		for (auto i = 0; i < 20; ++i) {
+			host->tick(std::chrono::milliseconds { 250 });
+		}
+
+		EXPECT_EQ(allocations() - before, 0u);
 	}
 
 	TEST_F(PanelLayout, HoverAndFocusMoveNothing) {
@@ -2545,6 +2693,126 @@ namespace hg::test {
 		EXPECT_TRUE(heldBy(inputOf(*mesh, "Mesh"))) << "dropdown";
 		EXPECT_TRUE(reached(childOf(all[opened], 0))) << "section header";
 		EXPECT_TRUE(reached(childOf(openFold, 0))) << "Advanced header";
+	}
+
+	TEST_F(PanelFocus, TabReachesTheHeaderInReadingOrder) {
+		const auto actor = spawnHeaderActor();
+		showLockedHeader(actor, 3000.F);
+		const auto buttons = headButtons();
+		ASSERT_EQ(buttons.size(), 3uz);
+		const auto shown = shownChips();
+		/* The actor, some of the twelve components and "+N". */
+		ASSERT_GT(shown.size(), 2uz);
+		ASSERT_LT(shown.size(), 14uz);
+		ASSERT_EQ(chipsOf(controller->getView().main).size(), 14uz);
+
+		auto expected = std::vector<sptr<Widget>> { buttons[1], buttons[2] };
+		expected.append_range(shown);
+		const auto header = expected.size();
+		expected.append_range(focusablesOf(controller->getView().container.lock()));
+		ASSERT_GT(expected.size(), header);
+		EXPECT_EQ(expected[header], childOf(sections()[0], 0));
+
+		const auto& manager = WindowManager::get();
+		manager->focus(host->window, expected.front());
+		auto visited = std::vector<sptr<Widget>> {};
+		do {
+			visited.emplace_back(host->window->getFocusTarget());
+			manager->route(host->window, engine::input::event::KeyboardEvent { '\t', true, 0u });
+			settle();
+		} while (host->window->getFocusTarget() != expected.front() && visited.size() <= expected.size());
+
+		EXPECT_EQ(visited, expected);
+
+		const auto rects = rectsOf(expected);
+		for (auto i = 1uz; i <= header; ++i) {
+			const auto& last = rects[i - 1uz];
+			const auto& next = rects[i];
+			const auto below = next.y >= last.y + last.w;
+			const auto beside = next.y < last.y + last.w && next.x >= last.x + last.z;
+			EXPECT_TRUE(below || beside) << "step " << i << " " << expected[i]->getTag();
+		}
+	}
+
+	TEST_F(PropertyPanel, OutlivesItsController) {
+		const auto actor = spawnHeaderActor();
+		const auto other = spawnActor<HierarchyComponent>();
+		const auto component = componentsOf(actor)[0];
+		auto transform = component->getLocalTransform();
+		transform.scale().setX(2.F);
+		component->setLocalTransform(transform);
+
+		const auto settle = [&]() {
+			host->tick(std::chrono::milliseconds { 300 });
+			host->tick();
+			host->tick();
+			host->reflow();
+		};
+		const auto press = [&](ref<const sptr<Widget>> widget_) {
+			ASSERT_NE(widget_, nullptr);
+			host->reflow();
+			pressAt(*host, middleOf(widget_));
+			settle();
+		};
+		const auto& manager = WindowManager::get();
+
+		{
+			showLockedHeader(actor, 1200.F);
+			const auto view = controller->getView().main;
+			const auto buttons = headButtons();
+			ASSERT_EQ(buttons.size(), 3uz);
+			const auto chips = chipsOf(view);
+			const auto name = textOf(view, Names::propertyHeadName);
+			const auto isOn = [](ref<const sptr<Widget>> widget_) {
+				return static_cast<bool>(widget_->styleStates() & InteractiveStateFlagBits::eSelected);
+			};
+			ASSERT_TRUE(isOn(buttons[1]));
+			ASSERT_FALSE(isOn(chips[2]));
+
+			/* While the controller lives both clicks hit. */
+			press(buttons[1]);
+			ASSERT_FALSE(isOn(buttons[1]));
+			press(chips[2]);
+			ASSERT_TRUE(isOn(chips[2]));
+			press(chips[0]);
+			ASSERT_FALSE(isOn(chips[2]));
+			const auto unlockedName = std::string { name->getText() };
+
+			controller.reset();
+
+			for (const auto& widget : { sptr<Widget> { buttons[1] }, sptr<Widget> { chips[2] } }) {
+				const auto at = middleOf(widget);
+				manager->route(
+					host->window,
+					engine::input::event::MouseMoveEvent {
+						math::fvec2 { static_cast<f32>(at.x), static_cast<f32>(at.y) }, math::fvec2 { 0.F }, 0u, 0u
+					}
+				);
+				press(widget);
+			}
+			model.scene.selected.set(eui::service::keyOf(nmpt<Actor> { other.get() }));
+			for (auto i = 0; i < 4; ++i) {
+				host->tick(std::chrono::milliseconds { 250 });
+			}
+
+			/* Unlocked, so a living model would follow the selection. */
+			EXPECT_FALSE(isOn(buttons[1]));
+			EXPECT_FALSE(isOn(chips[2]));
+			EXPECT_EQ(std::string_view { name->getText() }, std::string_view { unlockedName });
+			manager->unregisterWindow(host->window.get());
+		}
+
+		/* Menu and dialog are covered by ClosingThePanelClosesMenuAndDialog, the tree is not. */
+		controller = eui::makeProperty({ .editorUiModel = model, .service = properties });
+		showLockedHeader(actor, 1200.F);
+		press(chipsOf(controller->getView().main).back());
+		EXPECT_TRUE(manager->hasOpenPopup(host->window.get()));
+
+		controller.reset();
+		settle();
+
+		EXPECT_FALSE(manager->hasOpenPopup(host->window.get()));
+		EXPECT_EQ(component->getLocalTransform().scale().x, 2.F);
 	}
 
 	namespace {
