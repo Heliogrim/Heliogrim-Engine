@@ -4,7 +4,6 @@
 #include "SceneSystem.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
-import Engine.ACS;
 import Engine.Common;
 #endif
 
@@ -258,7 +257,7 @@ namespace hg::engine::scene {
 		bool add(const ptr<SceneComponent> obj_) override {
 			forEachSystem(
 				[obj_](const ptr<SceneSystemBase> sys_) {
-					sys_->add(obj_->getMetaClass(), std::span { &obj_, 1uLL });
+					sys_->add(metaClassOf(*obj_), std::span { &obj_, 1uLL });
 				}
 			);
 			return true;
@@ -266,7 +265,7 @@ namespace hg::engine::scene {
 
 		bool remove(const ptr<const SceneComponent> obj_) override {
 
-			const auto* const metaClass = obj_->getMetaClass();
+			const auto* const metaClass = metaClassOf(*obj_);
 			forEachSystem(
 				[metaClass, orphaned = obj_](const ptr<SceneSystemBase> sys_) {
 					sys_->remove(metaClass, std::span { &orphaned, 1uLL });

@@ -1,0 +1,17 @@
+module;
+#include <Engine.Serialization/Access/__fwd.hpp>
+
+export module Engine.ACS:Component.HierarchyComponent.Layout;
+
+import Engine.Common;
+
+import :Component.HierarchyComponent;
+
+export extern "C++" namespace hg::engine::serialization::access {
+	template <>
+	class Layout<::hg::HierarchyComponent> {
+	public:
+		// Transform and bounds are not part of the layout stream; a plain hierarchy slot streams nothing.
+		inline constexpr static std::array<::hg::engine::serialization::access::LayoutField, 0uLL> fields {};
+	};
+}

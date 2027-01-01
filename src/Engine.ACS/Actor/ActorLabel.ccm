@@ -1,0 +1,11 @@
+module;
+
+export module Engine.ACS:Actor.ActorLabel;
+
+import Engine.Common;
+
+export namespace hg {
+	struct ActorLabel {
+		String text;
+	};
+}

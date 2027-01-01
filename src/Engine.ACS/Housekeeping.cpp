@@ -1,8 +1,6 @@
-#include "Housekeeping.hpp"
+module;
 
-#include <Engine.ACS/Component/LogicComponent.hpp>
-
-#include "Registry.hpp"
+module Engine.ACS;
 
 import Engine.Asserts;
 import Engine.Common;

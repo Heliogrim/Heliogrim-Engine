@@ -1,9 +1,6 @@
-#include "RelocationBarrier.hpp"
+module;
 
-#include "ClusterRegion.hpp"
-#include "../Actor/Actor.hpp"
-#include "../Change/NumberStore.hpp"
-#include "../Component/HierarchyComponent.hpp"
+module Engine.ACS;
 
 import Engine.Common;
 

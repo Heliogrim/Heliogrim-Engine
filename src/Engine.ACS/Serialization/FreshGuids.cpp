@@ -1,4 +1,6 @@
-#include "FreshGuids.hpp"
+module;
+
+module Engine.ACS;
 
 import Engine.Common;
 
@@ -12,36 +14,39 @@ namespace {
 
 /**/
 
-ActorGuid FreshGuids::assign(ref<const ActorGuid> stored_) {
-	if (stored_ == invalid_actor_guid) {
-		return stored_;
+// Members of declarations that stay attached to the global module.
+extern "C++" {
+	ActorGuid FreshGuids::assign(ref<const ActorGuid> stored_) {
+		if (stored_ == invalid_actor_guid) {
+			return stored_;
+		}
+
+		const auto [entry, inserted] = _actors.try_emplace(stored_);
+		if (inserted) {
+			entry->second = generate_actor_guid();
+		}
+		return entry->second;
 	}
 
-	const auto [entry, inserted] = _actors.try_emplace(stored_);
-	if (inserted) {
-		entry->second = generate_actor_guid();
+	ComponentGuid FreshGuids::assign(ref<const ComponentGuid> stored_) {
+		if (stored_ == invalid_component_guid) {
+			return stored_;
+		}
+
+		const auto [entry, inserted] = _components.try_emplace(stored_);
+		if (inserted) {
+			entry->second = generate_component_guid();
+		}
+		return entry->second;
 	}
-	return entry->second;
-}
 
-ComponentGuid FreshGuids::assign(ref<const ComponentGuid> stored_) {
-	if (stored_ == invalid_component_guid) {
-		return stored_;
+	Opt<ActorGuid> FreshGuids::find(ref<const ActorGuid> stored_) const {
+		return findGuid(_actors, stored_);
 	}
 
-	const auto [entry, inserted] = _components.try_emplace(stored_);
-	if (inserted) {
-		entry->second = generate_component_guid();
+	Opt<ComponentGuid> FreshGuids::find(ref<const ComponentGuid> stored_) const {
+		return findGuid(_components, stored_);
 	}
-	return entry->second;
-}
-
-Opt<ActorGuid> FreshGuids::find(ref<const ActorGuid> stored_) const {
-	return findGuid(_actors, stored_);
-}
-
-Opt<ComponentGuid> FreshGuids::find(ref<const ComponentGuid> stored_) const {
-	return findGuid(_components, stored_);
 }
 
 /**/

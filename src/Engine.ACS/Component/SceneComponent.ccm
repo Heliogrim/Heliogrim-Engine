@@ -1,0 +1,27 @@
+module;
+
+export module Engine.ACS:Component.SceneComponent;
+
+import :Component.HierarchyComponent;
+
+export namespace hg {
+	extern "C++" class SceneComponent :
+		public InheritMeta<SceneComponent, HierarchyComponent> {
+	public:
+		using this_type = SceneComponent;
+		using underlying_type = HierarchyComponent;
+
+	protected:
+		SceneComponent(
+			mref<ComponentGuid> guid_,
+			mref<ComponentTypeId> typeId_,
+			mref<CachedActorPointer> owner_,
+			mref<ptr<HierarchyComponent>> parent_
+		);
+
+		SceneComponent(mref<SceneComponent> other_) noexcept = default;
+
+	public:
+		~SceneComponent() override;
+	};
+}

@@ -1,16 +1,15 @@
-#include "NumberStore.hpp"
-
+module;
 #include <emmintrin.h>
 #include <Engine.Common/__macro.hpp>
 
-#include "Prefetch.hpp"
-#include "../Actor/ComponentRange.hpp"
-#include "../Component/HierarchyComponent.hpp"
+module Engine.ACS;
 
 import Engine.Asserts;
 import Engine.Common;
 import Engine.Reflect;
 import std;
+
+import :Change.Prefetch;
 
 using namespace hg::engine::acs;
 using namespace hg;
@@ -50,6 +49,8 @@ NumberStore::NumberStore(
 	_clock(&clock_),
 	_offset(turnOf(domain_)),
 	_readers(readers_) {}
+
+NumberStore::~NumberStore() = default;
 
 NumberStore::Run NumberStore::claim(
 	const std::span<const ptr<HierarchyComponent>> components_,

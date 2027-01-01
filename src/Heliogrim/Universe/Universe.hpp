@@ -12,6 +12,8 @@ import Engine.Common;
 
 namespace hg {
 	class Level;
+
+	class Session;
 }
 
 namespace hg::engine::core {

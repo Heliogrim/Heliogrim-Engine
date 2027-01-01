@@ -1,9 +1,12 @@
-#include "HierarchyComponent.hpp"
+module;
+
+module Engine.ACS;
 
 import Engine.Serialization;
 import Engine.Serialization.Structures;
 
-namespace hg::engine::serialization {
+// Specializations of a global-module template.
+extern "C++" namespace hg::engine::serialization {
 	template <>
 	void access::Structure<HierarchyComponent>::serialize(
 		const HierarchyComponent& self_,

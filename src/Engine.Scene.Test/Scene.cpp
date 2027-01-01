@@ -1,6 +1,9 @@
 #include "pch.h"
 /**/
 
+import Engine.ACS;
+import Engine.Common;
+import Engine.Reflect;
 import Engine.Scene;
 import std;
 
@@ -9,6 +12,7 @@ using namespace hg;
 
 namespace SceneModule {
 	static std::vector<std::string> callLog {};
+	static std::vector<ptr<const MetaClass>> metaLog {};
 
 	template <int Id_>
 	class RecordingSystem final :
@@ -34,9 +38,15 @@ namespace SceneModule {
 			callLog.push_back("postprocess:" + std::to_string(Id_) + ":" + std::to_string(flags_.unwrap));
 		}
 
-		void add(const ptr<const MetaClass>, std::span<const ptr<SceneComponent>>) override {}
+		void add(const ptr<const MetaClass> metaClass_, std::span<const ptr<SceneComponent>>) override {
+			callLog.push_back("add:" + std::to_string(Id_));
+			metaLog.push_back(metaClass_);
+		}
 
-		void remove(const ptr<const MetaClass>, std::span<const ptr<const SceneComponent>>) override {}
+		void remove(const ptr<const MetaClass> metaClass_, std::span<const ptr<const SceneComponent>>) override {
+			callLog.push_back("remove:" + std::to_string(Id_));
+			metaLog.push_back(metaClass_);
+		}
 
 		void clear() override {}
 	};
@@ -52,6 +62,13 @@ namespace SceneModule {
 		[[nodiscard]] nmpt<IComponentRegisterContext> registerContext() noexcept override {
 			return nullptr;
 		}
+	};
+
+	class TestComponent final :
+		public SceneComponent {
+	public:
+		TestComponent() :
+			SceneComponent(ComponentGuid {}, ComponentTypeId {}, CachedActorPointer {}, nullptr) {}
 	};
 
 	/**/
@@ -75,6 +92,7 @@ namespace SceneModule {
 	protected:
 		void SetUp() override {
 			callLog.clear();
+			metaLog.clear();
 		}
 	};
 
@@ -127,6 +145,22 @@ namespace SceneModule {
 			callLog,
 			(std::vector<std::string> { "postprocess:0:1", "postprocess:1:1", "postprocess:2:1" })
 		);
+	}
+
+	TEST_F(SceneFixture, AddAndRemovePassTheMetaClassToAllSystems) {
+		TestScene scene {};
+		TestComponent component {};
+		const auto* const metaClass = component.getMetaClass();
+		ASSERT_NE(metaClass, nullptr);
+
+		scene.add(&component);
+		scene.remove(&component);
+
+		EXPECT_EQ(
+			callLog,
+			(std::vector<std::string> { "add:0", "add:1", "add:2", "remove:0", "remove:1", "remove:2" })
+		);
+		EXPECT_EQ(metaLog, std::vector<ptr<const MetaClass>>(6uLL, metaClass));
 	}
 
 	TEST_F(SceneFixture, LookupByTypeAndIndex) {

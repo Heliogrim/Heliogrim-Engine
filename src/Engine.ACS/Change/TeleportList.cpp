@@ -1,8 +1,6 @@
-#include "TeleportList.hpp"
+module;
 
-#include "../ActorModule.hpp"
-#include "../Registry.hpp"
-#include "../Component/HierarchyComponent.hpp"
+module Engine.ACS;
 
 import Engine.Common;
 import std;

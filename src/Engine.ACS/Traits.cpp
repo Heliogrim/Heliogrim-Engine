@@ -1,4 +1,6 @@
-#include "Traits.hpp"
+module;
+
+module Engine.ACS;
 
 import std;
 

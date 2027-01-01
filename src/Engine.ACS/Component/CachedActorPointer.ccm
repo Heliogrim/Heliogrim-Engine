@@ -1,0 +1,31 @@
+module;
+
+export module Engine.ACS:Component.CachedActorPointer;
+
+import Engine.Common;
+
+import :Fwd;
+import :Traits;
+
+export namespace hg {
+	struct CachedActorPointer {
+		/**
+		 *
+		 */
+		ActorGuid guid = invalid_actor_guid;
+
+		/**
+		 *
+		 */
+		ptr<Actor> cached = nullptr;
+
+	public:
+		[[nodiscard]] constexpr ref<Actor> operator*() const noexcept {
+			return *cached;
+		}
+
+		[[nodiscard]] constexpr ptr<Actor> operator->() const noexcept {
+			return cached;
+		}
+	};
+}

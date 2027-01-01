@@ -5,6 +5,7 @@
 #include "ReactorTestActor.hpp"
 
 import Engine.ACS;
+import Engine.ACS.Reactor;
 import Engine.Common;
 
 using namespace ReactorTest;

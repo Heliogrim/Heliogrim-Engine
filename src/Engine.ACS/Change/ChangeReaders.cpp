@@ -1,6 +1,6 @@
-#include "ChangeReaders.hpp"
+module;
 
-#include "../Component/HierarchyComponent.hpp"
+module Engine.ACS;
 
 import Engine.Asserts;
 import Engine.Common;

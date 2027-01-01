@@ -3,6 +3,7 @@
 /**/
 
 import Engine.ACS;
+import Engine.Common;
 import std;
 
 using namespace hg::engine::acs;

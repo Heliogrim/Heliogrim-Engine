@@ -5,6 +5,7 @@ make_test_project(
 		LIBRARIES
 		${PROJECT_NAME}::Engine.Level
 		${PROJECT_NAME}::Engine.ACS
+		${PROJECT_NAME}::Engine.ACS.Reactor
 		${PROJECT_NAME}::Engine.Serialization.Structures
 		${PROJECT_NAME}::Engine.Asserts
 		${PROJECT_NAME}::Engine.Common

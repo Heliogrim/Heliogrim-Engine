@@ -1,56 +1,55 @@
-#include "HierarchyComponent.hpp"
+module;
 
-#include "../ActorModule.hpp"
-#include "../Registry.hpp"
-#include "../Actor/Actor.hpp"
-#include "../Change/NumberPage.hpp"
-#include "../Cluster/RelocationTable.hpp"
+module Engine.ACS;
 
 import Engine.Common;
 
 using namespace hg;
 
-HierarchyComponent::HierarchyComponent(
-	mref<ComponentGuid> guid_,
-	mref<ComponentTypeId> typeId_,
-	mref<CachedActorPointer> owner_,
-	mref<ptr<HierarchyComponent>> parent_
-) :
-	InheritMeta(::hg::move(guid_), ::hg::move(typeId_)),
-	_owner(::hg::move(owner_)),
-	_parent(::hg::move(parent_)),
-	_localTransform({}, {}, math::vec3 { 1.F }) {}
+// Members of declarations that stay attached to the global module.
+extern "C++" {
+	HierarchyComponent::HierarchyComponent(
+		mref<ComponentGuid> guid_,
+		mref<ComponentTypeId> typeId_,
+		mref<CachedActorPointer> owner_,
+		mref<ptr<HierarchyComponent>> parent_
+	) :
+		InheritMeta(::hg::move(guid_), ::hg::move(typeId_)),
+		_owner(::hg::move(owner_)),
+		_parent(::hg::move(parent_)),
+		_localTransform({}, {}, math::vec3 { 1.F }) {}
 
-HierarchyComponent::HierarchyComponent(mref<ComponentGuid> guid_, mref<CachedActorPointer> owner_, mref<ptr<HierarchyComponent>> parent_) :
-	InheritMeta(::hg::move(guid_), ComponentTypeId { typeId }),
-	_owner(::hg::move(owner_)),
-	_parent(::hg::move(parent_)),
-	_localTransform({}, {}, math::vec3 { 1.F }) {}
+	HierarchyComponent::HierarchyComponent(mref<ComponentGuid> guid_, mref<CachedActorPointer> owner_, mref<ptr<HierarchyComponent>> parent_) :
+		InheritMeta(::hg::move(guid_), ComponentTypeId { typeId }),
+		_owner(::hg::move(owner_)),
+		_parent(::hg::move(parent_)),
+		_localTransform({}, {}, math::vec3 { 1.F }) {}
 
-ptr<Actor> HierarchyComponent::getOwner() const noexcept {
-	return _owner.cached;
-}
-
-ptr<Actor> HierarchyComponent::getRootActor() const noexcept {
-	const auto root { getRootComponent() };
-	return root ? root->getOwner() : nullptr;
-}
-
-ptr<HierarchyComponent> HierarchyComponent::getRootComponent() const noexcept {
-
-	if (not _parent) {
-		return const_cast<ptr<HierarchyComponent>>(this);
+	ptr<Actor> HierarchyComponent::getOwner() const noexcept {
+		return _owner.cached;
 	}
 
-	return _parent->getRootComponent();
-}
+	ptr<Actor> HierarchyComponent::getRootActor() const noexcept {
+		const auto root { getRootComponent() };
+		return root ? root->getOwner() : nullptr;
+	}
 
-ptr<HierarchyComponent> HierarchyComponent::getParentComponent() const noexcept {
-	return _parent;
-}
+	ptr<HierarchyComponent> HierarchyComponent::getRootComponent() const noexcept {
 
-cref<math::Bounding> HierarchyComponent::getBoundaries() const noexcept {
-	return _boundaries;
+		if (not _parent) {
+			return const_cast<ptr<HierarchyComponent>>(this);
+		}
+
+		return _parent->getRootComponent();
+	}
+
+	ptr<HierarchyComponent> HierarchyComponent::getParentComponent() const noexcept {
+		return _parent;
+	}
+
+	cref<math::Bounding> HierarchyComponent::getBoundaries() const noexcept {
+		return _boundaries;
+	}
 }
 
 namespace {
@@ -179,134 +178,136 @@ namespace {
 	}
 }
 
-void HierarchyComponent::setLocalTransform(ref<const Transform> next_) noexcept {
-	if (_localTransform == next_) {
-		return;
+extern "C++" {
+	void HierarchyComponent::setLocalTransform(ref<const Transform> next_) noexcept {
+		if (_localTransform == next_) {
+			return;
+		}
+
+		_localTransform = next_;
+		mark<engine::acs::ChangeKind::eTransform>();
 	}
 
-	_localTransform = next_;
-	mark<engine::acs::ChangeKind::eTransform>();
-}
+	void HierarchyComponent::setLocalTransforms(
+		const std::span<const ptr<HierarchyComponent>> components_,
+		const std::span<const Transform> next_
+	) noexcept {
+		::hg::assertrt(components_.size() == next_.size());
 
-void HierarchyComponent::setLocalTransforms(
-	const std::span<const ptr<HierarchyComponent>> components_,
-	const std::span<const Transform> next_
-) noexcept {
-	::hg::assertrt(components_.size() == next_.size());
-
-	for (const auto& [component, next] : std::views::zip(components_, next_)) {
-		component->setLocalTransform(next);
+		for (const auto& [component, next] : std::views::zip(components_, next_)) {
+			component->setLocalTransform(next);
+		}
 	}
-}
 
-void HierarchyComponent::setRelativeLocationAndRotator(
-	mref<math::Location> outerLocation_,
-	mref<math::Rotator> outerRotator_
-) noexcept {
-	auto next = Transform { _localTransform };
+	void HierarchyComponent::setRelativeLocationAndRotator(
+		mref<math::Location> outerLocation_,
+		mref<math::Rotator> outerRotator_
+	) noexcept {
+		auto next = Transform { _localTransform };
 
-	if (not _parent) {
-		next.setLocationAndRotator(::hg::move(outerLocation_), ::hg::move(outerRotator_));
+		if (not _parent) {
+			next.setLocationAndRotator(::hg::move(outerLocation_), ::hg::move(outerRotator_));
+			setLocalTransform(next);
+			return;
+		}
+
+		const auto parent = accumulate(_parent);
+
+		const auto innerLocation = apply(inverse(parent.m), outerLocation_.into() - parent.t);
+		// A rotation is inverted by its transpose.
+		const auto innerRotation = multiply(transpose(parent.r), outerRotator_.asRotationMatrix());
+
+		next.setLocationAndRotator(math::Location { innerLocation }, math::Rotator::fromRotationMatrix(innerRotation));
 		setLocalTransform(next);
-		return;
 	}
 
-	const auto parent = accumulate(_parent);
+	void HierarchyComponent::teleportTo(ref<const Transform> next_) noexcept {
+		_localTransform = next_;
 
-	const auto innerLocation = apply(inverse(parent.m), outerLocation_.into() - parent.t);
-	// A rotation is inverted by its transpose.
-	const auto innerRotation = multiply(transpose(parent.r), outerRotator_.asRotationMatrix());
+		if (_numbers == nullptr) {
+			return;
+		}
 
-	next.setLocationAndRotator(math::Location { innerLocation }, math::Rotator::fromRotationMatrix(innerRotation));
-	setLocalTransform(next);
-}
+		mark<engine::acs::ChangeKind::eTransform>();
 
-void HierarchyComponent::teleportTo(ref<const Transform> next_) noexcept {
-	_localTransform = next_;
-
-	if (_numbers == nullptr) {
-		return;
+		const auto registry = engine::ActorModule::get()->getRegistry();
+		registry->teleports().record(registry->changes().now(), registry->handleOf(*getOwner()).uid(), serial());
 	}
 
-	mark<engine::acs::ChangeKind::eTransform>();
-
-	const auto registry = engine::ActorModule::get()->getRegistry();
-	registry->teleports().record(registry->changes().now(), registry->handleOf(*getOwner()).uid(), serial());
-}
-
-cref<Transform> HierarchyComponent::getLocalTransform() const noexcept {
-	return _localTransform;
-}
-
-engine::acs::StoredNumber HierarchyComponent::transformChanged() const noexcept {
-	return _numbers != nullptr ?
-		std::atomic_ref { *_numbers }.load(std::memory_order::relaxed) :
-		engine::acs::StoredNumber {};
-}
-
-engine::acs::StoredNumber HierarchyComponent::valueChanged() const noexcept {
-	return _numbers != nullptr ?
-		std::atomic_ref { _numbers[engine::acs::NumberPage::groupSize] }.load(std::memory_order::relaxed) :
-		engine::acs::StoredNumber {};
-}
-
-HierarchyComponent::UniverseTransform HierarchyComponent::getUniverseTransform() const noexcept {
-
-	const auto acc = accumulate(this);
-
-	return UniverseTransform {
-		math::Location { acc.t },
-		// A root keeps its authored angles instead of the ones derived from its matrix.
-		_parent ? math::Rotator::fromRotationMatrix(acc.r) : _localTransform.rotator(),
-		asMatrix(acc)
-	};
-}
-
-math::Location HierarchyComponent::getUniverseLocation() const noexcept {
-	if (not _parent) {
-		return _localTransform.location();
+	cref<Transform> HierarchyComponent::getLocalTransform() const noexcept {
+		return _localTransform;
 	}
 
-	return math::Location { accumulate(this).t };
-}
-
-math::Rotator HierarchyComponent::getUniverseRotator() const noexcept {
-	if (not _parent) {
-		return _localTransform.rotator();
+	engine::acs::StoredNumber HierarchyComponent::transformChanged() const noexcept {
+		return _numbers != nullptr ?
+			std::atomic_ref { *_numbers }.load(std::memory_order::relaxed) :
+			engine::acs::StoredNumber {};
 	}
 
-	return math::Rotator::fromRotationMatrix(accumulate(this).r);
-}
-
-math::fmat4 HierarchyComponent::getUniverseMatrix() const noexcept {
-	return asMatrix(accumulate(this));
-}
-
-void HierarchyComponent::relocate(ref<const engine::acs::RelocationTable> table_) noexcept {
-	if (auto* const owner = table_.lookup(reinterpret_cast<const std::byte*>(_owner.cached)); owner != nullptr) {
-		_owner.cached = reinterpret_cast<ptr<Actor>>(owner);
+	engine::acs::StoredNumber HierarchyComponent::valueChanged() const noexcept {
+		return _numbers != nullptr ?
+			std::atomic_ref { _numbers[engine::acs::NumberPage::groupSize] }.load(std::memory_order::relaxed) :
+			engine::acs::StoredNumber {};
 	}
-	if (auto* const parent = table_.lookup(reinterpret_cast<const std::byte*>(_parent)); parent != nullptr) {
-		_parent = reinterpret_cast<ptr<HierarchyComponent>>(parent);
+
+	HierarchyComponent::UniverseTransform HierarchyComponent::getUniverseTransform() const noexcept {
+
+		const auto acc = accumulate(this);
+
+		return UniverseTransform {
+			math::Location { acc.t },
+			// A root keeps its authored angles instead of the ones derived from its matrix.
+			_parent ? math::Rotator::fromRotationMatrix(acc.r) : _localTransform.rotator(),
+			asMatrix(acc)
+		};
 	}
-}
 
-template <engine::acs::ChangeKind Kind_>
-void HierarchyComponent::mark() noexcept {
-	constexpr auto offset = static_cast<u32>(Kind_) * engine::acs::NumberPage::groupSize;
-	static_assert(offset < std::tuple_size_v<engine::acs::NumberPage::GroupNumbers>);
+	math::Location HierarchyComponent::getUniverseLocation() const noexcept {
+		if (not _parent) {
+			return _localTransform.location();
+		}
 
-	if (_numbers != nullptr) {
-		auto& page = engine::acs::NumberPage::of(*_numbers);
-		const auto now = page.clock->now();
-		page.raise(page.groupOf(_numbers), now);
-		std::atomic_ref { _numbers[offset] }.store(
-			static_cast<engine::acs::StoredNumber>(now.value),
-			std::memory_order::relaxed
-		);
+		return math::Location { accumulate(this).t };
 	}
+
+	math::Rotator HierarchyComponent::getUniverseRotator() const noexcept {
+		if (not _parent) {
+			return _localTransform.rotator();
+		}
+
+		return math::Rotator::fromRotationMatrix(accumulate(this).r);
+	}
+
+	math::fmat4 HierarchyComponent::getUniverseMatrix() const noexcept {
+		return asMatrix(accumulate(this));
+	}
+
+	void HierarchyComponent::relocate(ref<const engine::acs::RelocationTable> table_) noexcept {
+		if (auto* const owner = table_.lookup(reinterpret_cast<const std::byte*>(_owner.cached)); owner != nullptr) {
+			_owner.cached = reinterpret_cast<ptr<Actor>>(owner);
+		}
+		if (auto* const parent = table_.lookup(reinterpret_cast<const std::byte*>(_parent)); parent != nullptr) {
+			_parent = reinterpret_cast<ptr<HierarchyComponent>>(parent);
+		}
+	}
+
+	template <engine::acs::ChangeKind Kind_>
+	void HierarchyComponent::mark() noexcept {
+		constexpr auto offset = static_cast<u32>(Kind_) * engine::acs::NumberPage::groupSize;
+		static_assert(offset < std::tuple_size_v<engine::acs::NumberPage::GroupNumbers>);
+
+		if (_numbers != nullptr) {
+			auto& page = engine::acs::NumberPage::of(*_numbers);
+			const auto now = page.clock->now();
+			page.raise(page.groupOf(_numbers), now);
+			std::atomic_ref { _numbers[offset] }.store(
+				static_cast<engine::acs::StoredNumber>(now.value),
+				std::memory_order::relaxed
+			);
+		}
+	}
+
+	template void HierarchyComponent::mark<engine::acs::ChangeKind::eTransform>() noexcept;
+
+	template void HierarchyComponent::mark<engine::acs::ChangeKind::eValue>() noexcept;
 }
-
-template void HierarchyComponent::mark<engine::acs::ChangeKind::eTransform>() noexcept;
-
-template void HierarchyComponent::mark<engine::acs::ChangeKind::eValue>() noexcept;

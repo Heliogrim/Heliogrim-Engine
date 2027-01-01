@@ -1,0 +1,84 @@
+module;
+
+export module Engine.ACS:Traits;
+
+import Engine.Common;
+
+import :Actor.ActorGuid;
+import :Component.ComponentGuid;
+
+export namespace hg {
+	/**
+	 * Identifier for the invalid actor
+	 */
+	inline constexpr ActorGuid invalid_actor_guid {};
+
+	/**
+	 * Identifier for the invalid component
+	 */
+	inline constexpr ComponentGuid invalid_component_guid {};
+
+	/**
+	 * Generates an actor unique identifier
+	 *
+	 * @author Julius
+	 * @date 23.10.2020
+	 *
+	 * @returns The actor unique identifier.
+	 */
+	[[nodiscard]] ActorGuid generate_actor_guid();
+
+	/**
+	 * Generates an component unique identifier
+	 * @returns The component unique identifier.
+	 */
+	[[nodiscard]] ComponentGuid generate_component_guid();
+}
+
+export namespace std {
+	/**
+	 * Specific hash of actor_guid
+	 *
+	 * @author Julius
+	 * @date 29.10.2020
+	 */
+	template <>
+	struct hash<hg::ActorGuid> {
+		inline std::size_t operator()(const hg::ActorGuid& value_) const noexcept {
+			/**
+			 * !important! don't use identity
+			 */
+			hg::u64 dst[2];
+			hg::hash::murmur3_x64_128(
+				&value_,
+				sizeof(hg::ActorGuid),
+				0x9FB21C651E98DF25uLL,
+				&dst
+			);
+			return dst[0];
+		}
+	};
+
+	/**
+	 * Specific hash of ComponentGuid
+	 *
+	 * @author Julius
+	 * @date 08.12.2025
+	 */
+	template <>
+	struct hash<hg::ComponentGuid> {
+		inline std::size_t operator()(const hg::ComponentGuid& value_) const noexcept {
+			/**
+			 * !important! don't use identity
+			 */
+			hg::u64 dst[2];
+			hg::hash::murmur3_x64_128(
+				&value_,
+				sizeof(hg::ComponentGuid),
+				0x9FB21C651E98DF25uLL,
+				&dst
+			);
+			return dst[0];
+		}
+	};
+}

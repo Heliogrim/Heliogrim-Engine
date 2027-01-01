@@ -1,4 +1,6 @@
-#include "SerializationModule.hpp"
+module;
+
+module Engine.ACS;
 
 using namespace hg;
 

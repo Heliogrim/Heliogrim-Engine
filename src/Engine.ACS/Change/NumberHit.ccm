@@ -1,0 +1,19 @@
+module;
+
+export module Engine.ACS:Change.NumberHit;
+
+import Engine.Common;
+
+import :Change.ChangeKinds;
+import :Fwd;
+
+export namespace hg::engine::acs {
+	/** A component that changed for a reader, or whose own numbers did if it is `shared`. */
+	struct NumberHit {
+	public:
+		ptr<HierarchyComponent> component = nullptr;
+		ChangeKinds kinds {};
+		// Only its actor tells which components changed.
+		bool shared = false;
+	};
+}
