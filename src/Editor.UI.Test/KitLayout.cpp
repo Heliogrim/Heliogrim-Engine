@@ -1345,9 +1345,10 @@ namespace hg::test {
 
 		const auto& field = rejected->getLayoutState();
 		const auto& line = (*message)->getLayoutState();
-		// Without a font the text has no height, so the message ends where its first line starts
+		// Without a font the text has no height, so its first line starts above the room for descenders
 		const auto borderBottom = field.layoutOffset.y + field.layoutSize.y - editor::ui::editorTokens.size.fieldRingSpace;
-		EXPECT_FLOAT_EQ(line.layoutOffset.y + line.layoutSize.y - borderBottom, 6.F);
+		const auto firstLine = line.layoutOffset.y + line.layoutSize.y - editor::ui::editorTokens.size.fieldTextDescent;
+		EXPECT_FLOAT_EQ(firstLine - borderBottom, 6.F);
 		EXPECT_FLOAT_EQ(rows[36]->getLayoutState().layoutSize.y, 34.F + line.layoutSize.y);
 		EXPECT_FLOAT_EQ(rows[0]->getLayoutState().layoutSize.y, 34.F);
 	}
@@ -1608,6 +1609,50 @@ namespace hg::test {
 
 		mounted->click(Mounted::centerOf(links[0]));
 		EXPECT_TRUE(shows("Opened 2 times"));
+	}
+
+	TEST_F(KitLayout, FieldRowTextsLeaveRoomForDescenders) {
+		// arrange
+		ctx.localSize = math::vec2 { 400.F, 300.F };
+		const auto input = uikit::makeInputFloat("m");
+		input->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 1., 4. });
+		input->setValue(2.);
+		const auto labelled = uikit::makeFieldRow("Depth"sv, input);
+		const auto bare = uikit::makeFieldRow("Depth"sv, sptr<InputBase> {}, make_sptr<uikit::HorizontalLayout>());
+		const auto column = make_sptr<uikit::VerticalLayout>();
+		column->addChild(labelled);
+		column->addChild(bare);
+		const auto provider = mount(column);
+		ReflowEngine::tick(state, provider, clone(ctx));
+
+		// assert
+		for (const auto& row : { labelled, bare }) {
+			auto subtree = Vector<sptr<Widget>> {};
+			collect(row, subtree);
+			const auto texts = allOf<uikit::Text>(subtree);
+			const auto label = hg::FindIf(texts, [](const auto& text_) { return text_->getText() == "Depth"; });
+			ASSERT_NE(label, texts.end());
+
+			// Without a font a line is 0 high, so the box is its padding
+			const auto box = (*label)->getLayoutState();
+			EXPECT_FLOAT_EQ(box.layoutSize.y, 4.F);
+			EXPECT_FLOAT_EQ(
+				box.layoutOffset.y + box.layoutSize.y * 0.5F,
+				row->getLayoutState().layoutOffset.y + 17.F
+			);
+			EXPECT_FLOAT_EQ(row->getLayoutState().layoutSize.y, 34.F);
+		}
+
+		input->setEditText("9");
+		input->updateValueAndValidity(true, true);
+		ReflowEngine::tick(state, provider, clone(ctx));
+		ReflowEngine::tick(state, provider, clone(ctx));
+
+		const auto message = labelled->messageText();
+		ASSERT_FALSE(input->message().empty());
+		// 3 above for the gap to the field, 2 below for the descenders
+		EXPECT_FLOAT_EQ(message->getLayoutState().layoutSize.y, 5.F);
+		EXPECT_FLOAT_EQ(labelled->getLayoutState().layoutSize.y, 34.F + 5.F);
 	}
 
 	TEST_F(KitLayout, FieldMessageStartsAtTheFieldBorder) {

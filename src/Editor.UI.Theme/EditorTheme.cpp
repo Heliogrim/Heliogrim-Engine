@@ -875,7 +875,8 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		theme.addComponentStyle(Names::unitFieldFill, ::hg::move(unitFill));
 
 		auto label = text(font_, t.type.base, TextAlign::eMiddleLeft, n.n10, attr::TextEllipse::end, ReflowWrap::eNoWrap);
-		label.box.with<attr::BoxLayout::padding>(Padding { 0.F });
+		// The same above as below, so that the label stays centred
+		label.box.with<attr::BoxLayout::padding>(Padding { 0.F, sz.fieldTextDescent, 0.F, sz.fieldTextDescent });
 		label.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eSelected }, n.n12));
 		theme.addComponentStyle(Names::fieldLabelText, ::hg::move(label));
 
@@ -919,7 +920,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		);
 		// Gap and start count from the field border, the field's ring space lies around it
 		const auto topGap = sz.fieldRowMessageGap - sz.fieldRingSpace;
-		message.box.with<attr::BoxLayout::padding>(Padding { sz.fieldRingSpace, topGap, 0.F, 0.F });
+		message.box.with<attr::BoxLayout::padding>(Padding { sz.fieldRingSpace, topGap, 0.F, sz.fieldTextDescent });
 		theme.addComponentStyle(Names::fieldRowMessage, ::hg::move(message));
 	}
 	{

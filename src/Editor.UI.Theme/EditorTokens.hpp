@@ -191,6 +191,8 @@ namespace hg::editor::ui {
 		f32 fieldRowGap = 8.F;
 		f32 fieldRowPadX = 12.F;
 		f32 fieldRowMessageGap = 6.F;
+		// A descender reaches below the line box, which the row around a text clips
+		f32 fieldTextDescent = 2.F;
 		f32 vectorTabWidth = 16.F;
 		f32 vectorLinkSize = control;
 	};

@@ -85,6 +85,7 @@ namespace hg::test {
 
 		struct Box {
 			ReflowUnit minWidth, maxWidth, minHeight, maxHeight;
+			Padding padding;
 		};
 
 		[[nodiscard]] Box boxOf(const StringView component_) {
@@ -99,7 +100,8 @@ namespace hg::test {
 			const auto& box = surface->getLayoutAttributes();
 			return Box {
 				box.valueOf<attr::BoxLayout::minWidth>(), box.valueOf<attr::BoxLayout::maxWidth>(),
-				box.valueOf<attr::BoxLayout::minHeight>(), box.valueOf<attr::BoxLayout::maxHeight>()
+				box.valueOf<attr::BoxLayout::minHeight>(), box.valueOf<attr::BoxLayout::maxHeight>(),
+				box.valueOf<attr::BoxLayout::padding>()
 			};
 		}
 
@@ -1128,6 +1130,12 @@ namespace hg::test {
 		EXPECT_EQ(style.valueOf<attr::TextStyle::textEllipse>(), attr::TextEllipse::end);
 		EXPECT_EQ(style.valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eNoWrap);
 		EXPECT_EQ(resolvedTextColor(N::fieldLabelText, states({ InteractiveStateFlagBits::eSelected })), t.coal.n12);
+
+		// Room for descenders, the same above so that the label stays centred
+		const auto padding = boxOf(N::fieldLabelText).padding;
+		EXPECT_FLOAT_EQ(padding.y, 2.F);
+		EXPECT_FLOAT_EQ(padding.w, 2.F);
+		EXPECT_FLOAT_EQ(boxOf(N::fieldRowMessage).padding.w, 2.F);
 	}
 
 	TEST(EditorTheme, FieldChangedDotAndLabelGap) {
