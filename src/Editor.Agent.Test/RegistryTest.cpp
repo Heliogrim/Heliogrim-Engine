@@ -101,6 +101,23 @@ namespace hg::test {
 		EXPECT_EQ(calls, 1);
 	}
 
+	TEST(CommandRegistry, ReportsASafePointThatDropsTheCall) {
+
+		auto registry = CommandRegistry { [](ref<const std::function<void()>>) {} };
+		registry.add<listCommand, runList>(PermissionLevel::eRead);
+		calls = 0;
+		const StringView tokens[] { "list" };
+
+		const auto result = registry.run(PermissionLevel::eRead, tokens);
+
+		EXPECT_EQ(result.exit, 1);
+		const auto expected = diag::render(
+			diag::Diagnostic::error(codes::agt("not-run"), "the editor did not reach a safe point")
+		);
+		EXPECT_NE(result.err.find(expected), String::npos) << result.err;
+		EXPECT_EQ(calls, 0);
+	}
+
 	TEST(CommandRegistry, ReportsAHandlerFailure) {
 
 		auto safePoints = 0;
@@ -124,7 +141,7 @@ namespace hg::test {
 			all.out,
 			"usage: Heliogrim-Tool.Agent <command> [<args>]\n"
 			"\n"
-			"  list        Lists things.\n"
+			"  connect     Asks the user to let this client read the project.\n  list        Lists things.\n"
 			"  -h, --help  Show this help.\n"
 			"\n"
 			"heliogrim-editor-agent-interface:editor-only\n"

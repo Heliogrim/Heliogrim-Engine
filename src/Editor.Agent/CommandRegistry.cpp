@@ -1,3 +1,8 @@
+#include <filesystem>
+#include <Engine.Common/String/Utf8String.hpp>
+
+/**/
+
 #include "CommandRegistry.hpp"
 
 #include "CleanText.hpp"
@@ -20,14 +25,56 @@ namespace {
 	constexpr auto exitFailure = 1;
 	constexpr auto exitBadUsage = 2;
 
+	struct ConnectArgs {
+		Optional<Utf8String> name;
+	};
+
+	constexpr auto connectCommand = command<ConnectArgs>(
+		"connect",
+		"Asks the user to let this client read the project.",
+		option<&ConnectArgs::name>("name", "Name the user is asked about.")
+	);
+
 	void appendDiagnostic(ref<String> out_, ref<const Diagnostic> diagnostic_);
 }
 
-CommandRegistry::CommandRegistry(SafePoint safePoint_) :
+CommandRegistry::CommandRegistry(SafePoint safePoint_, String projectRoot_) :
 	_safePoint(std::move(safePoint_)),
-	_entries() {}
+	_entries(),
+	_projectRoot(std::move(projectRoot_)) {
+	/* listed for help only: the endpoint answers the request itself */
+	_entries.emplace_back(
+		connectCommand.name,
+		connectCommand.help,
+		helpText(programName, connectCommand),
+		PermissionLevel::eRead,
+		false,
+		[](std::span<const StringView>, ref<const SafePoint>, ref<const CommandContext>) {
+			return RunResult { exitFailure, {}, "connect is not run inside a session\n" };
+		}
+	);
+}
 
-RunResult CommandRegistry::run(const PermissionLevel granted_, const std::span<const StringView> tokens_) const {
+Result<String, RunResult> CommandRegistry::parseConnect(const std::span<const StringView> arguments_) {
+
+	if (wantsHelp(arguments_)) {
+		return Unexpected<RunResult> { RunResult { 0, helpText(programName, connectCommand), {} } };
+	}
+
+	const auto parsed = parse(connectCommand, arguments_);
+	if (not parsed.has_value()) {
+		return Unexpected<RunResult> { rejected(parsed.error(), connectCommand.name) };
+	}
+
+	const auto& name = parsed->args().name;
+	return name.has_value() ? toByteString(*name) : String {};
+}
+
+RunResult CommandRegistry::run(
+	const PermissionLevel granted_,
+	const std::span<const StringView> tokens_,
+	const StringView clientName_
+) const {
 
 	if (tokens_.empty() || tokens_.front() == "--help" || tokens_.front() == "-h") {
 		Vector<CommandInfo> commands {};
@@ -72,7 +119,8 @@ RunResult CommandRegistry::run(const PermissionLevel granted_, const std::span<c
 	}
 
 	const auto direct = SafePoint { [](ref<const std::function<void()>> closure_) { closure_(); } };
-	return entry->invoke(arguments, entry->needsSafePoint ? _safePoint : direct);
+	const auto context = CommandContext { _entries, clientName_, _projectRoot };
+	return entry->invoke(arguments, entry->needsSafePoint ? _safePoint : direct, context);
 }
 
 RunResult CommandRegistry::rejected(ref<const Diagnostic> diagnostic_, const StringView command_) {
@@ -102,7 +150,8 @@ RunResult CommandRegistry::finished(
 		);
 
 	} else if (not outcome_->has_value()) {
-		result.exit = exitFailure;
+		const auto unknownName = outcome_->error().code() == &hg::engine::cli::codes::cli("unknown-command");
+		result.exit = unknownName ? exitBadUsage : exitFailure;
 		appendDiagnostic(result.err, outcome_->error());
 
 	} else {

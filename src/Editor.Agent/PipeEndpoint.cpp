@@ -418,7 +418,7 @@ struct PipeEndpoint::State {
 
 				const auto tokens = Vector<StringView> { argv.begin(), argv.end() };
 				/* boxed: too large for the inline storage of a posted task */
-				auto done = make_uptr<Finished>(call, shared->registry.run(granted, tokens));
+				auto done = make_uptr<Finished>(call, shared->registry.run(granted, tokens, call.client));
 				postBack(shared, [state, done = std::move(done)] { state->finished(done->call, std::move(done->result)); });
 			}
 		);

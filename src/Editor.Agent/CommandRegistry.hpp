@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CommandContext.hpp"
 #include "CommandEntry.hpp"
 #include "CommandOutput.hpp"
 #include "PermissionLevel.hpp"
@@ -21,14 +22,15 @@ namespace hg::editor::agent {
 		constexpr static StringView programName = "Heliogrim-Tool.Agent";
 
 	public:
-		explicit CommandRegistry(SafePoint safePoint_);
+		explicit CommandRegistry(SafePoint safePoint_, String projectRoot_ = {});
 
 	private:
 		SafePoint _safePoint;
 		Vector<CommandEntry> _entries;
+		String _projectRoot;
 
 	public:
-		/* Handler: Result<cli::Outcome, diag::Diagnostic> (ref<const Args>, ref<CommandOutput>) */
+		/* Handler: Result<cli::Outcome, diag::Diagnostic> (ref<const Args>, ref<CommandOutput>[, ref<const CommandContext>]) */
 		template <const auto& Command_, auto Handler_>
 		void add(const PermissionLevel level_, const bool needsSafePoint_ = true) {
 			_entries.emplace_back(
@@ -41,14 +43,22 @@ namespace hg::editor::agent {
 			);
 		}
 
+		/** The client name of a `connect` request; arguments_ follow the command name. */
+		[[nodiscard]] static Result<String, RunResult> parseConnect(const std::span<const StringView> arguments_);
+
 		/** tokens_ begin with the command name. */
-		[[nodiscard]] RunResult run(const PermissionLevel granted_, const std::span<const StringView> tokens_) const;
+		[[nodiscard]] RunResult run(
+			const PermissionLevel granted_,
+			const std::span<const StringView> tokens_,
+			const StringView clientName_ = {}
+		) const;
 
 	private:
 		template <const auto& Command_, auto Handler_>
 		[[nodiscard]] static RunResult invoke(
 			const std::span<const StringView> tokens_,
-			ref<const SafePoint> safePoint_
+			ref<const SafePoint> safePoint_,
+			ref<const CommandContext> context_
 		) {
 
 			const auto parsed = engine::cli::parse(Command_, tokens_);
@@ -58,7 +68,16 @@ namespace hg::editor::agent {
 
 			auto output = CommandOutput {};
 			auto outcome = Opt<Result<engine::cli::Outcome, engine::diag::Diagnostic>> {};
-			safePoint_([&] { outcome.emplace(Handler_(parsed->args(), output)); });
+			safePoint_(
+				[&] {
+					if constexpr (requires { Handler_(parsed->args(), output, context_); }) {
+						outcome.emplace(Handler_(parsed->args(), output, context_));
+
+					} else {
+						outcome.emplace(Handler_(parsed->args(), output));
+					}
+				}
+			);
 
 			auto json = false;
 			if constexpr (requires { parsed->args().format; }) {

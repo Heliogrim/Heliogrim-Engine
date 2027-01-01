@@ -10,6 +10,8 @@ import std;
 #endif
 
 namespace hg::editor::agent {
+	struct CommandContext;
+
 	struct CommandEntry {
 		StringView name;
 		StringView help;
@@ -18,6 +20,6 @@ namespace hg::editor::agent {
 		PermissionLevel level = PermissionLevel::eOutward;
 		bool needsSafePoint = true;
 		/** Parses the tokens after the command name, then runs the handler. */
-		std::function<RunResult(std::span<const StringView>, ref<const SafePoint>)> invoke;
+		std::function<RunResult(std::span<const StringView>, ref<const SafePoint>, ref<const CommandContext>)> invoke;
 	};
 }
