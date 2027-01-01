@@ -19,11 +19,12 @@ namespace hg::test {
 		return engine::graphics::scene::makeViewRecord(desc);
 	}
 
-	/** A static block in front of `viewAt(x_)`. */
+	/** A static block in front of `viewAt(x_)`, each instance with one section of one item. */
 	[[nodiscard]] inline engine::graphics::scene::StaticNode blockAt(const f32 x_, const u32 count_) {
 		return engine::graphics::scene::StaticNode {
 			.bounds = { .min = { x_ - 1.F, -1.F, -21.F }, .max = { x_ + 1.F, 1.F, -19.F } },
-			.count = count_
+			.count = count_,
+			.draws = { .pairs = count_, .items = count_ }
 		};
 	}
 

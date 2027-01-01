@@ -15,6 +15,9 @@ export namespace hg::engine::graphics::scene {
 	/** Marks a root as an index into the escaped nodes, not an id of the block table. */
 	inline constexpr u32 escapedNodeBit = 1u << 31;
 
+	/** Most nodes of one batch: 65535 groups of 64 threads. */
+	inline constexpr u32 maxBatchNodes = 65535u * 64u;
+
 	/** The part of the batch's visible list that belongs to one view. */
 	struct CullViewRange {
 		u32 first = 0u;
@@ -96,10 +99,11 @@ export namespace hg::engine::graphics::scene {
 		u32 instanceCount = 0u;
 	};
 
+	/** Panics if a unit alone needs more than `pairLimit_` pairs, or a view 2^32 items. */
 	[[nodiscard]] CullInputs makeCullInputs(
 		const std::span<const ViewRecord> views_,
 		const std::span<const BatchUnit> units_,
 		ref<const NodeList> nodes_,
-		const u64 instanceLimit_ = std::numeric_limits<u64>::max()
+		const u64 pairLimit_ = std::numeric_limits<u64>::max()
 	);
 }
