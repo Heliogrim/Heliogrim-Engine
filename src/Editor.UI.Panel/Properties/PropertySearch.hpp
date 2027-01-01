@@ -40,7 +40,8 @@ namespace hg::editor::ui {
 		u32 _total = 0u;
 
 	private:
-		void filter();
+		/* A polled run follows no new text: it keeps the row under the pointer. */
+		void filter(const bool polled_);
 
 		void tick();
 

@@ -28,7 +28,8 @@ namespace {
 	[[nodiscard]] string hitsText(const u32 hits_);
 
 	/* Shows the rows which have the text or are in use, marks the text and adds the rows which have it to hits_; true
-	 * if one is shown. An empty text shows all and counts none. showAll_ shows every row. */
+	 * if one is shown. An empty text shows all and counts none. keepHovered_ leaves the shown row under the pointer,
+	 * showAll_ shows every row. */
 	bool filterRows(
 		ref<uikit::FilterColumn> column_,
 		const StringView text_,
@@ -36,6 +37,7 @@ namespace {
 		ref<const sptr<uikit::FilterColumn>> advancedContent_,
 		ref<u32> hits_,
 		ref<u32> advancedHits_,
+		const bool keepHovered_,
 		const bool showAll_
 	);
 }
@@ -65,14 +67,14 @@ protected:
 PropertySearch::PropertySearch(sptr<SectionRegistry> sections_) :
 	_sections(::hg::move(sections_)) {}
 
-void PropertySearch::filter() {
+void PropertySearch::filter(const bool polled_) {
 	const auto list = _list.lock();
 	if (list == nullptr) {
 		return;
 	}
 
 	auto total = 0u;
-	_sections->forEach([this, &list, &total](ref<LiveSection> live_) {
+	_sections->forEach([this, polled_, &list, &total](ref<LiveSection> live_) {
 		const auto section = live_.section.lock();
 		if (section == nullptr || section->parent() != list) {
 			return;
@@ -88,7 +90,7 @@ void PropertySearch::filter() {
 		if (content != nullptr) {
 			const auto advanced = live_.advanced.lock();
 			const auto advancedContent = live_.advancedContent.lock();
-			shown |= filterRows(*content, _text, advanced, advancedContent, hits, advancedHits, titleHit);
+			shown |= filterRows(*content, _text, advanced, advancedContent, hits, advancedHits, polled_, titleHit);
 		}
 		list->setShown(section, shown || isHeaderFocused(*section));
 
@@ -115,7 +117,7 @@ void PropertySearch::tick() {
 		return;
 	}
 
-	filter();
+	filter(_runs == 0u);
 
 	if (_runs != 0u && --_runs != 0u) {
 		if (const auto binding = _binding.lock()) {
@@ -144,7 +146,7 @@ void PropertySearch::setText(const StringView text_) {
 
 	} else {
 		_runs = 0u;
-		filter();
+		filter(false);
 	}
 }
 
@@ -216,6 +218,7 @@ namespace {
 		ref<const sptr<uikit::FilterColumn>> advancedContent_,
 		ref<u32> hits_,
 		ref<u32> advancedHits_,
+		const bool keepHovered_,
 		const bool showAll_
 	) {
 		auto any = false;
@@ -224,7 +227,16 @@ namespace {
 			if (child == advanced_) {
 				if (advancedContent_ != nullptr) {
 					auto hits = 0u;
-					shown |= filterRows(*advancedContent_, text_, nullptr, nullptr, hits, advancedHits_, showAll_);
+					shown |= filterRows(
+						*advancedContent_,
+						text_,
+						nullptr,
+						nullptr,
+						hits,
+						advancedHits_,
+						keepHovered_,
+						showAll_
+					);
 					hits_ += hits;
 					advancedHits_ += hits;
 				}
@@ -234,10 +246,12 @@ namespace {
 				/* Marked even when shown anyway, an empty text clears the mark. */
 				const auto hit = row->highlight(text_) && not text_.empty();
 				hits_ += hit ? 1u : 0u;
-				shown = hit || row->isInUse() || shown;
+				/* Hover changes only when the pointer moves, a row which slides under a resting one does not count. */
+				const auto hovered = keepHovered_ && child->state().isVisible() && row->state().isHover();
+				shown = hit || hovered || row->isInUse() || shown;
 
 			} else if (auto* const rows = Cast<uikit::FilterColumn>(child.get())) {
-				shown |= filterRows(*rows, text_, nullptr, nullptr, hits_, advancedHits_, showAll_);
+				shown |= filterRows(*rows, text_, nullptr, nullptr, hits_, advancedHits_, keepHovered_, showAll_);
 			}
 			column_.setShown(child, shown);
 			any |= shown;
