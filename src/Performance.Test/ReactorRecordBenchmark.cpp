@@ -7,6 +7,7 @@
 #include "Timer.hpp"
 
 import Engine.ACS;
+import Engine.ACS.Reactor;
 import Engine.Common;
 import std;
 

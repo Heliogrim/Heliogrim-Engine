@@ -1,0 +1,18 @@
+module;
+
+export module Engine.ACS.Reactor:Fwd;
+
+export namespace hg::engine::acs {
+	class AccumulatorWriter;
+
+	struct MessageInfo;
+
+	class ReactorRegistry;
+
+	struct ResolvedComponent;
+
+	template <typename Type_>
+	class ShardBuffers;
+
+	struct Sum;
+}

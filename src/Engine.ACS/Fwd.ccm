@@ -45,27 +45,14 @@ export namespace hg {
 }
 
 export namespace hg::engine::acs {
-	class AccumulatorWriter;
-
 	template <typename Info_, u32 Slot_, typename Byte_>
 	class ArrayView;
 
 	class ClusterRegion;
 
-	struct MessageInfo;
-
 	class NumberStore;
 
-	class ReactorRegistry;
-
 	struct RefAccess;
-
-	struct ResolvedComponent;
-
-	template <typename Type_>
-	class ShardBuffers;
-
-	struct Sum;
 
 	template <typename KeyType_, typename StoredType_, KeyType_ InvalidKey_>
 	class hybrid_storage;
