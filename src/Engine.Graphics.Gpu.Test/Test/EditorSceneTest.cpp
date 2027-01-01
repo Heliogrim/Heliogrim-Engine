@@ -590,7 +590,8 @@ TEST_F(EditorSceneBoot, SceneViewSourceFillsSunShadow) {
 	source.fill(targetKey, view, imports, settings);
 
 	const auto& inputs = *source.inputs();
-	const auto expected = graphics::computeDirectionalCascades(inputs.view, inputs.projection, inputs.lightDirection);
+	auto expected = graphics::computeDirectionalCascades(inputs.view, inputs.projection, inputs.lightDirection);
+	expected.lightSlot = 0uL;
 	EXPECT_EQ(std::memcmp(&inputs.sunShadow, &expected, sizeof(expected)), 0);
 	EXPECT_NE(std::memcmp(&inputs.sunShadow, &none, sizeof(none)), 0);
 	EXPECT_EQ(inputs.lightInfo.lightCount, 1uL);

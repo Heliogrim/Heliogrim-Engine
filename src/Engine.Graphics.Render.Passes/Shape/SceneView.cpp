@@ -294,9 +294,9 @@ void SceneViewSource::fill(
 		frame.imports.emplace("sceneInstances", buffer(instances.target, instances.targetSize, instances.generation));
 		frame.imports.emplace("sceneLights", buffer(lights.target, lights.targetSize, lights.generation));
 
-		/* The sun's cascades, as the shadow pass computes them. */
 		if (sun != nullptr) {
 			frame.inputs.sunShadow = graphics::computeDirectionalCascades(frame.inputs.view, frame.inputs.projection, frame.inputs.lightDirection);
+			frame.inputs.sunShadow.lightSlot = sun->_sceneLightIndex;
 		}
 
 		auto sceneTables = system->getGpuSceneTables();

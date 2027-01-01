@@ -88,12 +88,19 @@ namespace hg::test::gpu {
 
 			void expectMatches(ref<const GridData> data_, ref<const Lights> lights_, const LightGridConfig config_ = {});
 
-			[[nodiscard]] Vector<u32> shade(ref<const Lights> lights_, const bool all_);
+			[[nodiscard]] Vector<u32> shade(
+				ref<const Lights> lights_,
+				const bool all_,
+				const math::fvec3 sun_ = FixedCamera {}.light,
+				const u32 sunSlot_ = 0uL
+			);
 
 			[[nodiscard]] Vector<u32> read(ref<GraphRenderer> renderer_, const StringView name_, ref<const ImportMap> imports_);
 		};
 
 		[[nodiscard]] ImportedResource imported(ref<const HostBuffer> buffer_);
+
+		[[nodiscard]] s32 worstHalfStep(ref<const Vector<u32>> left_, ref<const Vector<u32>> right_);
 
 		[[nodiscard]] Lights pointLights(const u32 count_);
 
@@ -194,19 +201,38 @@ namespace hg::test::gpu {
 		ASSERT_EQ(culled.size(), all.size());
 		ASSERT_EQ(unlit.size(), all.size());
 
-		auto worst = 0;
 		auto lit = 0uz;
 		for (auto word = 0uz; word < all.size(); ++word) {
 			lit += all[word] != unlit[word] ? 1uz : 0uz;
-			for (const auto shift : { 0uL, 16uL }) {
-				// the colours are positive halves, so their bits are ordered
-				const auto left = static_cast<s32>((culled[word] >> shift) & 0xFFFFuL);
-				const auto right = static_cast<s32>((all[word] >> shift) & 0xFFFFuL);
-				worst = std::max(worst, std::abs(left - right));
-			}
 		}
-		EXPECT_LE(worst, 2) << "half steps between the culled image and the loop over all lights";
+		EXPECT_LE(worstHalfStep(culled, all), 2) << "half steps between the culled image and the loop over all lights";
 		EXPECT_GT(lit, all.size() / 10uz);
+	}
+
+	TEST_F(LightGridGpu, OnlyTheLightOfTheShadowMapIsShadowed) {
+		// the camera sees only the front of the cube, which the cube hides from the light behind it
+		const auto behind = math::fvec3 { 0.F, 0.F, -1.F };
+		const auto back = graphics::makeDirectionalLight({ 1.F, 1.F, 1.F }, behind);
+		const auto front = graphics::makeDirectionalLight({ 1.F, 1.F, 1.F }, { 0.F, 0.F, 1.F });
+
+		const auto alone = shade(Lights { front }, false, behind, graphics::noShadowLight);
+		const auto shadowed = shade(Lights { front }, false, behind, 0uL);
+		const auto unlit = shade(Lights { graphics::GlslLight {} }, false);
+		ASSERT_FALSE(alone.empty());
+		ASSERT_EQ(shadowed.size(), alone.size());
+		ASSERT_EQ(unlit.size(), alone.size());
+
+		const auto added = worstHalfStep(alone, unlit);
+
+		for (const auto backSlot : { 0uL, 1uL }) {
+			SCOPED_TRACE(backSlot);
+			const auto lights = backSlot == 0uL ? Lights { back, front } : Lights { front, back };
+			const auto image = shade(lights, false, behind, backSlot);
+			ASSERT_EQ(image.size(), alone.size());
+
+			EXPECT_LE(worstHalfStep(image, alone), 2);
+			EXPECT_GT(worstHalfStep(image, shadowed), added / 2) << "the front light adds " << added;
+		}
 	}
 
 	TEST_F(LightGridGpu, ALightOfOneColourAddsThatColour) {
@@ -474,11 +500,12 @@ namespace hg::test::gpu {
 			EXPECT_TRUE(validation().messages().empty());
 		}
 
-		Vector<u32> LightGridGpu::shade(ref<const Lights> lights_, const bool all_) {
+		Vector<u32> LightGridGpu::shade(ref<const Lights> lights_, const bool all_, const math::fvec3 sun_, const u32 sunSlot_) {
 			auto reference = all_ ? make_uptr<AllLightsBlock>(device(), lights_) : uptr<AllLightsBlock> {};
 			const auto block = reference.get();
 			const auto reader = ShaderReader { readShader };
-			auto scene = MaterialScene { device(), reader, FixedCamera {}.light, { .8F, .8F, .8F, 1.F }, true, std::move(reference) };
+			auto scene = MaterialScene { device(), reader, sun_, { .8F, .8F, .8F, 1.F }, true, std::move(reference) };
+			scene.inputs.sunShadow.lightSlot = sunSlot_;
 
 			const auto buffer = HostBuffer { device(), lights_.size() * sizeof(graphics::GlslLight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
 			std::memcpy(buffer.words().data(), lights_.data(), lights_.size() * sizeof(graphics::GlslLight));
@@ -522,6 +549,20 @@ namespace hg::test::gpu {
 				DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { buffer_.buffer.buffer }, .size = buffer_.words().size_bytes() },
 				contentSerial()
 			};
+		}
+
+		s32 worstHalfStep(ref<const Vector<u32>> left_, ref<const Vector<u32>> right_) {
+			auto worst = 0;
+			for (const auto& [left, right] : std::views::zip(left_, right_)) {
+				for (const auto shift : { 0uL, 16uL }) {
+					// the colours are positive halves, so their bits are ordered
+					const auto leftBits = static_cast<s32>((left >> shift) & 0xFFFFuL);
+					const auto rightBits = static_cast<s32>((right >> shift) & 0xFFFFuL);
+					worst = std::max(worst, std::abs(leftBits - rightBits));
+				}
+			}
+
+			return worst;
 		}
 
 		Lights pointLights(const u32 count_) {

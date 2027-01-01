@@ -25,6 +25,8 @@ const SHADOW_CASCADE_COUNT: u32 = 4u;
 struct GlslDirShadow {
 	f32mat4[4] cascadeViewProj;
 	f32vec4 cascadeDepth;
+
+	u32 lightSlot;
 };
 
 @input (mode = bind, id = "view", class = uniform) block camera { f32mat4 mvp; f32mat4 proj; f32mat4 view; };
@@ -181,7 +183,11 @@ fn shadeLight(slot: u32, worldPosition: f32vec4, normal: f32vec3, vd: f32vec3, n
 	let ltp = normalize(l.position.xyz - worldPosition.xyz);
 	if (l.kind == 1u) {
 		ltp = normalize(-l.direction.xyz);
-		radiance = lightDirectional(l) * shadowAttenuation(worldPosition, saturate(dot(normal, ltp)));
+		radiance = lightDirectional(l);
+
+		if (slot == shadows.shadows[0].lightSlot) {
+			radiance = radiance * shadowAttenuation(worldPosition, saturate(dot(normal, ltp)));
+		}
 	} else if (l.kind == 2u) {
 		radiance = lightPoint(l, worldPosition.xyz);
 	} else if (l.kind == 3u) {
