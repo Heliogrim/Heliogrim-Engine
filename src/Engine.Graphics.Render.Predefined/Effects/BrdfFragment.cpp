@@ -192,7 +192,7 @@ fn shadeLight(slot: u32, worldPosition: f32vec4, normal: f32vec3, vd: f32vec3, n
 	let ndl = saturate(dot(normal, ltp));
 	let ndh = saturate(dot(normal, h));
 	let ldh = saturate(dot(ltp, h));
-	if (ndl <= 0.0 || radiance.x <= 0.0) { return f32vec3(0.0); }
+	if (ndl <= 0.0 || max(radiance.x, max(radiance.y, radiance.z)) <= 0.0) { return f32vec3(0.0); }
 
 	let d = ndfGgx(ndh, roughness);
 	let g = geoSchlickSmith(ndl, ndvd, roughness);
