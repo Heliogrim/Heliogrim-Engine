@@ -13,6 +13,10 @@ namespace hg::engine::reflow {
 
 		~TreeItem() override;
 
+	public:
+		/** Off for a row which neither a click nor Tab focuses. */
+		bool takesFocus = true;
+
 	private:
 		u32 _level;
 		bool _selected;
@@ -25,6 +29,8 @@ namespace hg::engine::reflow {
 		[[nodiscard]] bool isSelected() const noexcept;
 
 		void setSelected(bool selected_);
+
+		[[nodiscard]] bool isFocusable() const noexcept override;
 
 	private:
 		sptr<void> _treeDataItem;

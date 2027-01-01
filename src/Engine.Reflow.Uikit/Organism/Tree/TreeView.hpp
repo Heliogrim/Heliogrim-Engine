@@ -54,6 +54,10 @@ namespace hg::engine::reflow {
 		~TreeViewBase() override = default;
 
 	public:
+		/** Off keeps the focus where it is on a press on a row. Read when the rows are built. */
+		bool rowsTakeFocus = true;
+
+	public:
 		[[nodiscard]] string getTag() const noexcept override;
 
 	protected:
@@ -164,6 +168,13 @@ namespace hg::engine::reflow {
 
 		void applyLayout(ref<ReflowState> state_) override {
 			TreeViewBase::applyLayout(state_);
+
+			if (_scrollToCursor) {
+				_scrollToCursor = false;
+				scrollToCursor();
+				// Once more, a mark set during a layout does not bring another one
+				TreeViewBase::applyLayout(state_);
+			}
 		}
 
 	private:
@@ -180,18 +191,23 @@ namespace hg::engine::reflow {
 
 		resolve_fnc_type _resolveChildren;
 		generate_fnc_type _generateFromData;
+		/** Must not drop the tree, it may run in the middle of a refresh. */
 		selected_fnc_type _selectedFnc;
 
 	private:
 		TreeViewSelectionMode _selectionMode;
 		selected_set_type _selected;
 
-	private:
+		bool _scrollToCursor = false;
 		std::pair<s64, Opt<data_type>> _cursor;
 		/**
 		 * TODO: To handle cursor selections with multi select mode we need to introduce another cursor to track the origin
 		 *  TODO: If we don't track the origin, we have no orientation or distinct choice whether we want to select or deselect the next element
 		 */
+
+	public:
+		/** Every left press on a row, the selected one included. May be empty, and may destroy the tree. */
+		std::function<void(ref<const data_type>)> onActivate {};
 
 	protected:
 		[[nodiscard]] virtual const ptr<const decltype(_linearizedData)> sourceItems() const noexcept {
@@ -213,6 +229,85 @@ namespace hg::engine::reflow {
 			/**/
 
 			refreshTreeView();
+		}
+
+	public:
+		[[nodiscard]] Opt<data_type> cursor() const {
+			return _cursor.second == None ? Opt<data_type> {} : Some(clone(*_cursor.second));
+		}
+
+		/** Selects the row of `data_` and scrolls to it with the next layout. Nothing for a folded away item or a row without widget. */
+		void setCursor(ref<const data_type> data_) {
+
+			const auto idx { refreshedIndexOf(data_) };
+			if (idx < 0 || _linearizedView[idx].widget.expired()) {
+				return;
+			}
+
+			_cursor = std::make_pair(idx, Some(clone(_linearizedData[idx])));
+			_scrollToCursor = true;
+			markAsPending(true, true);
+
+			handleSelection(idx, false);
+		}
+
+		/** Also true for an item in a folded parent which is remembered as open, although `toggle` ignores it. */
+		[[nodiscard]] bool isOpen(ref<const data_type> data_) const {
+			const auto it { _mapping.find(data_) };
+			return it != _mapping.end() && it->second.expanded;
+		}
+
+		/** Folds or unfolds a shown item. The rows follow with the next tick. */
+		void toggle(ref<const data_type> data_) {
+
+			const auto idx { refreshedIndexOf(data_) };
+			if (not openTreeItem(idx)) {
+				::hg::discard = closeTreeItem(idx);
+			}
+		}
+
+		/** The rows follow with the next tick, or with `setCursor` or `toggle`. */
+		void expandAll() {
+			expandItems(_sourceData);
+			requestRefresh();
+		}
+
+	private:
+		/** The index of `data_` in the rows once a pending refresh is done, or -1 */
+		[[nodiscard]] s64 refreshedIndexOf(ref<const data_type> data_) {
+
+			// Copied, it may refer into the data which the refresh replaces
+			const auto data { clone(data_) };
+			if (_requiresRefresh) {
+				_requiresRefresh = false;
+				refreshTreeView();
+				markAsPending(true, true);
+			}
+			return indexOf(data);
+		}
+
+		[[nodiscard]] s64 indexOf(ref<const data_type> data_) const {
+
+			const data_equal_type equal {};
+			const auto it { ::hg::FindIf(_linearizedData, [&](const auto& item_) { return equal(item_, data_); }) };
+			return it != _linearizedData.end() ? static_cast<s64>(std::distance(_linearizedData.begin(), it)) : -1;
+		}
+
+		void expandItems(ref<const Vector<data_type>> items_) {
+
+			Vector<data_type> itemChildren {};
+			for (const auto& item : items_) {
+
+				itemChildren.clear();
+				_resolveChildren(item, itemChildren);
+
+				if (itemChildren.empty()) {
+					continue;
+				}
+
+				_mapping.insert_or_assign(item, view_item_type { true, true, true, -1, 0, {} });
+				expandItems(itemChildren);
+			}
 		}
 
 	private:
@@ -533,7 +628,7 @@ namespace hg::engine::reflow {
 
 			changeUnderlyingSelection(_selected, true);
 
-			if (prevSize != _selected.size()) {
+			if (prevSize != _selected.size() && _selectedFnc) {
 				_selectedFnc(_selected);
 			}
 		}
@@ -592,10 +687,13 @@ namespace hg::engine::reflow {
 				}
 			}
 
-			_selectedFnc(_selected);
+			if (_selectedFnc) {
+				_selectedFnc(_selected);
+			}
 		}
 
-		void handleExternalSelection(cref<sptr<Widget>> target_, const bool adv_) {
+		/** The item of the row `target_`, none if it is not a row. */
+		Opt<data_type> handleExternalSelection(ref<const sptr<Widget>> target_, const bool adv_) {
 
 			const auto viewIt = std::find_if(
 				_linearizedView.begin(),
@@ -606,13 +704,15 @@ namespace hg::engine::reflow {
 			);
 
 			if (viewIt == _linearizedView.end()) {
-				return;
+				return {};
 			}
 
 			const auto off { std::distance(_linearizedView.begin(), viewIt) };
 
 			moveCursor(off);
+			auto data { Some(clone(_linearizedData[off])) };
 			handleSelection(off, adv_);
+			return data;
 		}
 
 	private:
@@ -699,11 +799,20 @@ namespace hg::engine::reflow {
 
 			/**/
 
-			const auto& view { _linearizedView[next_] };
+			scrollToCursor();
+		}
+
+		void scrollToCursor() {
+
+			if (_cursor.first < 0 || _cursor.first >= _linearizedView.size()) {
+				return;
+			}
+
+			const auto& view { _linearizedView[_cursor.first] };
 			if (!view.widget.expired()) {
 
-				const auto widget { view.widget.lock() };
-				//this->scrollTo(widget->screenOffset(), widget->outerSize());
+				// The row, the content has no rectangle yet right after a rebuild
+				const auto widget { view.widget.lock()->parent() };
 				this->scrollTo(widget->getLayoutState().layoutOffset, widget->getLayoutState().layoutSize);
 			}
 		}
@@ -743,7 +852,13 @@ namespace hg::engine::reflow {
 				return EventResponse::eHandled;
 			}
 
-			handleExternalSelection(widget, event_._modifier & 0xC0 /* 0x40 || 0x80 */);
+			// Copied, a listener may drop the tree
+			const auto activate { onActivate };
+			const auto pressed { handleExternalSelection(widget, event_._modifier & 0xC0 /* 0x40 || 0x80 */) };
+			if (activate && pressed != None) {
+				activate(*pressed);
+			}
+
 			return EventResponse::eConsumed;
 		}
 

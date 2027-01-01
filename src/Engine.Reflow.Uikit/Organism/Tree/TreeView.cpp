@@ -23,6 +23,7 @@ sptr<Widget> TreeViewBase::generateRow(cref<TreeViewItem> view_, cref<sptr<Widge
 	wrapper->getLayoutAttributes().update<attr::BoxLayout::placement>(ReflowPlacement::eMiddleLeft);
 	wrapper->getLayoutAttributes().update<attr::BoxLayout::widthGrow>(1.F);
 	wrapper->setLevel(static_cast<u32>(view_.depth));
+	wrapper->takesFocus = rowsTakeFocus;
 
 	/**/
 
