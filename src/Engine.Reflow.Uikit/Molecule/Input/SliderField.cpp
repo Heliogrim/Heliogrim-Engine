@@ -22,22 +22,16 @@ SliderField::SliderField(
 	mref<SharedPtr<uikit::Slider>> slider_,
 	mref<SharedPtr<uikit::InputFloat>> number_
 ) :
-	InheritMeta(hg::move(content_), ReflowClassList {}, nullptr),
-	Atom({ SliderFieldDataAttributes { f64 {} } }, {}, {}),
-	_slider(hg::move(slider_)),
-	_number(hg::move(number_)) {
-	bindAttributeOwner(this);
-}
+	InheritMeta(
+		hg::move(content_),
+		hg::move(slider_),
+		numbers_type { hg::move(number_) },
+		SliderFieldDataAttributes { f64 {} }
+	) {}
 
 SliderField::~SliderField() = default;
 
 string SliderField::getTag() const noexcept { return "SliderField"; }
-
-bool SliderField::isFocusable() const noexcept { return false; }
-
-bool SliderField::shouldTick() const noexcept {
-	return state().isLayoutOrRenderPending() || message() != _number->message();
-}
 
 void SliderField::tick() {
 
@@ -50,117 +44,47 @@ void SliderField::tick() {
 		_slider->tick();
 	}
 
-	if (not _number->isEditing() && not (std::isnan(now) && std::isnan(_number->value()))) {
-		_number->setValue(now);
+	if (not _numbers[0u]->isEditing() && not (std::isnan(now) && std::isnan(_numbers[0u]->value()))) {
+		_numbers[0u]->setValue(now);
 	}
 
-	if (message() != _number->message()) {
-		settleMessage(String { _number->message() });
-	}
+	showMessage();
 }
 
-SharedPtr<uikit::Slider> SliderField::slider() const noexcept { return _slider; }
-
-SharedPtr<InputFloat> SliderField::number() const noexcept { return _number; }
-
-SliderField::value_type SliderField::value() const noexcept {
-	return getDataAttributes().valueOf<attr::InputData::value>();
-}
+SharedPtr<InputFloat> SliderField::number() const noexcept { return _numbers[0u]; }
 
 void SliderField::setValue(const value_type next_) {
 	// The handler of the eCancel of a running drag may drop the field
 	const auto self = shared_from_this();
 	// First, that eCancel writes the start into the number and the slot
 	_slider->setValue(next_);
-	_number->setValue(next_);
+	_numbers[0u]->setValue(next_);
 	writeSlot(next_);
 }
 
 void SliderField::setDefaultValue(Opt<value_type> default_) {
 	_slider->setDefaultValue(default_);
-	_number->setDefaultValue(default_);
+	_numbers[0u]->setDefaultValue(default_);
 	Input::setDefaultValue(hg::move(default_));
 }
 
 void SliderField::setMixed(const bool mixed_) {
 	_slider->setMixed(mixed_);
-	_number->setMixed(mixed_);
+	_numbers[0u]->setMixed(mixed_);
 }
 
 void SliderField::setLimits(const f64 low_, const f64 high_) {
 	const auto limits = math::dvec2 { low_, high_ };
 	::hg::discard = _slider->getDataAttributes().update<attr::InputData::limits>(limits);
-	::hg::discard = _number->getDataAttributes().update<attr::InputData::limits>(limits);
+	::hg::discard = _numbers[0u]->getDataAttributes().update<attr::InputData::limits>(limits);
 }
-
-void SliderField::setPrecision(const InputFloatPrecision precision_) {
-	::hg::discard = _slider->getDataAttributes().update<attr::InputData::precision>(precision_);
-	::hg::discard = _number->getDataAttributes().update<attr::InputData::precision>(precision_);
-}
-
-void SliderField::setStep(const f64 step_) {
-	::hg::discard = _slider->getDataAttributes().update<attr::InputData::step>(step_);
-	if (step_ > 0.) {
-		::hg::discard = _number->getDataAttributes().update<attr::InputData::step>(step_);
-	}
-}
-
-void SliderField::setSpan(ref<const math::dvec2> span_) { _slider->setSpan(span_); }
 
 SliderField::value_type SliderField::gestureDelta() const noexcept {
 	// Only one part runs a gesture at a time, the other one says 0
-	return _slider->gestureDelta() + _number->gestureDelta();
+	return _slider->gestureDelta() + _numbers[0u]->gestureDelta();
 }
 
-bool SliderField::isMixed() const noexcept { return _number->isMixed(); }
-
-bool SliderField::isChanged() const noexcept { return _number->isChanged(); }
-
-bool SliderField::isEditing() const noexcept { return _slider->isEditing() || _number->isEditing(); }
-
-bool SliderField::highlightValue(const StringView part_) { return _number->highlightValue(part_); }
-
-void SliderField::onBindingMissing(const StringView slot_, const bool missing_) {
-	// A listener of a cancelled gesture may drop the field
-	const auto self = shared_from_this();
-	InputBase::onBindingMissing(slot_, missing_);
-	_slider->onBindingMissing(slot_, missing_);
-	_number->onBindingMissing(slot_, missing_);
-}
-
-void SliderField::enable() {
-	_slider->enable();
-	_number->enable();
-	InputBase::enable();
-}
-
-void SliderField::disable() {
-	// A listener of a cancelled gesture may drop the field
-	const auto self = shared_from_this();
-	_slider->disable();
-	_number->disable();
-	InputBase::disable();
-}
-
-void SliderField::setReadOnly(const bool readOnly_) {
-	const auto self = shared_from_this();
-	_slider->setReadOnly(readOnly_);
-	_number->setReadOnly(readOnly_);
-	InputBase::setReadOnly(readOnly_);
-}
-
-void SliderField::settleEdit() {
-	const auto self = shared_from_this();
-	_slider->settleEdit();
-	_number->settleEdit();
-}
-
-void SliderField::onLabelClick() {
-	// As Tab: a read-only number takes the focus, a disabled or missing one does not
-	if (_number->isFocusable()) {
-		_number->focus();
-	}
-}
+bool SliderField::isChanged() const noexcept { return _numbers[0u]->isChanged(); }
 
 void SliderField::reset() {
 	if (_default == None || _missing) {
@@ -170,15 +94,11 @@ void SliderField::reset() {
 	const auto self = shared_from_this();
 	_silent = true;
 	_slider->reset();
-	_number->reset();
+	_numbers[0u]->reset();
 	_silent = false;
 
-	writeSlot(_number->value());
+	writeSlot(_numbers[0u]->value());
 	emit(InputChangePhase::eCommit);
-}
-
-SliderField::listen_handle_type SliderField::onInputChange(listen_fn_type<InputChangeEvent> listenFn_) {
-	return _emitter.on(ReflowEventNames::InputChangeEvent, hg::move(listenFn_));
 }
 
 void SliderField::onSliderInput(const InputChangePhase phase_) {
@@ -187,13 +107,13 @@ void SliderField::onSliderInput(const InputChangePhase phase_) {
 	}
 
 	// The slider goes past open text, which would else commit on the blur that follows a press on the track
-	if (_number->isEditing()) {
-		TextEditSteps::dropEdit(*_number);
+	if (_numbers[0u]->isEditing()) {
+		TextEditSteps::dropEdit(*_numbers[0u]);
 	}
 
 	const auto next = _slider->value();
-	_number->setMixed(_slider->isMixed());
-	_number->setValue(next);
+	_numbers[0u]->setMixed(_slider->isMixed());
+	_numbers[0u]->setValue(next);
 	writeSlot(next);
 
 	// Last, a listener may change or drop the field
@@ -205,22 +125,14 @@ void SliderField::onNumberInput(const InputChangePhase phase_) {
 		return;
 	}
 
-	const auto next = _number->value();
+	const auto next = _numbers[0u]->value();
 	writeSlot(next);
-	_slider->setMixed(_number->isMixed());
+	_slider->setMixed(_numbers[0u]->isMixed());
 	// Past setValue(), which cancels a press on the handle: the blur of that very press commits the text
 	::hg::discard = _slider->getDataAttributes().update<attr::InputData::value>(next);
 	_slider->tick();
 
 	emit(phase_);
-}
-
-void SliderField::writeSlot(const value_type next_) {
-	::hg::discard = getDataAttributes().update<attr::InputData::value>(next_);
-}
-
-void SliderField::emit(const InputChangePhase phase_) {
-	::hg::discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { shared_from_this(), phase_ });
 }
 
 SharedPtr<SliderField> uikit::makeSliderField(const StringView unit_, const SliderScale scale_) {
