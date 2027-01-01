@@ -1,6 +1,7 @@
 #include "PropertyRows.hpp"
 
 import Editor.UI;
+import Engine.Reflow.Uikit;
 import std;
 
 using namespace hg::editor::ui;
@@ -9,7 +10,7 @@ using namespace hg;
 
 namespace hg::editor::ui::service {
 	sptr<uikit::VerticalLayout> makeRows() {
-		auto rows = make_sptr<uikit::VerticalLayout>();
+		auto rows = make_sptr<uikit::FilterColumn>();
 		rows->set<attr::BoxLayout::widthGrow>(1.F);
 		return rows;
 	}

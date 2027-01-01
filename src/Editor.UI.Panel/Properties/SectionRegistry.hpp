@@ -26,6 +26,9 @@ namespace hg::editor::ui {
 		/* An actor includes its components. Settle open edits first, else a later commit writes over the default. */
 		u32 resetAll(ref<const engine::acs::ComponentKey> asked_);
 
+		/* The live ones only. */
+		void forEach(FnRef<void(ref<LiveSection>)> visit_);
+
 	public:
 		[[nodiscard]] bool hasTransform() const;
 
