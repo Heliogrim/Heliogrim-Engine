@@ -199,6 +199,82 @@ namespace hg::test {
 		EXPECT_EQ(reads, 1u);
 	}
 
+	TEST_F(Binding, HiddenRunsBelowTheFlag) {
+		u32 reads = 0u;
+		const auto flag = make_sptr<uikit::VerticalLayout>();
+		const auto hidden = make_sptr<uikit::VerticalLayout>();
+		const auto text = make_sptr<uikit::Text>();
+		panel->addChild(flag);
+		flag->addChild(hidden);
+		hidden->addChild(text);
+		flag->setBindsHidden(true);
+		hidden->state().unset(WidgetStateFlagBits::eVisible);
+		bindText(*text, counted(reads));
+
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(reads, 1u);
+	}
+
+	TEST_F(Binding, HiddenWidgetItselfRunsBelowTheFlag) {
+		u32 reads = 0u;
+		const auto text = mounted();
+		panel->setBindsHidden(true);
+		text->state().unset(WidgetStateFlagBits::eVisible);
+		bindText(*text, counted(reads));
+
+		EXPECT_EQ(run(), 1u);
+		EXPECT_EQ(reads, 1u);
+	}
+
+	TEST_F(Binding, HiddenAboveTheFlagStaysPaused) {
+		u32 reads = 0u;
+		const auto flag = make_sptr<uikit::VerticalLayout>();
+		const auto text = make_sptr<uikit::Text>();
+		panel->addChild(flag);
+		flag->addChild(text);
+		flag->setBindsHidden(true);
+		text->state().unset(WidgetStateFlagBits::eVisible);
+		bindText(*text, counted(reads));
+		EXPECT_EQ(run(), 1u);
+
+		panel->state().unset(WidgetStateFlagBits::eVisible);
+		EXPECT_EQ(run(std::chrono::seconds { 1 }), 0u);
+		EXPECT_EQ(reads, 1u);
+	}
+
+	TEST_F(Binding, HiddenWidgetWithTheFlagStaysPaused) {
+		u32 reads = 0u;
+		const auto text = mounted();
+		panel->setBindsHidden(true);
+		text->state().unset(WidgetStateFlagBits::eVisible);
+		bindText(*text, counted(reads));
+		EXPECT_EQ(run(), 1u);
+
+		panel->state().unset(WidgetStateFlagBits::eVisible);
+		EXPECT_EQ(run(std::chrono::seconds { 1 }), 0u);
+		EXPECT_EQ(reads, 1u);
+	}
+
+	TEST_F(Binding, FlagOffPausesAgain) {
+		auto value = String { "a" };
+		const auto text = mounted();
+		text->state().unset(WidgetStateFlagBits::eVisible);
+		bindText(*text, engine::reflow::poll<String>([&value] { return value; }));
+
+		panel->setBindsHidden(true);
+		run(std::chrono::seconds { 1 });
+		EXPECT_EQ(text->get<attr::TextData::text>(), String { "a" });
+
+		panel->setBindsHidden(false);
+		value = "b";
+		run(std::chrono::seconds { 1 });
+		EXPECT_EQ(text->get<attr::TextData::text>(), String { "a" });
+
+		panel->setBindsHidden(true);
+		run(std::chrono::seconds { 1 });
+		EXPECT_EQ(text->get<attr::TextData::text>(), String { "b" });
+	}
+
 	TEST_F(Binding, RebindReplacesTheSource) {
 		u32 first = 0u;
 		u32 second = 0u;

@@ -276,6 +276,7 @@ namespace hg::engine::reflow {
 	private:
 		ptr<BindingScheduler> _bindingScheduler = nullptr;
 		Vector<sptr<BindingBase>> _bindings;
+		bool _bindsHidden = false;
 
 	public:
 		/* Takes the scheduler of the parent; an invalidation also clears the context caches of the subtree. */
@@ -289,6 +290,11 @@ namespace hg::engine::reflow {
 	public:
 		/* Replaces the binding of the same slot; attaches when mounted. */
 		void setBinding(sptr<BindingBase> binding_);
+
+		/* Bindings below this widget also run where they are hidden. Off by default. */
+		void setBindsHidden(const bool on_) noexcept;
+
+		[[nodiscard]] bool bindsHidden() const noexcept;
 
 	public:
 		/* A bound slot which is being edited keeps its binding due. */

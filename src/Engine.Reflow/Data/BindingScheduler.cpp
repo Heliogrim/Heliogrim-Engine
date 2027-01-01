@@ -141,17 +141,15 @@ namespace {
 
 	bool isRunnable(ref<Widget> widget_, const StringView slot_) noexcept {
 		/* shortcut: walks every ancestor per due binding, cache the visibility on the widget when deep trees show up in a profile */
-		if (not widget_.state().isVisible()) {
-			return false;
-		}
+		/* A due binding of a hidden part walks to the root in each tick, one weak lock per ancestor. */
+		auto visible = widget_.state().isVisible();
 
 		/* A null parent counts as root, so a container must call setParent(nullptr) on a child it drops. */
 		for (auto ancestor = widget_.parent(); ancestor != nullptr; ancestor = ancestor->parent()) {
-			if (not ancestor->state().isVisible()) {
-				return false;
-			}
+			/* The flag forgives what is hidden below it, never the widget which holds it. */
+			visible = (ancestor->bindsHidden() || visible) && ancestor->state().isVisible();
 		}
 
-		return not widget_.defersBinding(slot_);
+		return visible && not widget_.defersBinding(slot_);
 	}
 }

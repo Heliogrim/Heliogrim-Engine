@@ -45,7 +45,8 @@ namespace hg::editor::ui::service {
 			) mutable {
 				using value_type = typename Input_::input_type;
 				const auto input = Cast<Input_>(weak.lock());
-				/* Not isEditable(), that also stands for a missing value, which a closed fold keeps. */
+				/* Not isEditable(), that also stands for a missing value, which a closed fold keeps unless the panel
+				 * searches. */
 				if (input == nullptr || input->isReadOnly() || input->defaultValue() == None) {
 					return false;
 				}
@@ -76,7 +77,7 @@ namespace hg::editor::ui::service {
 		auto shown = make_sptr<engine::acs::ComponentKey>();
 		setDefaultFrom<Subject_>(input_, read_);
 
-		/* Added here, not by a read: a field in a closed fold never runs its binding. */
+		/* Added here, not by a read: a field in a closed fold never runs its binding unless the panel searches. */
 		addFieldReset<Subject_>(
 			input_,
 			*target_,

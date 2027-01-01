@@ -412,6 +412,14 @@ void Widget::setBinding(sptr<BindingBase> binding_) {
 	}
 }
 
+void Widget::setBindsHidden(const bool on_) noexcept {
+	_bindsHidden = on_;
+}
+
+bool Widget::bindsHidden() const noexcept {
+	return _bindsHidden;
+}
+
 bool Widget::defersBinding(const StringView) const noexcept {
 	return false;
 }
