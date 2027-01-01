@@ -36,6 +36,8 @@ namespace hg::engine::reflow::uikit {
 
 		SharedPtr<FieldLabel> _label;
 		SharedPtr<VerticalLayout> _controlColumn;
+		SharedPtr<VerticalLayout> _lines;
+		SharedPtr<HorizontalLayout> _messageLine;
 		SharedPtr<Text> _message;
 
 	public:

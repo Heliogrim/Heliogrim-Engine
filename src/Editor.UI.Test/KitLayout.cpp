@@ -1472,6 +1472,25 @@ namespace hg::test {
 		EXPECT_EQ(frames, 5uz);
 	}
 
+	TEST_F(KitLayout, EveryRowCentresItsControl) {
+		ctx.localSize = math::vec2 { 800.F, 8000.F };
+		const auto service = make_sptr<uikit::TooltipService>();
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto provider = mount(gallery);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		for (const auto& header : allOf<editor::ui::FoldHeader>(all)) {
+			Cast<editor::ui::Collapse>(header->parent())->setCollapsed(false);
+		}
+		ReflowEngine::tick(state, provider, clone(ctx));
+
+		const auto rows = test::allOf<uikit::FieldRow>(gallery);
+
+		auto measured = 0uz;
+		EXPECT_EQ(offCentreRows(rows, measured), std::vector<std::string> {});
+		EXPECT_GT(measured, 20uz);
+	}
+
 	TEST_F(KitLayout, FormRowsKeepTheirSizeOnHoverAndFocus) {
 		using enum InteractiveStateFlagBits;
 		ctx.localSize = math::vec2 { 800.F, 600.F };
@@ -2126,7 +2145,7 @@ namespace hg::test {
 			const auto& layout = widget_->getLayoutState();
 			return layout.layoutOffset.x + layout.layoutSize.x;
 		};
-		const auto labelColumn = (*shortRow->children())[1];
+		const auto labelColumn = childOf(childOf(childOf(shortRow, 1uz), 0uz), 0uz);
 		EXPECT_FLOAT_EQ(rightOf(shortRow->label()->resetButton()), rightOf(labelColumn));
 		EXPECT_FLOAT_EQ(rightOf(longRow->label()->resetButton()), rightOf(labelColumn));
 
