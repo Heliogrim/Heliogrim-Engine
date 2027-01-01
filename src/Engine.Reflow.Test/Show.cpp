@@ -287,14 +287,13 @@ namespace hg::test {
 			run();
 		}
 
-		const auto& counter = ::hg::engine::memory::gate::thisThread();
 		for (const auto value : { true, false }) {
 			set(value);
 			run();
-			const auto before = counter.totalAllocs;
+			const auto before = ::hg::engine::memory::gate::thisThread().totalAllocs;
 			run();
 			run();
-			EXPECT_EQ(counter.totalAllocs, before);
+			EXPECT_EQ(::hg::engine::memory::gate::thisThread().totalAllocs, before);
 		}
 		#else
 		GTEST_SKIP() << "no allocation gate";
