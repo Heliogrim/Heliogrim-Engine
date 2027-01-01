@@ -29,7 +29,7 @@ namespace {
 
 	constexpr auto tableNames = std::array {
 		"sceneInstanceBlocks", "sceneInstanceTransform", "sceneInstanceRefs", "sceneEscapedInstances",
-		"geometryEntries", "geometryCullClasses", "sceneCullClasses"
+		"geometryEntries", "geometrySections", "geometryCullClasses", "sceneCullClasses", "sceneSlotIndex", "sceneSlotBins"
 	};
 }
 
@@ -41,22 +41,27 @@ namespace hg::test {
 		using namespace hg::engine::accel::lang::ir;
 
 		for (const auto& effect : {
-			makeCullNodesEffect(), makeCullInstancesEffect(), makeCullInstancesEffect(CullChecks::eCount)
+			makeCullNodesEffect(), makeCullInstancesEffect(), makeCullInstancesEffect(CullChecks::eCount),
+			makeCullInstancesEffect(CullChecks::eNone, DrawGuard::eItemsBeforeRank)
 		}) {
 			ASSERT_TRUE(effect != nullptr);
 			ASSERT_EQ(effect->getStages().size(), 1uz);
 			auto lowered = lowerReferences(*effect->getStages()[0]->getIntermediate()->ir);
 			ASSERT_TRUE(lowered.has_value());
 			auto layout = assignLayout(computeInterface(*lowered), lowered->types, {});
+			EXPECT_LE(layout.slots.size(), 20uz);
 			ASSERT_EQ(layout.push.size(), 1uz);
 			EXPECT_EQ(layout.push[0].offset, 0u);
 			EXPECT_EQ(layout.push[0].size, sizeof(GpuDrivenPush));
-			const auto emitted = spirv::emit(*lowered, layout, Tier::eDev);
-			for (const auto& diagnostic : emitted.diagnostics) {
-				ADD_FAILURE() << diagnostic.message();
-			}
+			// a shader that could not be optimized only leaves a warning
+			for (const auto tier : { Tier::eDev, Tier::eBuild }) {
+				const auto emitted = spirv::emit(*lowered, layout, tier);
+				for (const auto& diagnostic : emitted.diagnostics) {
+					ADD_FAILURE() << diagnostic.message();
+				}
 
-			EXPECT_FALSE(emitted.words.empty());
+				EXPECT_FALSE(emitted.words.empty());
+			}
 		}
 	}
 
@@ -103,8 +108,8 @@ namespace hg::test {
 				EXPECT_EQ(boundOf(1uz + 2uz * b), nodes);
 
 				auto instances = Vector<std::pair<String, String>> {
-					indexed(cullArgs), indexed(cullLeaves), indexed(cullVisible), same(cullEscapedNodes), same(cullViews),
-					same(cullViewRanges), same(cullVisibleCounts)
+					indexed(cullArgs), indexed(cullLeaves), indexed(cullPairs), same(cullEscapedNodes), same(cullViews),
+					same(cullViewRanges), same(cullDrawCursors), same(cullSlotCounts)
 				};
 
 				for (const auto name : tableNames) {
@@ -120,6 +125,18 @@ namespace hg::test {
 				EXPECT_EQ(boundOf(2uz + 2uz * b), instances);
 			}
 		}
+	}
+
+	TEST(InstanceCull, CountRuleSizesByTheSceneCountWithAFloor) {
+		const auto expected = SizeRule {
+			.mode = SizeRule::Mode::eSceneCount,
+			.bytes = 0uLL,
+			.stride = 16uLL,
+			.countName = "pairs",
+			.capacity = 64uLL,
+			.growth = 2.F
+		};
+		EXPECT_EQ(cullCountRule(16uLL, "pairs", 64uLL), expected);
 	}
 
 	TEST(InstanceCull, ReadsTheArgumentsAsIndirectAndStorageAfterTheNodes) {
@@ -191,7 +208,8 @@ namespace hg::test {
 				String { cullViewRanges },
 				String { cullRoots },
 				String { cullEscapedNodes },
-				String { cullVisibleCounts }
+				String { cullDrawCursors },
+				String { cullSlotCounts }
 			};
 
 			expected.insert(expected.begin(), tableNames.begin(), tableNames.end());
@@ -201,7 +219,7 @@ namespace hg::test {
 			}
 
 			for (auto b = 0u; b < batchCount; ++b) {
-				for (const auto prefix : { cullLeaves, cullArgs, cullVisible }) {
+				for (const auto prefix : { cullLeaves, cullArgs, cullPairs }) {
 					expected.emplace_back(std::format("{}{}", prefix, b));
 				}
 			}
@@ -216,7 +234,7 @@ namespace hg::test {
 				written.push_back(decl.resources[write.view.handle.index].name);
 			}
 
-			auto filled = Vector<String>(expected.begin() + 7, expected.begin() + 12);
+			auto filled = Vector<String>(expected.begin() + tableNames.size(), expected.begin() + tableNames.size() + 6);
 			for (auto b = 0u; b < batchCount; ++b) {
 				filled.emplace_back(std::format("{}{}", cullArgs, b));
 			}
@@ -235,7 +253,8 @@ namespace hg::test {
 		inputs.views.resize(2uz);
 		inputs.roots.resize(3uz);
 		inputs.escaped.resize(4uz);
-		inputs.visibleCapacity = 5u;
+		inputs.pairCapacity = 5u;
+		inputs.slotCountCapacity = 6u;
 		inputs.instanceCount = 33u;
 
 		auto decl = Declaration {};
@@ -252,12 +271,13 @@ namespace hg::test {
 		}
 
 		// all but the arguments of the two batches
-		EXPECT_EQ(counted, 11u);
+		EXPECT_EQ(counted, 12u);
 
 		EXPECT_EQ(instanceCullCount(inputs, cullViews), 2uLL);
 		EXPECT_EQ(instanceCullCount(inputs, cullRoots), 3uLL);
 		EXPECT_EQ(instanceCullCount(inputs, cullEscapedNodes), 4uLL);
-		EXPECT_EQ(instanceCullCount(inputs, cullVisible), 5uLL);
+		EXPECT_EQ(instanceCullCount(inputs, cullPairs), 5uLL);
+		EXPECT_EQ(instanceCullCount(inputs, cullSlotCounts), 6uLL);
 		EXPECT_EQ(instanceCullCount(inputs, cullCounters), 2uLL);
 		// two words of 32 slots for each of the two views
 		EXPECT_EQ(instanceCullCount(inputs, cullSeen), 4uLL);
@@ -276,7 +296,8 @@ namespace {
 
 		return CullSceneTables {
 			.blocks = handles[0], .transforms = handles[1], .refs = handles[2], .escapedInstances = handles[3],
-			.geometryEntries = handles[4], .geometryClasses = handles[5], .cullClasses = handles[6]
+			.geometryEntries = handles[4], .geometrySections = handles[5], .geometryClasses = handles[6],
+			.cullClasses = handles[7], .slotIndex = handles[8], .slotBins = handles[9]
 		};
 	}
 }

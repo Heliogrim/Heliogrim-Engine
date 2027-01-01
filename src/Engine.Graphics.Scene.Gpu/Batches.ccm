@@ -27,7 +27,7 @@ export namespace hg::engine::graphics::scene {
 
 	/**
 	 * Each unit goes into the first batch of its view group with room for it, in the order given.
-	 * A batch holds at most `maxBatchViews` views and the sum of their `instanceLimits` stays within `instanceLimit_`,
+	 * A batch holds at most `maxBatchViews` views and the pairs of their `drawLimits` stay within `pairLimit_`,
 	 * except for a unit that is above it on its own.
 	 * Units are not sorted by the blocks they see: for 64 views and 1M instances that saved no GPU time.
 	 */
@@ -35,6 +35,6 @@ export namespace hg::engine::graphics::scene {
 		const std::span<const ViewRecord> views_,
 		const std::span<const BatchUnit> units_,
 		ref<const NodeList> nodes_,
-		const u64 instanceLimit_ = std::numeric_limits<u64>::max()
+		const u64 pairLimit_ = std::numeric_limits<u64>::max()
 	);
 }

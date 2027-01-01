@@ -21,7 +21,10 @@ namespace hg::engine::render::graph {
 		"sceneInstanceBlocks",
 		"sceneEscapedInstances",
 		"sceneCounts",
-		"sceneCullClasses"
+		"sceneCullClasses",
+		"sceneDrawSlots",
+		"sceneSlotIndex",
+		"sceneSlotBins"
 	};
 
 	/** Import names in the order of `graphics::DeviceTable`. */

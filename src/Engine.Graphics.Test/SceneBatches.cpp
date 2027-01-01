@@ -74,7 +74,7 @@ namespace hg::test {
 		expectValid(batches, units);
 	}
 
-	TEST(SceneBatches, InstanceLimitSplitsAndLeavesALargeUnitAlone) {
+	TEST(SceneBatches, PairLimitSplitsAndLeavesALargeUnitAlone) {
 		const auto views = Vector<ViewRecord>(5uz, viewAt(0.F));
 		auto nodes = NodeList {};
 		nodes.statics.push_back(blockAt(0.F, 10u));

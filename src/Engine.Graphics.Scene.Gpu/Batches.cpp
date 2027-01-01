@@ -14,7 +14,7 @@ Vector<ViewBatch> hg::engine::graphics::scene::batchViews(
 	const std::span<const ViewRecord> views_,
 	const std::span<const BatchUnit> units_,
 	ref<const NodeList> nodes_,
-	const u64 instanceLimit_
+	const u64 pairLimit_
 ) {
 	for (const auto& unit : units_) {
 		::hg::assertrt(unit.viewCount >= 1u && unit.viewCount <= maxBatchViews);
@@ -22,25 +22,25 @@ Vector<ViewBatch> hg::engine::graphics::scene::batchViews(
 	}
 
 	// Without a limit no block has to be tested.
-	const auto limits = instanceLimit_ == std::numeric_limits<u64>::max() ?
-		Vector<u32>(views_.size(), 0u) :
-		instanceLimits(views_, nodes_);
+	const auto limits = pairLimit_ == std::numeric_limits<u64>::max() ?
+		Vector<DrawCounts>(views_.size()) :
+		drawLimits(views_, nodes_);
 
 	auto out = Vector<ViewBatch> {};
-	// Per batch the sum of its `instanceLimits`.
+	// Per batch the pairs of its `drawLimits`.
 	auto sums = Vector<u64> {};
 
 	for (const auto& unit : units_) {
-		auto instances = u64 { 0u };
-		for (const auto limit : std::span { limits }.subspan(unit.firstView, unit.viewCount)) {
-			instances += limit;
+		auto pairs = u64 { 0u };
+		for (const auto& limit : std::span { limits }.subspan(unit.firstView, unit.viewCount)) {
+			pairs += limit.pairs;
 		}
 
 		auto at = 0uz;
 		while (at < out.size() && (
 			out[at].viewGroup != unit.viewGroup ||
 			out[at].views.size() + unit.viewCount > maxBatchViews ||
-			sums[at] + instances > instanceLimit_
+			sums[at] + pairs > pairLimit_
 		)) {
 			++at;
 		}
@@ -54,7 +54,7 @@ Vector<ViewBatch> hg::engine::graphics::scene::batchViews(
 			out[at].views.push_back(unit.firstView + i);
 		}
 
-		sums[at] += instances;
+		sums[at] += pairs;
 	}
 
 	return out;

@@ -53,6 +53,14 @@ namespace hg::test {
 		}
 
 		void put(const engine::graphics::scene::InstanceId id_, ref<const math::fvec3> position_) {
+			put(id_, position_, cube);
+		}
+
+		void put(
+			const engine::graphics::scene::InstanceId id_,
+			ref<const math::fvec3> position_,
+			const engine::graphics::GeometryId geometry_
+		) {
 			tables.write(
 				id_,
 				engine::graphics::scene::InstanceTransform {
@@ -60,7 +68,7 @@ namespace hg::test {
 					.row1 = { 0.F, 1.F, 0.F, position_.y },
 					.row2 = { 0.F, 0.F, 1.F, position_.z }
 				},
-				engine::graphics::scene::InstanceRefs { .geometry = cube }
+				engine::graphics::scene::InstanceRefs { .geometry = geometry_ }
 			);
 		}
 	};

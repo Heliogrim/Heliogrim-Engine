@@ -82,6 +82,28 @@ namespace hg::test::gpu {
 
 		return scene;
 	}
+
+	MillionScene makeDecisionMix(const u64 seed_) {
+		constexpr auto geometryCount = 100'000u + 60'000u + 300u;
+		auto scene = makeMillionScene(seed_);
+		scene.geometries.assign(geometryCount, SceneGeometry { .triangles = 64u, .sections = { 32u, 32u } });
+
+		auto geometries = Vector<u32> {};
+		geometries.reserve(scene.instances.size());
+		for (auto geometry = 0u; geometry < geometryCount; ++geometry) {
+			const auto instances = geometry < 100'000u ? 1uz : geometry < 160'000u ? 10uz : 1000uz;
+			geometries.insert(geometries.end(), instances, geometry);
+		}
+
+		::hg::assertrt(geometries.size() == scene.instances.size());
+		auto random = std::mt19937_64 { seed_ };
+		std::ranges::shuffle(geometries, random);
+		for (const auto& [instance, geometry] : std::views::zip(scene.instances, geometries)) {
+			instance.geometry = geometry;
+		}
+
+		return scene;
+	}
 }
 
 namespace hg::test {
@@ -92,11 +114,19 @@ namespace hg::test {
 		}
 
 		// the order of the transformer's deleter
+		auto vertices = ptr<const SparseBufferView> { nullptr };
+		for (const auto& mesh : _meshes) {
+			vertices = mesh.vertices != nullptr ? mesh.vertices.get() : vertices;
+			if (vertices != nullptr) {
+				pool::GlobalResourcePool::releaseOwnedGeometry(*vertices, mesh.geometry);
+			}
+		}
+
 		for (auto& mesh : _meshes) {
 			if (mesh.vertices != nullptr) {
-				pool::GlobalResourcePool::releaseOwnedGeometry(*mesh.vertices, mesh.geometry);
 				pool::GlobalResourcePool::releaseOwnedBuffer(std::move(mesh.vertices));
 			}
+
 			if (mesh.indices != nullptr) {
 				pool::GlobalResourcePool::releaseOwnedBuffer(std::move(mesh.indices));
 			}
@@ -107,7 +137,11 @@ namespace hg::test {
 	}
 
 	void MillionSceneRunner::fill(const u32 instances_, const u32 geometries_) {
-		_scene = makeMillionScene(1uLL, instances_, geometries_);
+		fill(makeMillionScene(1uLL, instances_, geometries_));
+	}
+
+	void MillionSceneRunner::fill(mref<MillionScene> scene_) {
+		_scene = std::move(scene_);
 
 		auto uploaded = false;
 		awaitOnFiber([&] { uploaded = uploadMeshes(); });
@@ -223,6 +257,7 @@ namespace hg::test {
 
 		auto vertices = Vector<vertex> {};
 		auto indices = Vector<u32> {};
+		auto owner = 0uz;
 		_meshes.reserve(_scene.geometries.size());
 
 		for (auto first = 0uz; first < _scene.geometries.size(); first += meshesPerSubmit) {
@@ -240,15 +275,22 @@ namespace hg::test {
 
 			for (auto idx = first; idx < last; ++idx) {
 				const auto& geometry = _scene.geometries[idx];
-				buildStrip(geometry.triangles, vertices, indices);
+				const auto shared = idx != 0uz && geometry == _scene.geometries[idx - 1uz];
+				if (not shared) {
+					owner = idx;
+					buildStrip(geometry.triangles, vertices, indices);
+				}
+
 				const auto vertexSize = sizeof(vertex) * vertices.size();
 				const auto indexSize = sizeof(u32) * indices.size();
 
 				auto& mesh = _meshes.emplace_back();
-				mesh.indices = _pool->allocateIndexBuffer({ indexSize });
-				mesh.vertices = _pool->allocateVertexBuffer({ vertexSize });
-				if (mesh.indices == nullptr || mesh.vertices == nullptr) {
-					return false;
+				if (not shared) {
+					mesh.indices = _pool->allocateIndexBuffer({ indexSize });
+					mesh.vertices = _pool->allocateVertexBuffer({ vertexSize });
+					if (mesh.indices == nullptr || mesh.vertices == nullptr) {
+						return false;
+					}
 				}
 
 				const auto copy = [&](ref<const SparseBufferView> target_, ptr<const void> data_, const u64 size_) {
@@ -256,10 +298,13 @@ namespace hg::test {
 					copies.emplace_back(target_.owner().vkBuffer(), vk::BufferCopy { offset, target_.offset(), size_ });
 					offset += size_;
 				};
-				copy(*mesh.indices, indices.data(), indexSize);
-				copy(*mesh.vertices, vertices.data(), vertexSize);
+				if (not shared) {
+					copy(*mesh.indices, indices.data(), indexSize);
+					copy(*mesh.vertices, vertices.data(), vertexSize);
+				}
 
-				const auto indexBase = static_cast<u32>(mesh.indices->offset() / sizeof(u32));
+				const auto& buffers = _meshes[owner];
+				const auto indexBase = static_cast<u32>(buffers.indices->offset() / sizeof(u32));
 				const auto sections = std::array {
 					IndexRange { indexBase, geometry.sections[0] * 3u },
 					IndexRange { indexBase + geometry.sections[0] * 3u, geometry.sections[1] * 3u }
@@ -270,7 +315,7 @@ namespace hg::test {
 						.localSphere = bounds.localSphere,
 						.localMin = bounds.localMin,
 						.localMax = bounds.localMax,
-						.vertexOffset = static_cast<u32>(mesh.vertices->offset() / sizeof(vertex)),
+						.vertexOffset = static_cast<u32>(buffers.vertices->offset() / sizeof(vertex)),
 						.sections = sections
 					},
 					_pool->poolLimits()

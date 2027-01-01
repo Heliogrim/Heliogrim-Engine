@@ -11,4 +11,5 @@ export import :InstanceSeam;
 export import :Morton;
 export import :Nodes;
 export import :Records;
+export import :Slots;
 export import :Views;
