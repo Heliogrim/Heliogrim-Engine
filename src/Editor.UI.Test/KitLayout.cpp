@@ -1655,6 +1655,35 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(labelled->getLayoutState().layoutSize.y, 34.F + 5.F);
 	}
 
+	TEST_F(KitLayout, CodeLinkWithoutIconDoesNotCutItsName) {
+		ctx.localSize = math::vec2 { 400.F, 200.F };
+		const auto link = uikit::makeCodeLink(uikit::CodeLinkOptions { .file = "Logging.cpp", .line = 12u });
+		const auto column = make_sptr<uikit::VerticalLayout>();
+		column->addChild(link);
+		const auto provider = mount(column);
+
+		auto subtree = Vector<sptr<Widget>> {};
+		collect(link, subtree);
+		const auto texts = allOf<uikit::Text>(subtree);
+		const auto name = hg::FindIf(texts, [](const auto& text_) { return text_->getText() == "Logging.cpp"; });
+		ASSERT_NE(name, texts.end());
+
+		// The row that clips is the whole control, far higher than a 13 px line with its descenders
+		const auto layouts = allOf<uikit::HorizontalLayout>(subtree);
+		const auto row = hg::FindIf(layouts, [&](const auto& layout_) {
+			return std::ranges::contains(*layout_->children(), sptr<Widget> { *name });
+		});
+		ASSERT_NE(row, layouts.end());
+		EXPECT_FLOAT_EQ((*row)->getLayoutState().layoutSize.y, 28.F);
+
+		const auto inner = (*name)->getLayoutState();
+		const auto outer = (*row)->getLayoutState();
+		EXPECT_GE(inner.layoutOffset.x, outer.layoutOffset.x);
+		EXPECT_GE(inner.layoutOffset.y, outer.layoutOffset.y);
+		EXPECT_LE(inner.layoutOffset.x + inner.layoutSize.x, outer.layoutOffset.x + outer.layoutSize.x);
+		EXPECT_LE(inner.layoutOffset.y + inner.layoutSize.y, outer.layoutOffset.y + outer.layoutSize.y);
+	}
+
 	TEST_F(KitLayout, FieldMessageStartsAtTheFieldBorder) {
 		// arrange
 		ctx.localSize = math::vec2 { 400.F, 200.F };
