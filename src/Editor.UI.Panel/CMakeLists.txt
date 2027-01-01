@@ -3,6 +3,9 @@
 make_library_project(
 		LIB_NAME Editor.UI.Panel
 		MODULE
+		MODULE_EXCLUDE
+		# Shared by the hierarchy and the viewport, kept out of the exported interface.
+		Editor.UI.Panel/Scene/Hierarchy/SceneLevels.hpp
 		LIB_FOLDER "${IDE_FOLDER}/Editor"
 		LIBRARIES
 		${PROJECT_NAME}::Engine.Graphics
