@@ -8,6 +8,9 @@ make_app_project(
 		SOURCE "Editor.Main"
 		LIBRARIES
 		${PROJECT_NAME}::Editor.Action
+		${PROJECT_NAME}::Editor.Agent
+		${PROJECT_NAME}::Editor.Agent.Commands
+		${PROJECT_NAME}::Editor.Agent.Protocol
 		${PROJECT_NAME}::Editor.Assets.Actions
 		${PROJECT_NAME}::Editor.Assets.Default
 		${PROJECT_NAME}::Editor.Boot
