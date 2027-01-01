@@ -36,11 +36,15 @@ namespace {
 }
 
 namespace hg::editor::ui::service {
+	bool isTransformSection(const StringView section_) {
+		return section_ == globalTransformSection || section_ == localTransformSection;
+	}
+
 	void registerTransformProperties(ref<PropertyService> service_) {
 		service_.registerProperty(
 			{
 				.debugName = "Actor :: Transform",
-				.section = "Global Transform",
+				.section = String { globalTransformSection },
 				.selector = [](Property::selector_fn_arg data_) {
 					return data_.is<nmpt<const Actor>>() &&
 						data_.as<nmpt<const Actor>>()->getRootComponent().has_value();
@@ -52,7 +56,7 @@ namespace hg::editor::ui::service {
 		service_.registerProperty(
 			{
 				.debugName = "Component :: Transform",
-				.section = "Local Transform",
+				.section = String { localTransformSection },
 				.selector = [](Property::selector_fn_arg data_) {
 					return data_.is<nmpt<const HierarchyComponent>>() &&
 						data_.as<nmpt<const HierarchyComponent>>() != nullptr;

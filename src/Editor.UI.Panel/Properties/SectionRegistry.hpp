@@ -21,7 +21,13 @@ namespace hg::editor::ui {
 		/* Of the live sections, both folds, which are remembered as if the user had toggled them. */
 		void setAllCollapsed(const bool collapsed_);
 
+		/* Of the live sections, shown or not; returns the number of fields written. */
+		/* Settle open edits first, else a later commit writes over the default. */
+		u32 resetAll();
+
 	public:
+		[[nodiscard]] bool hasTransform() const;
+
 		[[nodiscard]] ref<FoldStates> folds() noexcept;
 	};
 }

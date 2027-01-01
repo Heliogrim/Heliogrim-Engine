@@ -152,12 +152,10 @@ namespace {
 		auto content = make_sptr<uikit::VerticalLayout>();
 		content->set<attr::FlexLayout::rowGap>(0.F);
 		content->set<attr::BoxLayout::widthGrow>(1.F);
-		const auto context = service::PropertyContext {
-			make_sptr<service::PropertyTarget>(
-				section_.source() | map([](ref<const PropertySection> item_) { return item_.target; })
-			),
-			tooltips_
-		};
+		const auto target = make_sptr<service::PropertyTarget>(
+			section_.source() | map([](ref<const PropertySection> item_) { return item_.target; })
+		);
+		const auto context = service::PropertyContext { target, tooltips_ };
 		content->addChild(property->view(context));
 
 		/* The key whose state the folds show, a toggle is stored under it. */
@@ -213,7 +211,8 @@ namespace {
 			LiveSection {
 				.section = section,
 				.advanced = advanced.value_or(nullptr),
-				.key = shown
+				.key = shown,
+				.target = target
 			}
 		);
 		return section;

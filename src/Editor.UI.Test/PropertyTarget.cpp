@@ -6,6 +6,7 @@
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
 #include <Engine.Common/__macro.hpp>
+#include <Engine.Common/Functional/FnRef.hpp>
 #include <Engine.Reflow.Test/TestWindowManager.hpp>
 #include <Heliogrim.Test/SpawnEngine.hpp>
 
@@ -477,6 +478,101 @@ namespace hg::test {
 			type(*rootSection.inputs[0], "9");
 
 			EXPECT_TRUE(teleported(root));
+		}
+	}
+
+	TEST_F(PropertyTarget, TypedRotationIsATeleport) {
+		auto lit = spawnLit();
+		auto key = Signal<acs::ComponentKey> { keyOf(lit.first) };
+		const auto section = buildSection(
+			"Component :: Transform",
+			nmpt<const HierarchyComponent> { lit.first },
+			targetOf(key)
+		);
+		ASSERT_EQ(section.inputs.size(), 9u);
+
+		FieldHost host;
+		host.show(section.widget);
+		host.reflow();
+
+		auto& registry = *ActorModule::get()->getRegistry();
+		::hg::discard = registry.closeChanges();
+		const auto now = registry.changes().now();
+		const auto teleported = [&] {
+			return registry.teleports().teleportedSince(*lit.first, acs::ChangeNumber { now.value - 1uLL }, now);
+		};
+
+		const auto before = transformOf(*lit.first);
+		section.inputs[3]->stepBy(true, false);
+		EXPECT_NE(transformOf(*lit.first)[3], before[3]);
+		EXPECT_FALSE(teleported());
+
+		type(*section.inputs[3], "30");
+		EXPECT_EQ(transformOf(*lit.first)[3], static_cast<f64>(radiansOf(30.)));
+		EXPECT_TRUE(teleported());
+	}
+
+	/* Through the model, as the panel resets a section, and through the field. */
+	TEST_F(PropertyTarget, TransformResetIsATeleport) {
+		auto lit = spawnLit();
+		auto key = Signal<acs::ComponentKey> { keyOf(lit.first) };
+		const auto target = targetOf(key);
+		const auto section = buildSection(
+			"Component :: Transform",
+			nmpt<const HierarchyComponent> { lit.first },
+			target
+		);
+		const auto position = Cast<uikit::InputVec>(inputOf(section.widget, "Position"));
+		ASSERT_NE(position, nullptr);
+
+		FieldHost host;
+		host.show(section.widget);
+		host.reflow();
+
+		auto& registry = *ActorModule::get()->getRegistry();
+		const auto initial = transformOf(*lit.first);
+		const auto expectTeleport = [&](const u32 axes_, const FnRef<void()> reset_) {
+			::hg::discard = registry.closeChanges();
+			const auto now = registry.changes().now();
+			const auto teleported = [&] {
+				return registry.teleports().teleportedSince(*lit.first, acs::ChangeNumber { now.value - 1uLL }, now);
+			};
+
+			auto moved = lit.first->getLocalTransform();
+			for (auto i = 0u; i < axes_; ++i) {
+				service::setAxis(moved.location(), i, 5.);
+			}
+			lit.first->setLocalTransform(moved);
+			host.tick(std::chrono::seconds { 1 });
+			host.reflow();
+			EXPECT_NE(transformOf(*lit.first), initial);
+			EXPECT_FALSE(teleported());
+
+			reset_();
+			EXPECT_EQ(transformOf(*lit.first), initial);
+			EXPECT_TRUE(teleported());
+		};
+
+		const auto resetModel = [&] { EXPECT_EQ(target->resetAll(), 1u); };
+
+		{
+			SCOPED_TRACE("model, one axis");
+			expectTeleport(1u, resetModel);
+		}
+
+		{
+			SCOPED_TRACE("model, row");
+			expectTeleport(3u, resetModel);
+		}
+
+		{
+			SCOPED_TRACE("field, one axis");
+			expectTeleport(1u, [&] { position->resetAxis(0u); });
+		}
+
+		{
+			SCOPED_TRACE("field, row");
+			expectTeleport(3u, [&] { position->reset(); });
 		}
 	}
 
