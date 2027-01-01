@@ -1,0 +1,104 @@
+module;
+
+export module Engine.Graphics.Scene.Gpu:Slots;
+
+import Engine.Common;
+import std;
+
+export namespace hg::engine::graphics::scene {
+	/** Set in the bin of a slot for shadow views, the others draw the slots without it. */
+	inline constexpr u32 shadowSlotBit = 1u << 31;
+
+	/** `bin_` is the raster bin of the material; the front face makes two slot bins of it. */
+	[[nodiscard]] constexpr u32 slotBinOf(const u32 bin_, const bool flipped_, const bool shadow_) noexcept {
+		return (bin_ << 1u) | (flipped_ ? 1u : 0u) | (shadow_ ? shadowSlotBit : 0u);
+	}
+
+	/** One indirect command per view and phase. A spare slot has no section but the bin of its neighbours. */
+	struct DrawSlot {
+		u32 section = u32_max;
+		u32 bin = 0;
+
+		[[nodiscard]] bool operator==(ref<const DrawSlot>) const noexcept = default;
+	};
+
+	/** Entry of the hash map the GPU finds slots with. */
+	struct SlotIndexEntry {
+		u32 section = 0;
+		u32 bin = 0;
+		// Slot id plus one; 0 is an empty entry, as the tail of a grown table.
+		u32 next = 0;
+	};
+
+	static_assert(sizeof(DrawSlot) == 8uz);
+	static_assert(sizeof(SlotIndexEntry) == 12uz);
+
+	/** First entry to probe, the GPU computes the same. */
+	[[nodiscard]] constexpr u32 slotHash(const u32 section_, const u32 bin_) noexcept {
+		auto hash = section_ * 0x9E3779B1u ^ bin_ * 0x85EBCA77u;
+		hash ^= hash >> 15u;
+		hash *= 0xC2B2AE3Du;
+		return hash ^ (hash >> 13u);
+	}
+
+	/** Slots of one bin, spare ones at the end. */
+	struct SlotRange {
+		u32 bin = 0;
+		u32 first = 0;
+		u32 used = 0;
+		u32 capacity = 0;
+
+		[[nodiscard]] bool operator==(ref<const SlotRange>) const noexcept = default;
+	};
+
+	/**
+	 * The slots of a scene, one range per bin in ascending order. Keys stay until `clear`, a slot whose key nothing
+	 * draws costs only its memory.
+	 */
+	class DrawSlots final {
+	public:
+		using this_type = DrawSlots;
+
+		struct Added {
+			// Places written in the two tables; empty with `layout`, which changes both as a whole.
+			Vector<u32> slots;
+			Vector<u32> entries;
+			bool layout = false;
+		};
+
+	private:
+		Vector<DrawSlot> _slots;
+		Vector<SlotRange> _ranges;
+		// Power of two and at most half full, so a search ends at an empty entry.
+		Vector<SlotIndexEntry> _index;
+		u32 _used = 0u;
+
+	public:
+		/** Ignores keys it has; keys in `keys_` may repeat. */
+		[[nodiscard]] Added add(const std::span<const DrawSlot> keys_);
+
+		/** Before all keys are collected again. */
+		void clear();
+
+		[[nodiscard]] Opt<u32> find(ref<const DrawSlot> key_) const;
+
+	public:
+		[[nodiscard]] std::span<const DrawSlot> slots() const noexcept;
+
+		[[nodiscard]] std::span<const SlotRange> ranges() const noexcept;
+
+		[[nodiscard]] std::span<const SlotIndexEntry> index() const noexcept;
+
+		/** Slots with a key. */
+		[[nodiscard]] u32 used() const noexcept;
+
+	private:
+		/** The entry of the key, or the empty one it belongs into. */
+		[[nodiscard]] u32 entryOf(ref<const DrawSlot> key_) const;
+
+		u32 enter(const u32 slot_);
+
+		/** Lays out the keys in place and `keys_`, which has none of them and no duplicates. */
+		void layOut(mref<Vector<DrawSlot>> keys_);
+	};
+}
