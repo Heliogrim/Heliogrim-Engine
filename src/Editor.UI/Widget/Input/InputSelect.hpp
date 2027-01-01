@@ -61,6 +61,12 @@ namespace hg::editor::ui {
 		void settleEdit() override;
 
 	public:
+		bool highlightValue(const StringView part_) override;
+
+		// An open list holds the focus in its popup
+		[[nodiscard]] bool isInUse() const noexcept override;
+
+	public:
 		[[nodiscard]] listen_handle_type onInputChange(listen_fn_type<engine::reflow::InputChangeEvent> listenFn_);
 
 		[[nodiscard]] listen_handle_type onSelectMenu(listen_fn_type<engine::reflow::SelectMenuEvent> listenFn_);

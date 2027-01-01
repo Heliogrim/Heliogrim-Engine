@@ -405,4 +405,39 @@ namespace ReflowModule {
 		EXPECT_FALSE(menuOpen());
 		window->setBindingScheduler(nullptr);
 	}
+
+	TEST_F(InputSelectMenu, HighlightFindsTheShownText) {
+		const auto showValue = [this](const StringView value_) {
+			select->getDataAttributes().update<engine::reflow::attr::InputData::value>(String { value_ });
+			select->tick();
+		};
+
+		showValue("Second");
+		ASSERT_EQ(shown->getText(), "Second");
+
+		EXPECT_TRUE(select->highlightValue("sec"));
+		EXPECT_EQ(shown->highlighted(), "sec");
+		EXPECT_FALSE(select->highlightValue("unset"));
+
+		// A value like any other, not a placeholder
+		showValue("Unset");
+
+		EXPECT_TRUE(select->highlightValue("unset"));
+	}
+
+	TEST_F(InputSelectMenu, OpenMenuIsInUse) {
+		EXPECT_FALSE(select->isInUse());
+
+		::hg::discard = click();
+		ASSERT_TRUE(menuOpen());
+
+		EXPECT_TRUE(select->isInUse());
+		// A bound value still arrives
+		EXPECT_FALSE(select->isEditing());
+
+		select->disable();
+		ASSERT_FALSE(menuOpen());
+
+		EXPECT_FALSE(select->isInUse());
+	}
 }

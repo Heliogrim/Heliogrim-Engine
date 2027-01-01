@@ -129,6 +129,14 @@ void InputSelect::settleEdit() {
 	closeMenu();
 }
 
+bool InputSelect::highlightValue(const StringView part_) {
+	return _text->highlight(part_);
+}
+
+bool InputSelect::isInUse() const noexcept {
+	return isEditing() || _menu.has_value();
+}
+
 Widget::listen_handle_type InputSelect::onInputChange(listen_fn_type<InputChangeEvent> listenFn_) {
 	return _emitter.on(ReflowEventNames::InputChangeEvent, hg::move(listenFn_));
 }
