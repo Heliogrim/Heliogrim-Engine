@@ -23,4 +23,6 @@ namespace hg::editor::agent {
 	void registerProblemsCommand(ref<CommandRegistry> registry_);
 
 	void registerFixListCommand(ref<CommandRegistry> registry_);
+
+	void registerSettingsListCommand(ref<CommandRegistry> registry_);
 }

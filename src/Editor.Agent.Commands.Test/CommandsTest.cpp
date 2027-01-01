@@ -8,6 +8,8 @@ import Editor.Agent;
 import Editor.Agent.Commands;
 import Editor.Agent.Protocol;
 import Engine.Common;
+import Engine.Config;
+import Engine.Config.Providers;
 import Engine.Core;
 import Engine.Diagnostics;
 import std;
@@ -233,6 +235,38 @@ namespace hg::test {
 		EXPECT_NE(text.find("rename the field"), String::npos) << text;
 		EXPECT_NE(text.find("1 record edits"), String::npos) << text;
 		EXPECT_EQ(text.find("private value"), String::npos) << text;
+	}
+
+	TEST(AgentSettings, SecretValueIsNeverPrinted) {
+
+		auto config = Config {};
+		const auto& provider = config.registerProvider(make_uptr<cfg::SystemProvider>());
+		ASSERT_TRUE(config.init(StringView { "test.token" }, String { "s3cr3t-value" }, query_provider_id(provider)).has_value());
+		ASSERT_TRUE(config.init(StringView { "test.open" }, u32 { 7u }, query_provider_id(provider)).has_value());
+		const Setting table[] {
+			{ "test.token", "text", StringView { "test.token" }, true },
+			{ "test.open", "u32", StringView { "test.open" }, false }
+		};
+		auto out = CommandOutput {};
+
+		writeSettings(out, table, config, "", 50u);
+
+		const auto text = out.toText();
+		EXPECT_NE(text.find("test.token\ttext\t<secret>"), String::npos) << text;
+		EXPECT_NE(text.find("test.open\tu32\t7"), String::npos) << text;
+		EXPECT_EQ(text.find("s3cr3t-value"), String::npos) << text;
+	}
+
+	TEST(AgentSettings, LimitOutsideTheRangeIsBadUsage) {
+
+		const StringView low[] { "settings-list", "--limit", "0" };
+		const StringView high[] { "settings-list", "--limit", "501" };
+
+		const auto none = run(low);
+		const auto many = run(high);
+
+		EXPECT_EQ(none.exit, 2) << none.err;
+		EXPECT_EQ(many.exit, 2) << many.err;
 	}
 }
 
