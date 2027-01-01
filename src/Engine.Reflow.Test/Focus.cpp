@@ -294,6 +294,21 @@ namespace ReflowModule {
 		}
 	}
 
+	TEST_F(RouterFixture, ScopeDropsHiddenRemembered) {
+		c->focusable = true;
+		const auto scope = mountPanel(*this, a);
+		router.focus(window, c);
+		ASSERT_EQ(scope->remembered(), c);
+
+		for (const auto& hidden : { sptr<Widget> { c }, sptr<Widget> { b }, sptr<Widget> { a } }) {
+			SCOPED_TRACE(hidden == c ? "c" : hidden == b ? "b" : "a");
+			hidden->state().unset(WidgetStateFlagBits::eVisible);
+			EXPECT_EQ(scope->remembered(), nullptr);
+			hidden->state().set(WidgetStateFlagBits::eVisible);
+			EXPECT_EQ(scope->remembered(), c);
+		}
+	}
+
 	TEST_F(RouterFixture, ButtonWithoutFocusIsSkippedByClickAndTab) {
 		const auto before = focusableLeaf("before", &log);
 		const auto button = make_sptr<uikit::ActionButton>();
