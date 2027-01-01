@@ -52,6 +52,12 @@ f64 uikit::narrowed(const f64 value_, const InputFloatPrecision precision_) noex
 	return static_cast<f32>(math::clamp(value_, -widest, widest));
 }
 
+String uikit::numberText(const f64 value_, const InputFloatPrecision precision_) {
+	return precision_ == InputFloatPrecision::eF32 ?
+		std::format(R"({:.5})", static_cast<f32>(value_)) :
+		std::format(R"({:.8})", value_);
+}
+
 InputFloat::InputFloat(
 	mref<SharedPtr<uikit::Stack>> content_,
 	mref<SharedPtr<uikit::Text>> text_,
@@ -660,9 +666,7 @@ String InputFloat::rejectionReason() const {
 }
 
 String InputFloat::format(const f64 value_) const {
-	return (getDataAttributes().valueOf<attr::InputData::precision>() == InputFloatPrecision::eFloat) ?
-		std::format(R"({:.5})", static_cast<f32>(value_)) :
-		std::format(R"({:.8})", value_);
+	return numberText(value_, getDataAttributes().valueOf<attr::InputData::precision>());
 }
 
 Opt<InputFloat::value_type> InputFloat::gestureBase() const noexcept {

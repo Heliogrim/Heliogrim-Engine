@@ -21,6 +21,9 @@ namespace hg::engine::reflow::uikit {
 	/** value_ rounded to the precision, unclamped. */
 	[[nodiscard]] extern ::hg::f64 narrowed(const ::hg::f64 value_, const InputFloatPrecision precision_) noexcept;
 
+	/** The text a number field shows for value_. */
+	[[nodiscard]] extern ::hg::String numberText(const ::hg::f64 value_, const InputFloatPrecision precision_);
+
 	struct InputFloatDataAttributes final :
 		public engine::reflow::DataAttributes<
 			engine::reflow::NamedAttribute<engine::reflow::attr::InputData::limits, engine::reflow::DataAttribute<math::vec2_t<::hg::f64>>>,
