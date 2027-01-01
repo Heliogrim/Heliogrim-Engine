@@ -638,7 +638,17 @@ namespace hg::test {
 				uikit::UikitComponentNames::sliderHandle,
 				uikit::UikitComponentNames::sliderHandleMixed,
 				uikit::UikitComponentNames::sliderGap,
-				uikit::UikitComponentNames::sliderNumber
+				uikit::UikitComponentNames::sliderNumber,
+				uikit::UikitComponentNames::cascadeTrack,
+				uikit::UikitComponentNames::cascadeAxis,
+				uikit::UikitComponentNames::cascadeSegment,
+				uikit::UikitComponentNames::cascadeSegmentAlt,
+				uikit::UikitComponentNames::cascadeSegmentFar,
+				uikit::UikitComponentNames::cascadeSegmentFarAlt,
+				uikit::UikitComponentNames::cascadeBorder,
+				uikit::UikitComponentNames::cascadeBorderMixed,
+				uikit::UikitComponentNames::cascadeLabel,
+				uikit::UikitComponentNames::cascadeEndText
 			}) {
 			EXPECT_NE(theme.getComponentStyle(key), None) << key;
 		}
@@ -649,6 +659,18 @@ namespace hg::test {
 		const auto mixed = boxOf(uikit::UikitComponentNames::sliderHandleMixed);
 
 		EXPECT_FLOAT_EQ(plain.minWidth.value, editor::ui::editorTokens.size.sliderHandle);
+		EXPECT_FLOAT_EQ(mixed.minWidth.value, plain.minWidth.value);
+		EXPECT_FLOAT_EQ(mixed.maxWidth.value, plain.maxWidth.value);
+		EXPECT_FLOAT_EQ(mixed.minHeight.value, plain.minHeight.value);
+		EXPECT_FLOAT_EQ(mixed.maxHeight.value, plain.maxHeight.value);
+	}
+
+	TEST(EditorTheme, CascadeMixedBorderKeepsBox) {
+		const auto plain = boxOf(uikit::UikitComponentNames::cascadeBorder);
+		const auto mixed = boxOf(uikit::UikitComponentNames::cascadeBorderMixed);
+
+		EXPECT_FLOAT_EQ(plain.minWidth.value, editor::ui::editorTokens.size.sliderHandle);
+		EXPECT_FLOAT_EQ(plain.minHeight.value, editor::ui::editorTokens.size.cascadeBorderHeight);
 		EXPECT_FLOAT_EQ(mixed.minWidth.value, plain.minWidth.value);
 		EXPECT_FLOAT_EQ(mixed.maxWidth.value, plain.maxWidth.value);
 		EXPECT_FLOAT_EQ(mixed.minHeight.value, plain.minHeight.value);
@@ -717,6 +739,19 @@ namespace hg::test {
 			EXPECT_EQ(paint.valueOf<P::ringColor>(), look.ring) << i;
 			EXPECT_FLOAT_EQ(paint.valueOf<P::ringWidth>(), t.size.sliderHandleRing) << i;
 		}
+
+		// A focused border rings frost, disabled it drops the ring
+		for (const auto key : { N::cascadeBorder, N::cascadeBorderMixed }) {
+			const auto focused = resolvedPaint(key, states({ eFocus }));
+			EXPECT_EQ(focused.valueOf<P::ringColor>(), t.frost.v500) << key;
+			EXPECT_FLOAT_EQ(focused.valueOf<P::ringWidth>(), t.size.sliderHandleRing) << key;
+			const auto off = resolvedPaint(key, states({ eFocus, eDisable }));
+			EXPECT_FLOAT_EQ(off.valueOf<P::ringWidth>(), 0.F) << key;
+		}
+		expectColor(resolvedTint(N::cascadeBorder, states({ eDisable })), locked, N::cascadeBorder);
+		expectColor(resolvedTint(N::cascadeBorderMixed, states({ eDisable })), n.n3, N::cascadeBorderMixed);
+		const auto mixedOff = resolvedPaint(N::cascadeBorderMixed, states({ eDisable }));
+		expectColor(mixedOff.valueOf<P::borderColor>(), locked, N::cascadeBorderMixed);
 
 		// Opaque, or the bar shows through a locked handle
 		EXPECT_FLOAT_EQ(resolvedTint(N::sliderHandle, states({ eDisable })).w, 255.F);

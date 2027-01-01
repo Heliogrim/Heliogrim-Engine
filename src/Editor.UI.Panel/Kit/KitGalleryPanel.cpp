@@ -133,6 +133,8 @@ namespace {
 
 	[[nodiscard]] sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_);
 
+	[[nodiscard]] sptr<VerticalLayout> makeCascadeRows();
+
 	void addDependentRows(VerticalLayout& section_);
 
 	void addComponentTree(ref<VerticalLayout> section_);
@@ -1204,6 +1206,18 @@ namespace {
 		distanceRange->setLimits(0.1, 320.);
 		distanceRange->setValue({ 1., 5.66 });
 		section_.addChild(makeFluidRow("0.1 to 320 m", distanceRange));
+
+		const auto makeSplit = [] { return makeCascadeSplit(0.5F, 320.F, 4u); };
+
+		auto focusedSplit = makeSplit();
+		focusedSplit->track()->handle(0u)->setStyleState(InteractiveStateFlagBits::eFocus, true);
+		section_.addChild(makeFluidRow("Focus", focusedSplit));
+
+		auto mixedSplit = makeSplit();
+		mixedSplit->setMixed(true);
+		section_.addChild(makeFluidRow("Mixed", mixedSplit));
+
+		addLocked(makeSplit);
 	}
 
 	sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_) {
@@ -1218,6 +1232,57 @@ namespace {
 			rows->addChild(makeFluidRow(label, number));
 		}
 
+		return rows;
+	}
+
+	sptr<VerticalLayout> makeCascadeRows() {
+
+		constexpr auto nearPlane = 0.5F;
+		constexpr auto farPlane = 320.F;
+
+		auto split = makeCascadeSplit(nearPlane, farPlane, 4u);
+		split->setDefaultValue(SomeVal<CascadeSplitValue>(split->value()));
+
+		// The limits keep both inside what the setters of the split accept
+		auto cascades = makeInputFloat();
+		cascades->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 2., 4. });
+		cascades->getDataAttributes().update<attr::InputData::step>(1.);
+		cascades->setDefaultValue(SomeVal<f64>(4.));
+		cascades->setValue(4.);
+		cascades->onInputChange(
+
+			[weak = wptr<CascadeSplit> { split }, self = cascades.get()](const auto& event_) {
+				if (const auto target = weak.lock(); target && event_.phase == InputChangePhase::eCommit) {
+					const auto count = std::round(self->value());
+					self->setValue(count);
+					target->setCount(static_cast<u32>(count));
+				}
+				return EventResponse::eHandled;
+			}
+
+		);
+
+		auto distance = makeInputFloat();
+		distance->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 10., 1000. });
+		distance->setDefaultValue(SomeVal<f64>(farPlane));
+		distance->setValue(farPlane);
+		distance->onInputChange(
+
+			[weak = wptr<CascadeSplit> { split }, self = distance.get()](const auto& event_) {
+				if (const auto target = weak.lock(); target && event_.phase == InputChangePhase::eCommit) {
+					target->setRange(nearPlane, static_cast<f32>(self->value()));
+				}
+				return EventResponse::eHandled;
+			}
+
+		);
+
+		auto rows = make_sptr<VerticalLayout>();
+		rows->set<attr::BoxLayout::widthGrow>(1.F);
+		rows->set<attr::FlexLayout::rowGap>(galleryGap);
+		rows->addChild(makeFluidRow("Cascades", cascades));
+		rows->addChild(makeFluidRow("Distance", distance));
+		rows->addChild(makeFluidRow("Cascade split", split));
 		return rows;
 	}
 
@@ -1248,14 +1313,7 @@ namespace {
 		addShown(
 			makeShow(
 				method->source() | map([](ref<const u32> method_) { return method_ == 0u; }),
-				[] {
-					constexpr auto rows = std::array {
-						std::pair { "Cascades"sv, 4. },
-						std::pair { "Distance"sv, 200. },
-						std::pair { "Split blend"sv, 0.5 }
-					};
-					return makeNumberRows(rows);
-				}
+				[] { return makeCascadeRows(); }
 			)
 		);
 		addShown(

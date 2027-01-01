@@ -1034,9 +1034,10 @@ namespace hg::test {
 
 		// Box rules resolve without states, so no state layer can fail this: it guards the calls that set
 		// hover, focus, disabled, mixed and read-only against changing the size or place of the handle.
-		// Six states for each of the three scales, in the order of the gallery; the sliders with numbers follow
+		// Six states for each of the three scales, in the order of the gallery;
+		// the sliders with numbers and the blends of the splits follow
 		auto sliders = allOf<uikit::Slider>(sectionOf(all, "Sliders"));
-		ASSERT_EQ(sliders.size(), 24uz);
+		ASSERT_EQ(sliders.size(), 28uz);
 		sliders.resize(18uz);
 
 		for (auto i = 0uz; i < sliders.size(); i += 6uz) {
@@ -1206,14 +1207,14 @@ namespace hg::test {
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
 
-		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 69 field rows,
+		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 73 field rows,
 		 * the link button, 4 fold headers, add and remove of the dependent list and 3 icon buttons
 		 * 3 clickable chips and, in each of the 2 overflow rows, 6 chips and "+N", 2 chevrons of the component tree. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 139uz);
+		EXPECT_EQ(count<uikit::ActionButton>(all), 143uz);
 		EXPECT_EQ(count<uikit::SegmentGroup>(all), 11uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
-		EXPECT_EQ(count<uikit::Slider>(all), 24uz);
+		EXPECT_EQ(count<uikit::Slider>(all), 28uz);
 		EXPECT_EQ(count<uikit::RangeSlider>(all), 8uz);
 		EXPECT_EQ(countSurfaces(all, { Names::chip }), 2uz);
 		EXPECT_EQ(countSurfaces(all, { Names::badge, Names::badgeBad, Names::badgeWarn, Names::badgeOk, Names::badgeInfo }), 5uz);
@@ -1270,7 +1271,7 @@ namespace hg::test {
 		 * and the 6 sliders with numbers and 2 for each of the 8 ranges. */
 		EXPECT_EQ(count<uikit::InputFloat>(all), 74uz);
 		EXPECT_EQ(count<uikit::InputText>(all), 12uz);
-		EXPECT_EQ(count<uikit::FieldLabel>(all), 69uz);
+		EXPECT_EQ(count<uikit::FieldLabel>(all), 73uz);
 
 		const auto fieldRows = rowsOf<uikit::InputFloat>(all);
 		ASSERT_EQ(fieldRows.size(), 1uz);
@@ -1426,8 +1427,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 135 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 135uz + 35uz + 14uz + 2uz + 5uz + 3uz);
+		/* 139 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 139uz + 35uz + 14uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {
@@ -1441,8 +1442,8 @@ namespace hg::test {
 
 		/* 8 form rows, 7 mixed, 7 without value, 14 disabled or read-only and the rejected entry,
 		 * then 5 rows in the folds, 4 searched ones and 10 of the vector and dependent sections,
-		 * and the 6 sliders with numbers and the 8 ranges. */
-		EXPECT_EQ(count<uikit::FieldRow>(all), 70uz);
+		 * and the 6 sliders with numbers, the 8 ranges and the 4 cascade splits. */
+		EXPECT_EQ(count<uikit::FieldRow>(all), 74uz);
 		EXPECT_EQ(count<uikit::InputSegment>(all), 8uz);
 		EXPECT_EQ(count<uikit::InputCheckbox>(all), 5uz);
 		EXPECT_EQ(count<uikit::InputSwitch>(all), 6uz);
@@ -1455,7 +1456,7 @@ namespace hg::test {
 			std::back_inserter(rows),
 			[](const auto& w_) { return Cast<uikit::FieldRow>(w_) != nullptr; }
 		);
-		ASSERT_EQ(rows.size(), 70uz);
+		ASSERT_EQ(rows.size(), 74uz);
 
 		// Only the number starts off its default, so only its label is marked
 		const auto form = allOf<uikit::FieldRow>(sectionOf(all, "Form rows"));
@@ -2657,6 +2658,125 @@ namespace hg::test {
 		// assert
 		ASSERT_NE(textOf("Page size"), nullptr);
 		EXPECT_EQ(textOf("Page size")->getLayoutState().layoutOffset.y, start);
+	}
+
+	TEST_F(KitLayout, GalleryShowsTheCascadeSplitStates) {
+		const auto service = make_sptr<uikit::TooltipService>();
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		mount(gallery);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+
+		// Focused, mixed, disabled and read-only
+		const auto splits = allOf<uikit::CascadeSplit>(sectionOf(all, "Sliders"));
+		ASSERT_EQ(splits.size(), 4uz);
+		const auto focused = splits[0]->track()->handle(0u)->styleStates() & InteractiveStateFlagBits::eFocus;
+		EXPECT_TRUE(static_cast<bool>(focused));
+		EXPECT_TRUE(splits[1]->isMixed());
+		EXPECT_TRUE(splits[1]->blend()->isMixed());
+		EXPECT_FALSE(splits[2]->isEnabled());
+		EXPECT_TRUE(splits[3]->isReadOnly());
+	}
+
+	TEST_F(KitLayout, GalleryCascadeSplitKeepsItsValue) {
+		// arrange
+		const auto service = make_sptr<uikit::TooltipService>();
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto mounted = mountWindow(gallery);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto splits = allOf<uikit::CascadeSplit>(sectionOf(all, "Dependent rows"));
+		ASSERT_EQ(splits.size(), 1uz);
+		const auto textOf = [&gallery](const StringView text_) -> sptr<uikit::Text> {
+			auto widgets = Vector<sptr<Widget>> {};
+			collect(gallery, widgets);
+			for (const auto& text : allOf<uikit::Text>(widgets)) {
+				if (text->getText() == text_) {
+					return text;
+				}
+			}
+			return nullptr;
+		};
+		auto moved = splits[0]->value();
+		moved.borders[1] += 5.F;
+		splits[0]->setValue(moved);
+
+		// act
+		mounted->click(Mounted::centerOf(textOf("Virtual (VSM)")));
+		mounted->tick();
+		auto hidden = Vector<sptr<Widget>> {};
+		collect(gallery, hidden);
+		EXPECT_EQ(allOf<uikit::CascadeSplit>(sectionOf(hidden, "Dependent rows")).size(), 0uz);
+		mounted->click(Mounted::centerOf(textOf("Cascaded")));
+
+		// assert
+		auto after = Vector<sptr<Widget>> {};
+		collect(gallery, after);
+		const auto shown = allOf<uikit::CascadeSplit>(sectionOf(after, "Dependent rows"));
+		ASSERT_EQ(shown.size(), 1uz);
+		EXPECT_EQ(shown[0]->value().borders[1], moved.borders[1]);
+	}
+
+	TEST_F(KitLayout, GalleryCascadeSplitFollowsItsRows) {
+		// arrange
+		const auto service = make_sptr<uikit::TooltipService>();
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto mounted = mountWindow(gallery);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto section = sectionOf(all, "Dependent rows");
+		const auto splits = allOf<uikit::CascadeSplit>(section);
+		ASSERT_EQ(splits.size(), 1uz);
+		const auto& split = splits[0];
+		const auto numberOf = [&section](const StringView label_) -> sptr<uikit::InputFloat> {
+			for (const auto& row : allOf<uikit::FieldRow>(section)) {
+				if (row->label()->labelText()->getText() == label_) {
+					return Cast<uikit::InputFloat>((*row->controlColumn()->children())[0]);
+				}
+			}
+			return nullptr;
+		};
+		const auto cascades = numberOf("Cascades");
+		const auto distance = numberOf("Distance");
+		ASSERT_NE(cascades, nullptr);
+		ASSERT_NE(distance, nullptr);
+		const auto commit = [&mounted](ref<const sptr<uikit::InputFloat>> number_, const StringView text_) {
+			number_->setEditText(text_);
+			number_->updateValueAndValidity(true, true);
+			mounted->tick();
+		};
+		const auto shownBorders = [&split] {
+			auto result = 0u;
+			for (auto border = 0u; border < 3u; ++border) {
+				result += split->track()->handle(border)->state().isVisible() ? 1u : 0u;
+			}
+			return result;
+		};
+		ASSERT_EQ(shownBorders(), 3u);
+
+		// act
+		commit(cascades, "3");
+		commit(distance, "100");
+
+		// assert
+		EXPECT_EQ(shownBorders(), 2u);
+		EXPECT_EQ(split->label(3u)->getText(), "100 m");
+
+		// A setter panics on a count or range outside of these, so the fields must not let one through
+		for (const auto text : { ""sv, "nan"sv, "inf"sv, "1"sv, "5"sv }) {
+			commit(cascades, text);
+		}
+		for (const auto text : { ""sv, "nan"sv, "inf"sv, "0"sv, "-5"sv, "1001"sv }) {
+			commit(distance, text);
+		}
+		EXPECT_EQ(shownBorders(), 2u);
+		EXPECT_EQ(split->label(3u)->getText(), "100 m");
+
+		// A count has no fraction
+		commit(cascades, "3.6");
+		EXPECT_EQ(shownBorders(), 3u);
+		EXPECT_EQ(cascades->value(), 4.);
+		EXPECT_EQ(cascades->valueText()->getText(), "4");
 	}
 
 	TEST_F(KitLayout, GalleryShowsSectionsAndVectorRows) {

@@ -299,7 +299,11 @@ namespace hg::test {
 
 			const auto& cell = childOf(childOf(childOf(row, 1uz), 0uz), 0uz)->getLayoutState();
 			const auto control = childOf(row->controlColumn(), 0uz);
-			const auto span = paintedSpan(control);
+			/* The mockup centres the whole cascade split, its track and the labels below, not what it paints. */
+			const auto& box = control->getLayoutState();
+			const auto span = Cast<engine::reflow::uikit::CascadeSplit>(control) != nullptr ?
+				math::vec2 { box.layoutOffset.y, box.layoutOffset.y + box.layoutSize.y } :
+				paintedSpan(control);
 			const auto off = (span.x + span.y) * 0.5F - (cell.layoutOffset.y + cell.layoutSize.y * 0.5F);
 			if (std::abs(off) <= 0.5F) {
 				continue;

@@ -61,6 +61,8 @@ namespace hg::editor::ui {
 		f32 toggleKnob = 6.F;
 		f32 sliderBar = 2.F;
 		f32 sliderHandle = 6.F;
+		f32 cascadeAxis = 3.F;
+		f32 cascadeBorder = 1.F;
 		f32 tabSlot = 4.F;
 		f32 kbd = 4.F;
 		f32 badge = 4.F;
@@ -163,6 +165,12 @@ namespace hg::editor::ui {
 		f32 sliderBar = 4.F;
 		f32 sliderHandle = 12.F;
 		f32 sliderHandleRing = 3.F;
+		// The cascade split: its track, the axis and the ranges in it, and the line of a border
+		f32 cascadeTrack = 30.F;
+		f32 cascadeAxis = 14.F;
+		f32 cascadeSegment = 12.F;
+		f32 cascadeBorderWidth = 2.F;
+		f32 cascadeBorderHeight = 20.F;
 		// The border box of the number beside a slider, and what lies between the two
 		f32 sliderNumberWidth = 64.F;
 		f32 sliderGap = 8.F;
@@ -235,6 +243,7 @@ namespace hg::editor::ui {
 		f32 noticeBadBorder = 0.30F;
 		f32 noticeInfoFill = 0.07F;
 		f32 noticeInfoBorder = 0.25F;
+		f32 cascadeFar = 0.7F;
 		f32 segmentRing = 0.18F;
 		f32 toggleRing = 0.18F;
 	};
