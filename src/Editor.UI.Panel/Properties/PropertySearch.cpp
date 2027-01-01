@@ -166,6 +166,18 @@ void PropertySearch::tick() {
 	}
 }
 
+void PropertySearch::rerun() {
+	/* A text input shows a value which was just set only after its next tick. */
+	_runs = 3u;
+	if (const auto binding = _binding.lock()) {
+		binding->markDue();
+	}
+}
+
+bool PropertySearch::isActive() const noexcept {
+	return not _text.empty();
+}
+
 void PropertySearch::setText(const StringView text_) {
 	const auto text = trimmed(text_);
 	if (text == _text) {
@@ -184,7 +196,7 @@ void PropertySearch::setText(const StringView text_) {
 
 	if (isActive()) {
 		_newText = true;
-		refresh();
+		rerun();
 
 	} else {
 		_runs = 0u;
@@ -193,15 +205,15 @@ void PropertySearch::setText(const StringView text_) {
 }
 
 void PropertySearch::refresh() {
-	/* A text input shows a value which was just set only after its next tick. */
-	_runs = 3u;
-	if (const auto binding = _binding.lock()) {
-		binding->markDue();
+	/* The message and "0 hits" speak of the old rows until a polled run finds no match again. */
+	if (const auto message = _noMatch.lock(); message != nullptr && message->state().isVisible()) {
+		_total = 0u;
+		uikit::FilterColumn::setShown(message, false);
+		if (const auto field = _field.lock()) {
+			field->setTrailing({});
+		}
 	}
-}
-
-bool PropertySearch::isActive() const noexcept {
-	return not _text.empty();
+	rerun();
 }
 
 void hg::editor::ui::attachSearch(

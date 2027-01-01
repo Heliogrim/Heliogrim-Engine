@@ -57,16 +57,18 @@ namespace hg::test {
 		}
 
 		void moveTo(const f32 x_) {
+			place(_actor, x_);
+		}
+
+		static void place(ref<const VolatileActor<>> actor_, const f32 x_) {
 			auto root = ptr<HierarchyComponent> {};
-			for (auto* const component : _actor->getComponents()) {
+			for (auto* const component : actor_->getComponents()) {
 				if (auto* const hierarchy = Cast<HierarchyComponent>(component);
 					hierarchy != nullptr && (root == nullptr || hierarchy->serial() < root->serial())) {
 					root = hierarchy;
 				}
 			}
-			auto next = root->getLocalTransform();
-			next.location().setX(x_);
-			root->setLocalTransform(next);
+			::hg::test::place(root, x_);
 		}
 
 		/* The labels of the shown rows, as "section/label". */
@@ -584,18 +586,52 @@ namespace hg::test {
 		#if !defined(HG_ALLOC_GATE)
 		GTEST_SKIP() << "needs HG_ALLOC_GATE";
 		#endif
-		search("scale");
-		ASSERT_EQ(total(), "2 hits");
-		for (auto i = 0; i < 4; ++i) {
-			host->tick(std::chrono::milliseconds { 250 });
+		auto assets = GeometryAssets {};
+		const auto actor = spawnActor<HierarchyComponent, StaticGeometryComponent>();
+		auto component = ptr<StaticGeometryComponent> {};
+		for (auto* const candidate : actor->getComponents()) {
+			if (auto* const mesh = Cast<StaticGeometryComponent>(candidate)) {
+				component = mesh;
+			}
 		}
-
-		const auto before = allocations();
-		for (auto i = 0; i < 20; ++i) {
-			host->tick(std::chrono::milliseconds { 250 });
+		ASSERT_NE(component, nullptr);
+		component->setStaticGeometry(assets.make(1u));
+		tall();
+		select(actor);
+		const auto section = sections().back();
+		/* The panel knows no such asset, so its row shows and searches the id: long enough that a copy needs memory. */
+		auto guid = std::string {};
+		for (const auto& it : allOf<uikit::Text>(section)) {
+			auto text = std::string { StringView { it->getText() } };
+			if (std::ranges::count(text, '-') == 3) {
+				guid = std::move(text);
+			}
 		}
+		ASSERT_GT(guid.size(), 32uz);
+		click(section);
+		ASSERT_TRUE(isClosed(section));
 
-		EXPECT_EQ(allocations() - before, 0u);
+		const auto measure = [this] {
+			for (auto i = 0; i < 4; ++i) {
+				host->tick(std::chrono::milliseconds { 250 });
+			}
+
+			const auto before = allocations();
+			for (auto i = 0; i < 20; ++i) {
+				host->tick(std::chrono::milliseconds { 250 });
+			}
+			return allocations() - before;
+		};
+
+		search(StringView { guid.c_str() });
+		ASSERT_FALSE(isClosed(section));
+		ASSERT_EQ(total(), "1 hit");
+		EXPECT_EQ(measure(), 0u);
+
+		searchInPlace("no-property-of-this-actor-contains-this!");
+		host->frames(6u);
+		ASSERT_TRUE(isShown(noMatch()));
+		EXPECT_EQ(measure(), 0u);
 	}
 
 	TEST_F(PropertySearch, EverythingReturns) {
@@ -1029,5 +1065,179 @@ namespace hg::test {
 		click(sections().front());
 		host->frames(6u);
 		EXPECT_EQ(x->value(), 123.0);
+	}
+
+	TEST_F(PropertySearch, NewSelectionShowsNoOldMessage) {
+		const auto other = spawnActor<HierarchyComponent>();
+		place(other, 123.F);
+		search("123");
+		host->frames(6u);
+		ASSERT_TRUE(isShown(noMatch()));
+		ASSERT_EQ(total(), "0 hits");
+
+		model.scene.selected.set(eui::service::keyOf(nmpt<Actor> { other.get() }));
+		/* The watch of the view runs one frame after the selection changed. */
+		host->frames(1u);
+		for (auto i = 0; i < 12; ++i) {
+			host->frames(1u);
+			EXPECT_FALSE(isShown(noMatch())) << "frame " << i;
+			EXPECT_NE(total(), "0 hits") << "frame " << i;
+		}
+
+		EXPECT_EQ(total(), "2 hits");
+	}
+
+	TEST_F(PropertySearch, MessageStaysWhileTyping) {
+		search("no-hit");
+		host->frames(6u);
+		ASSERT_TRUE(isShown(noMatch()));
+		ASSERT_EQ(total(), "0 hits");
+
+		field()->onSearch("no-hit-either");
+		for (auto i = 0; i < 40; ++i) {
+			host->tick(std::chrono::milliseconds { 16 });
+			EXPECT_TRUE(isShown(noMatch())) << "frame " << i;
+			EXPECT_EQ(total(), "0 hits") << "frame " << i;
+		}
+
+		field()->onSearch("scale");
+		for (auto i = 0; i < 40; ++i) {
+			host->tick(std::chrono::milliseconds { 16 });
+			const auto none = shownRows().empty();
+			EXPECT_EQ(isShown(noMatch()), none) << "frame " << i;
+			EXPECT_EQ(total() == "0 hits", none) << "frame " << i;
+		}
+
+		EXPECT_EQ(total(), "2 hits");
+	}
+
+	TEST_F(PropertySearch, TextStaysOnSelectionChange) {
+		const auto other = spawnActor<HierarchyComponent>();
+		search("scale");
+		ASSERT_EQ(total(), "2 hits");
+
+		select(other);
+		host->frames(6u);
+
+		EXPECT_EQ(field()->edit().text(), "scale");
+		EXPECT_EQ(shownRows().size(), 1uz);
+		EXPECT_EQ(marks(), (Rows { "scale" }));
+		EXPECT_EQ(counts(), (Rows { "1 hit" }));
+		EXPECT_EQ(total(), "1 hit");
+	}
+
+	TEST_F(PropertySearch, TypedTextGoesToTheOldActor) {
+		const auto other = spawnActor<HierarchyComponent>();
+		const auto x = positionX();
+		WindowManager::get()->focus(host->window, x);
+		x->setEditText("7");
+		searchInPlace("scale");
+		ASSERT_EQ(shownRows().size(), 3uz);
+
+		select(other);
+		host->frames(6u);
+
+		/* The focused input stays over the change, so its row is shown without a hit. */
+		EXPECT_EQ(shownRows(), (Rows { "Local Transform/Position", "Local Transform/Scale" }));
+		EXPECT_EQ(total(), "1 hit");
+
+		escape();
+		select(_actor);
+		EXPECT_EQ(positionX()->value(), 7.0);
+		select(other);
+		EXPECT_EQ(positionX()->value(), 0.0);
+	}
+
+	TEST_F(PropertySearch, ChipChoiceFilters) {
+		search("scale");
+		ASSERT_EQ(total(), "2 hits");
+		const auto chips = chipsOf(controller->getView().main);
+		ASSERT_GE(chips.size(), 3uz);
+
+		host->reflow();
+		pressAt(*host, middleOf(chips[2]));
+		host->frames(6u);
+
+		EXPECT_EQ(field()->edit().text(), "scale");
+		EXPECT_EQ(shownRows().size(), 1uz);
+		EXPECT_EQ(marks(), (Rows { "scale" }));
+		EXPECT_EQ(total(), "1 hit");
+	}
+
+	TEST_F(PropertySearch, UnlockFilters) {
+		const auto other = spawnActor<HierarchyComponent>();
+		controller->getModel().setLocked(true, model.scene.selected, controller->getView().main);
+		host->tick();
+		search("scale");
+		select(other);
+		host->frames(6u);
+		ASSERT_EQ(total(), "2 hits");
+
+		controller->getModel().setLocked(false, model.scene.selected, controller->getView().main);
+		host->frames(6u);
+
+		EXPECT_EQ(field()->edit().text(), "scale");
+		EXPECT_EQ(shownRows().size(), 1uz);
+		EXPECT_EQ(total(), "1 hit");
+	}
+
+	TEST_F(PropertySearch, MessageFollowsTheSelection) {
+		const auto without = spawnActor<HierarchyComponent>();
+		search("field");
+		ASSERT_EQ(total(), "1 hit");
+
+		select(without);
+		host->frames(12u);
+		EXPECT_TRUE(isShown(noMatch()));
+		EXPECT_EQ(shownRows(), Rows {});
+
+		select(_actor);
+		host->frames(12u);
+		EXPECT_FALSE(isShown(noMatch()));
+		EXPECT_EQ(shownRows(), (Rows { "Camera/Field of View" }));
+	}
+
+	TEST_F(PropertySearch, ActorGoneKeepsTheText) {
+		auto gone = spawnActor<HierarchyComponent>();
+		select(gone);
+		search("scale");
+		ASSERT_EQ(total(), "1 hit");
+
+		gone.reset();
+		host->frames(12u);
+		ASSERT_EQ(sections().size(), 0uz);
+		EXPECT_EQ(field()->edit().text(), "scale");
+
+		select(_actor);
+		host->frames(6u);
+		EXPECT_EQ(shownRows(), scaleRows());
+	}
+
+	TEST_F(PropertySearch, OutlivesItsController) {
+		const auto view = controller->getView().main;
+		const auto kept = field();
+		const auto& manager = WindowManager::get();
+		const auto letter = [&](const StringView text_) {
+			::hg::discard = manager->route(
+				host->window,
+				engine::input::event::TextInputEvent { String { text_ }, false }
+			);
+			host->frames(3u);
+		};
+
+		/* While the controller lives a typed letter filters. */
+		const auto all = shownRows();
+		search("q");
+		ASSERT_NE(shownRows(), all);
+		escape();
+		search("q");
+
+		controller.reset();
+
+		letter("z");
+		EXPECT_EQ(kept->edit().text(), "qz");
+		escape();
+		EXPECT_EQ(kept->edit().text(), "");
+		host->frames(20u);
 	}
 }

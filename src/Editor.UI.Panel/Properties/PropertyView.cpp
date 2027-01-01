@@ -128,7 +128,11 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 		"Filter properties and values",
 		makeIcon("header.search"sv, uikit::UikitComponentNames::searchIcon, *column)
 	);
-	attachSearch(make_sptr<PropertySearch>(registry), *container, body, field, noMatch);
+	const auto filter = make_sptr<PropertySearch>(registry);
+	attachSearch(filter, *container, body, field, noMatch);
+	watch(*container, "searchSubject", options_.shown, [filter](ref<const engine::acs::ComponentKey>) {
+		filter->refresh();
+	});
 	search->addChild(clone(field));
 	column->addChild(::hg::move(search));
 	column->addChild(clone(container));
