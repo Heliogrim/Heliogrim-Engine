@@ -4,8 +4,10 @@
 #include <Engine.Graphics/API/__vkFwd.hpp>
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.ACS;
 import Engine.Common;
 import Engine.Graphics;
+import Engine.Graphics.Components;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 #endif
@@ -62,6 +64,8 @@ namespace hg::engine::reflow {
 
 		FreeView _freeView;
 		FreeView::Controls _cameraControls;
+		/* Names nothing while the viewport shows its free view. */
+		ComponentRef<CameraComponent> _camera;
 		smr<graphics::scene::SceneView> _sceneView;
 
 	public:
@@ -73,6 +77,14 @@ namespace hg::engine::reflow {
 
 		[[nodiscard]] ref<FreeView> freeView() noexcept;
 
+		/** Shows what the camera sees until it is gone or `lookFreely` is called; the free view stays where it is. */
+		void lookThrough(const ComponentRef<CameraComponent> camera_);
+
+		void lookFreely();
+
+		/** @returns The camera this viewport looks through, null in the free view. */
+		[[nodiscard]] ptr<const CameraComponent> activeCamera() const noexcept;
+
 	private:
 		std::array<math::vec2, 4> _uvs;
 
@@ -80,11 +92,16 @@ namespace hg::engine::reflow {
 		Vector<std::function<void(mref<smr<graphics::VkSwapchain>>, mref<smr<graphics::VkSwapchain>>)>> _viewListen;
 
 		float _aspectRatio;
+		/* Of the active camera as of the last update of the view; zero fills the box. */
+		float _imageAspect = 0.F;
 
 	private:
 		void updateSceneView();
 
 		[[nodiscard]] math::uivec2 actualViewExtent() const noexcept;
+
+		/** @returns The part of `box_` the image fills: all of it, or what the aspect ratio of the active camera leaves. */
+		[[nodiscard]] math::uivec2 imageExtent(const math::uivec2 box_) const noexcept;
 
 		[[nodiscard]] bool viewHasChanged() const noexcept;
 

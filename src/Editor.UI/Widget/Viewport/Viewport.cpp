@@ -2,10 +2,15 @@
 
 #include <Engine.Common/__macro.hpp>
 
+#include "ApplyCamera.hpp"
+#include "FitAspect.hpp"
+
+import Engine.ACS;
 import Engine.Asserts;
 import Engine.Common;
 import Engine.Core;
 import Engine.Graphics;
+import Engine.Graphics.Components;
 import Engine.Graphics.Core;
 import Engine.Graphics.Render;
 import Engine.Graphics.Scene;
@@ -73,7 +78,9 @@ bool Viewport::shouldTick() const noexcept {
 void Viewport::tick() {
 	Widget::tick();
 
-	_freeView.fly(_cameraControls, core::Timing::getDeltaTime());
+	if (activeCamera() == nullptr) {
+		_freeView.fly(_cameraControls, core::Timing::getDeltaTime());
+	}
 	updateSceneView();
 
 	/**/
@@ -152,14 +159,38 @@ bool Viewport::hasMountedRenderTarget() const noexcept {
 void Viewport::setViewportTarget(StringView renderer_, Universe universe_) {
 	_renderer = std::move(renderer_);
 	_universe = universe_.unwrap();
+	lookFreely();
 }
 
 ref<FreeView> Viewport::freeView() noexcept {
 	return _freeView;
 }
 
+void Viewport::lookThrough(const ComponentRef<CameraComponent> camera_) {
+	_camera = camera_;
+}
+
+void Viewport::lookFreely() {
+	_camera = {};
+}
+
+ptr<const CameraComponent> Viewport::activeCamera() const noexcept {
+	const auto camera = _camera.get();
+	return camera.has_value() ? std::addressof(camera.value()) : nullptr;
+}
+
 void Viewport::updateSceneView() {
-	if (_sceneView != nullptr) {
+	const auto* const camera = activeCamera();
+	_imageAspect = camera != nullptr ? camera->getAspectRatio() : 0.F;
+
+	if (_sceneView == nullptr) {
+		return;
+	}
+
+	if (camera != nullptr) {
+		applyCamera(*camera, *_sceneView, _aspectRatio, _freeView.nearPlane(), _freeView.farPlane());
+
+	} else {
 		_freeView.applyTo(*_sceneView, _aspectRatio);
 	}
 }
@@ -176,12 +207,16 @@ math::uivec2 Viewport::actualViewExtent() const noexcept {
 	return _viewSize;
 }
 
+math::uivec2 Viewport::imageExtent(const math::uivec2 box_) const noexcept {
+	return fitAspect(box_, _imageAspect);
+}
+
 bool Viewport::viewHasChanged() const noexcept {
 	if (!_swapChain) {
 		return true;
 	}
 
-	const auto size = math::compMax<u32>(actualViewExtent(), math::uivec2 { 1uL });
+	const auto size = math::compMax<u32>(imageExtent(actualViewExtent()), math::uivec2 { 1uL });
 	return _swapChain->extent() != size;
 }
 
@@ -245,7 +280,7 @@ void Viewport::rebuildView() {
 
 	// Error: Will cause nullpointer exceptions
 	// TODO: Introduce Empty/Null-Swapchain or deal with zero-dimension case
-	auto extent { actualViewExtent() };
+	auto extent { imageExtent(actualViewExtent()) };
 	if (extent.anyZero()) {
 		IM_CORE_WARNF(
 			"Tried to rebuild Swapchain for Viewport (`{:#x}`) with zero dimension.",
@@ -321,8 +356,17 @@ void Viewport::render(const ptr<ReflowCommandBuffer> cmd_) {
 	const auto& box = getLayoutAttributes();
 	const auto padding = box.valueOf<attr::BoxLayout::padding>();
 
-	const auto offset = _layoutState.layoutOffset + math::fvec2 { padding.x, padding.y };
-	const auto size = _layoutState.layoutSize - math::fvec2 { padding.x + padding.z, padding.y + padding.w };
+	auto offset = _layoutState.layoutOffset + math::fvec2 { padding.x, padding.y };
+	auto size = _layoutState.layoutSize - math::fvec2 { padding.x + padding.z, padding.y + padding.w };
+
+	if (_imageAspect > 0.F) {
+		cmd_->drawRect(offset, offset + size, engine::color { 0.F, 0.F, 0.F, 255.F });
+
+		const auto image = imageExtent(math::uivec2 { static_cast<u32>(std::max(size.x, 0.F)), static_cast<u32>(std::max(size.y, 0.F)) });
+		const auto imageSize = math::fvec2 { static_cast<float>(image.x), static_cast<float>(image.y) };
+		offset += math::fvec2 { std::floor((size.x - imageSize.x) * 0.5F), std::floor((size.y - imageSize.y) * 0.5F) };
+		size = imageSize;
+	}
 
 	if (_currentSwapChainImage.empty()) {
 		return;
@@ -465,7 +509,7 @@ EventReply Viewport::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 		return EventResponse::eConsumed;
 	}
 
-	if (_universe == nullptr) {
+	if (_universe == nullptr || activeCamera() != nullptr) {
 		return EventResponse::eHandled;
 	}
 
@@ -583,7 +627,7 @@ EventReply Viewport::invokeOnMouseMove(ref<const MouseMoveEvent> event_) {
 	const auto isShift { (event_._modifier & 0x3) != 0x0 };
 	const auto rbtn { (event_._button & 0x4) != 0x0 };
 
-	if (!rbtn || _universe == nullptr) {
+	if (!rbtn || _universe == nullptr || activeCamera() != nullptr) {
 		return EventResponse::eConsumed;
 	}
 

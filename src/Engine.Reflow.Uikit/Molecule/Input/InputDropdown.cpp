@@ -27,6 +27,16 @@ bool uikit::InputDropdown::isFocusable() const noexcept {
 	return isEditable();
 }
 
+void uikit::InputDropdown::setLabels(Vector<String> labels_) {
+	if (std::ranges::equal(_labels, labels_)) {
+		return;
+	}
+
+	closeMenu();
+	_labels = ::hg::move(labels_);
+	present();
+}
+
 void uikit::InputDropdown::setListAnchor(std::function<PopupAnchor()> anchor_) {
 	_listAnchor = ::hg::move(anchor_);
 }

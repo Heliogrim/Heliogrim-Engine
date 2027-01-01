@@ -14,6 +14,7 @@ import Editor.UI.Panel;
 import Editor.UI.Service;
 import Engine.ACS;
 import Engine.Common;
+import Engine.Graphics.Components;
 import Engine.Input;
 import Engine.Reflect;
 import Engine.Reflow;
@@ -36,6 +37,15 @@ namespace hg::test {
 		((::hg::discard = created->addComponent<Components_>()), ...);
 		auto* moved = registry.moveActor(created.release(), registry.acquireDomain());
 		return VolatileActor<> { std::move(moved) };
+	}
+
+	[[nodiscard]] inline ptr<CameraComponent> cameraOf(ref<const Actor> actor_) {
+		for (auto* const component : actor_.getComponents()) {
+			if (auto* const camera = Cast<CameraComponent>(component); camera != nullptr) {
+				return camera;
+			}
+		}
+		return nullptr;
 	}
 
 	/* An actor in a volatile domain with two components of one type. */

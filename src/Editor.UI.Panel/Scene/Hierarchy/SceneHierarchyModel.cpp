@@ -1,5 +1,7 @@
 #include "SceneHierarchyModel.hpp"
 
+#include "SceneLevels.hpp"
+
 import Engine.ACS;
 import Engine.Core;
 import Engine.Level;
@@ -26,9 +28,6 @@ struct SceneHierarchyModel::State {
 	ptr<const Vector<row_type>> last = nullptr;
 
 	[[nodiscard]] ref<const Vector<row_type>> collect();
-
-	/* Claims the levels from the index on and reads while it holds all of them. */
-	[[nodiscard]] bool readClaimed(const std::size_t index_);
 
 	void read();
 };
@@ -85,25 +84,11 @@ ref<const Vector<SceneHierarchyModel::row_type>> SceneHierarchyModel::State::col
 	// shortcut: members of streamed cells are not listed yet
 	static const Vector<row_type> empty {};
 
-	levels.clear();
+	collectLevels(editor, levels);
 	single = nullptr;
 
 	const auto& instance = editor.scene.instance.value();
-	if (instance.is<nmpt<engine::core::Universe>>()) {
-		const auto universe = instance.as<nmpt<engine::core::Universe>>();
-		if (universe != nullptr) {
-			for (const auto& level : universe->getLevels()) {
-				levels.push_back(level.get());
-			}
-		}
-
-	} else if (instance.is<nmpt<engine::core::Level>>()) {
-		const auto level = instance.as<nmpt<engine::core::Level>>();
-		if (level != nullptr) {
-			levels.push_back(level.get());
-		}
-
-	} else if (instance.is<nmpt<Actor>>()) {
+	if (instance.is<nmpt<Actor>>()) {
 		const auto actor = instance.as<nmpt<Actor>>();
 		if (actor != nullptr) {
 			single = actor.get();
@@ -113,35 +98,20 @@ ref<const Vector<SceneHierarchyModel::row_type>> SceneHierarchyModel::State::col
 		}
 	}
 
-	if (not readClaimed(0u)) {
+	if (not readClaimed(claim, { levels.data(), levels.size() }, [this] { read(); })) {
 		return last != nullptr ? *last : empty;
 	}
 
 	return *last;
 }
 
-bool SceneHierarchyModel::State::readClaimed(const std::size_t index_) {
-	if (not claim || index_ >= levels.size()) {
-		read();
-		return true;
-	}
-
-	auto inner = false;
-	const auto next = [this, index_, &inner] { inner = readClaimed(index_ + 1u); };
-	return claim(reinterpret_cast<std::uintptr_t>(levels[index_]), next) && inner;
-}
-
 void SceneHierarchyModel::State::read() {
-	actors.clear();
 	if (single != nullptr) {
+		actors.clear();
 		actors.push_back(single);
 
 	} else {
-		for (const auto level : levels) {
-			for (const auto& actor : level->getActors()) {
-				actors.push_back(actor);
-			}
-		}
+		collectActors({ levels.data(), levels.size() }, actors);
 	}
 
 	last = std::addressof(rows.collect({ actors.data(), actors.size() }, expanded, editor.scene.selected.value()));
