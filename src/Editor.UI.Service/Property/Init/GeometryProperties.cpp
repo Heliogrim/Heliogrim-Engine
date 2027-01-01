@@ -216,7 +216,11 @@ namespace {
 		);
 		rows->addChild(uikit::makeFieldRow("Mesh", input));
 
-		const auto slots = uikit::makeForEach(
+		const auto slots = make_sptr<uikit::FilterColumn>();
+		/* A list has no gap of its own, its rows keep the one of the rows around them. */
+		slots->set<attr::FlexLayout::rowGap>(rows->get<attr::FlexLayout::rowGap>());
+		uikit::bindChildren(
+			*slots,
 			listOf(
 				target_->read<StaticGeometryComponent>(materialSlotCount) | map(
 					[](const u16 count_) {
@@ -233,8 +237,6 @@ namespace {
 				return makeMaterialSlot(context, index_);
 			}
 		);
-		/* A list has no gap of its own, its rows keep the one of the rows around them. */
-		slots->set<attr::FlexLayout::rowGap>(rows->get<attr::FlexLayout::rowGap>());
 		rows->addChild(slots);
 
 		return rows;

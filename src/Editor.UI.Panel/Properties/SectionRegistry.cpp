@@ -4,6 +4,7 @@
 
 import Editor.UI;
 import Editor.UI.Service;
+import Engine.Common;
 import std;
 
 using namespace hg::editor::ui;
@@ -45,6 +46,14 @@ u32 SectionRegistry::resetAll(ref<const engine::acs::ComponentKey> asked_) {
 		}
 	}
 	return written;
+}
+
+void SectionRegistry::forEach(FnRef<void(ref<LiveSection>)> visit_) {
+	for (auto& live : _sections) {
+		if (not live.section.expired()) {
+			visit_(live);
+		}
+	}
 }
 
 bool SectionRegistry::hasTransform() const {

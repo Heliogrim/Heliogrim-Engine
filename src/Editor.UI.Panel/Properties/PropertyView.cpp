@@ -167,7 +167,7 @@ namespace {
 
 		/**/
 
-		auto content = make_sptr<uikit::VerticalLayout>();
+		auto content = make_sptr<uikit::FilterColumn>();
 		content->set<attr::FlexLayout::rowGap>(0.F);
 		content->set<attr::BoxLayout::widthGrow>(1.F);
 		const auto target = make_sptr<service::PropertyTarget>(
@@ -179,18 +179,21 @@ namespace {
 		/* The key whose state the folds show, a toggle is stored under it. */
 		const auto shown = make_sptr<FoldKey>(foldKeyOf(section_.value()));
 		auto advanced = Opt<sptr<Collapse>> {};
+		auto advancedContent = sptr<uikit::FilterColumn> {};
 		if (property->advanced != None) {
 			const auto& fold = advanced.emplace(
 				makeAdvancedFold(property->advanced->count, property->advanced->hint)
 			);
-			fold->setContent(property->advanced->view(context));
+			advancedContent = Cast<uikit::FilterColumn>(property->advanced->view(context));
+			if (advancedContent == nullptr) { ::hg::panic("makeSectionView: Advanced view is no filter column."); }
+			fold->setContent(advancedContent);
 			fold->onToggle = [registry = registry_, shown](const bool collapsed_) {
 				registry->folds().set(advancedKeyOf(*shown), collapsed_);
 			};
 			content->addChild(clone(fold));
 		}
 
-		section->setContent(::hg::move(content));
+		section->setContent(content);
 		section->onToggle = [registry = registry_, shown](const bool collapsed_) {
 			registry->folds().set(*shown, collapsed_);
 		};
@@ -229,6 +232,8 @@ namespace {
 			LiveSection {
 				.section = section,
 				.advanced = advanced.value_or(nullptr),
+				.content = content,
+				.advancedContent = advancedContent,
 				.key = shown,
 				.target = target
 			}

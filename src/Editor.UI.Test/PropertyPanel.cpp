@@ -2942,7 +2942,7 @@ namespace hg::test {
 		}
 
 		sptr<Widget> emptyView(ref<const eui::service::PropertyContext>) {
-			return make_sptr<uikit::VerticalLayout>();
+			return eui::service::makeRows();
 		}
 
 		bool isLocalLight(eui::service::Property::selector_fn_arg data_) {
