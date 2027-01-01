@@ -4,6 +4,7 @@
 #include "LiveSection.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.ACS;
 import Engine.Common;
 import std;
 #endif
@@ -21,9 +22,9 @@ namespace hg::editor::ui {
 		/* Of the live sections, both folds, which are remembered as if the user had toggled them. */
 		void setAllCollapsed(const bool collapsed_);
 
-		/* Of the live sections, shown or not; returns the number of fields written. */
-		/* Settle open edits first, else a later commit writes over the default. */
-		u32 resetAll();
+		/* Of the live sections of the asked subject, shown or not; returns the number of fields written. */
+		/* An actor includes its components. Settle open edits first, else a later commit writes over the default. */
+		u32 resetAll(ref<const engine::acs::ComponentKey> asked_);
 
 	public:
 		[[nodiscard]] bool hasTransform() const;

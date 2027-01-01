@@ -8,6 +8,7 @@ import Engine.Reflow.Uikit;
 
 namespace hg::editor::ui {
 	class PropertyModel;
+	struct HeadMenu;
 	class PropertyView;
 }
 
@@ -32,6 +33,8 @@ namespace hg::editor::ui {
 		ref<EditorUiModel> _editor;
 
 		SharedPtr<PropertyModel> _model;
+		/* Held weakly by what the button, the menu and the dialog do. */
+		SharedPtr<HeadMenu> _more;
 		UniquePtr<PropertyView> _view;
 
 	public:

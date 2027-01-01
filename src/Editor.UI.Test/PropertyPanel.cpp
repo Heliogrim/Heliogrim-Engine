@@ -772,7 +772,9 @@ namespace hg::test {
 		}
 
 		[[nodiscard]] u32 resetAll() const {
-			return controller->getView().sections->resetAll();
+			auto shown = engine::acs::ComponentKey {};
+			EXPECT_TRUE(controller->getModel().shown().read(shown));
+			return controller->getView().sections->resetAll(shown);
 		}
 	};
 
@@ -1184,8 +1186,10 @@ namespace hg::test {
 		ASSERT_NE(ide, nullptr);
 		auto button = sptr<uikit::ActionButton> {};
 		for (const auto& child : *ide->parent()->children()) {
+			/* The lock follows the IDE button */
 			if (const auto other = Cast<uikit::ActionButton>(child); other != nullptr && other != ide) {
 				button = other;
+				break;
 			}
 		}
 		ASSERT_NE(button, nullptr);
@@ -1313,10 +1317,10 @@ namespace hg::test {
 		);
 		const auto& ide = ideButton()->getLayoutState();
 		EXPECT_LE(typeLayout.layoutOffset.x + typeLayout.layoutSize.x, ide.layoutOffset.x);
-		/* The lock button is the rightmost one. */
+		/* The lock button and then the "more" button end the row. */
 		EXPECT_FLOAT_EQ(
 			ide.layoutOffset.x + ide.layoutSize.x,
-			320.F - t.size.headPadRight - t.size.iconButton - t.size.headButtonGap
+			320.F - t.size.headPadRight - 2.F * (t.size.iconButton + t.size.headButtonGap)
 		);
 
 		const auto container = controller->getView().container.lock();
@@ -1951,6 +1955,406 @@ namespace hg::test {
 		EXPECT_EQ(input->value(), 3.0);
 		type(*input, "8");
 		EXPECT_EQ(placeOf(pair.second), 8.F);
+	}
+
+	class MoreMenu :
+		public FoldMemory {
+	protected:
+		void SetUp() override {
+			FoldMemory::SetUp();
+			showThemed();
+			WindowManager::get()->registerWindow(host->window);
+		}
+
+		void TearDown() override {
+			WindowManager::get()->unregisterWindow(host->window.get());
+			FoldMemory::TearDown();
+		}
+
+		void settle() {
+			host->tick(std::chrono::milliseconds { 300 });
+			host->tick();
+			host->tick();
+			host->reflow();
+		}
+
+		void press(ref<const sptr<Widget>> widget_) {
+			ASSERT_NE(widget_, nullptr);
+			host->reflow();
+			pressAt(*host, middleOf(widget_));
+			settle();
+		}
+
+		void key(const u32 key_) {
+			WindowManager::get()->route(host->window, engine::input::event::KeyboardEvent { key_, true, 0u });
+			settle();
+		}
+
+		/* The last button of the head. */
+		[[nodiscard]] sptr<uikit::ActionButton> more() const {
+			const auto ide = ideButton();
+			auto result = sptr<uikit::ActionButton> {};
+			if (ide != nullptr) {
+				for (const auto& child : *ide->parent()->children()) {
+					if (const auto button = Cast<uikit::ActionButton>(child); button != nullptr) {
+						result = button;
+					}
+				}
+			}
+			return result;
+		}
+
+		void pick(const std::string_view title_) {
+			press(more());
+			press(rowOf(findText(host->window, title_)));
+		}
+
+		/* The label of a button of the dialog, the menu is closed by then. */
+		[[nodiscard]] sptr<Widget> dialogButton(const u32 idx_) const {
+			return findText(host->window, idx_ == 0u ? "Cancel" : "Reset all");
+		}
+
+		void confirm() {
+			press(dialogButton(1u));
+		}
+
+		/* The click of the base unregisters the window, which this fixture keeps registered. */
+		void click(ref<const sptr<Widget>> fold_) {
+			press(childOf(fold_, 0));
+		}
+
+		[[nodiscard]] static bool hasDialog() {
+			return WindowManager::get()->activeModal().has_value();
+		}
+
+		[[nodiscard]] bool hasMenu() const {
+			return WindowManager::get()->hasOpenPopup(host->window.get());
+		}
+
+		[[nodiscard]] static VolatileActor<> scaledActor(const f32 scale_) {
+			auto actor = spawnActor<HierarchyComponent, CameraComponent>();
+			const auto component = componentsOf(actor)[0];
+			auto next = component->getLocalTransform();
+			next.scale().setX(scale_);
+			component->setLocalTransform(next);
+			return actor;
+		}
+
+		[[nodiscard]] static math::vec3 scaleOf(ref<const VolatileActor<>> actor_) {
+			return componentsOf(actor_)[0]->getLocalTransform().scale();
+		}
+
+		[[nodiscard]] static std::string resetText(const std::string_view name_, const std::string_view tail_) {
+			return std::format(
+				"Every property of \"{}\" that has a default returns to it{}. This cannot be undone.",
+				name_,
+				tail_
+			);
+		}
+	};
+
+	TEST_F(MoreMenu, OpensBelowItsButton) {
+		const auto actor = spawnActor<HierarchyComponent>();
+		select(actor);
+		ASSERT_NE(more(), nullptr);
+		press(more());
+		ASSERT_TRUE(hasMenu());
+
+		auto titles = Titles {};
+		auto destructive = std::vector<bool> {};
+		auto top = 0.F;
+		for (const auto& widget : widgetsOf(host->window)) {
+			if (Cast<eui::MenuItem>(widget) == nullptr) {
+				continue;
+			}
+
+			const auto normal = textOf(widget, "[MenuItem] > title");
+			const auto danger = textOf(widget, "[MenuItem] > title-danger");
+			const auto title = normal != nullptr ? normal : danger;
+			ASSERT_NE(title, nullptr);
+			titles.emplace_back(title->getText());
+			destructive.push_back(danger != nullptr);
+			top = top == 0.F ? widget->getLayoutState().layoutOffset.y : top;
+		}
+		EXPECT_EQ(titles, (Titles { "Expand all", "Collapse all", "Reset all" }));
+		EXPECT_EQ(destructive, (std::vector { false, false, true }));
+		const auto& button = more()->getLayoutState();
+		EXPECT_GE(top, button.layoutOffset.y + button.layoutSize.y);
+
+		key(engine::input::key::escape);
+		EXPECT_FALSE(hasMenu());
+		EXPECT_EQ(host->window->getFocusTarget(), more());
+
+		/* A second click closes it. */
+		press(more());
+		ASSERT_TRUE(hasMenu());
+		press(more());
+		EXPECT_FALSE(hasMenu());
+	}
+
+	TEST_F(MoreMenu, CollapseAllIsRemembered) {
+		const auto first = spawnActor<HierarchyComponent, PointLightComponent>();
+		const auto second = spawnActor<HierarchyComponent, PointLightComponent>();
+		select(first);
+
+		pick("Collapse all");
+		EXPECT_FALSE(hasMenu());
+		select(second);
+
+		EXPECT_EQ(closed(), (std::vector { true, true, true, true }));
+	}
+
+	TEST_F(MoreMenu, ExpandAllOpensAdvanced) {
+		const auto actor = spawnActor<HierarchyComponent, CameraComponent>();
+		select(actor);
+		click(cameraSection());
+		ASSERT_TRUE(isClosed(cameraSection()));
+
+		pick("Expand all");
+
+		EXPECT_FALSE(isClosed(cameraSection()));
+		EXPECT_FALSE(isClosed(advancedOf(cameraSection())));
+	}
+
+	TEST_F(MoreMenu, ResetAllAsksFirst) {
+		const auto actor = scaledActor(2.F);
+		actor->setLabel(ActorLabel { .text = "Lamp" });
+		select(actor);
+
+		pick("Reset all");
+
+		EXPECT_TRUE(hasDialog());
+		EXPECT_FALSE(hasMenu());
+		EXPECT_NE(findText(host->window, "Reset all?"), nullptr);
+		EXPECT_NE(findText(host->window, resetText("Lamp", ", including its transform")), nullptr);
+		EXPECT_EQ(scaleOf(actor).x, 2.F);
+		EXPECT_NE(findText(host->window->getFocusTarget(), "Cancel"), nullptr);
+	}
+
+	TEST_F(MoreMenu, ResetAllNamesAComponentWithoutTransform) {
+		properties = make_sptr<eui::service::PropertyService>();
+		properties->registerProperty(
+			{ .debugName = "camera", .section = "Camera", .selector = CameraComponent::typeId, .view = &emptyView }
+		);
+		WindowManager::get()->unregisterWindow(host->window.get());
+		host.reset();
+		controller = eui::makeProperty({ .editorUiModel = model, .service = properties });
+		host.emplace();
+		host->resize(math::vec2 { 320.F, 2000.F });
+		showThemed();
+		WindowManager::get()->registerWindow(host->window);
+
+		const auto actor = spawnActor<HierarchyComponent, CameraComponent>();
+		model.scene.selected.set(eui::service::keyOf(nmpt<HierarchyComponent> { componentsOf(actor)[1] }));
+		settle();
+
+		pick("Reset all");
+
+		EXPECT_NE(findText(host->window, resetText("Camera", "")), nullptr);
+	}
+
+	TEST_F(MoreMenu, ResetAllResetsOnlyTheShownComponent) {
+		const auto actor = spawnActor<HierarchyComponent, HierarchyComponent>();
+		for (const auto& component : componentsOf(actor)) {
+			auto next = component->getLocalTransform();
+			next.scale().setX(2.F);
+			component->setLocalTransform(next);
+		}
+		model.scene.selected.set(eui::service::keyOf(nmpt<HierarchyComponent> { componentsOf(actor)[1] }));
+		settle();
+
+		pick("Reset all");
+		confirm();
+
+		EXPECT_EQ(componentsOf(actor)[1]->getLocalTransform().scale().x, 1.F);
+		EXPECT_EQ(scaleOf(actor).x, 2.F);
+	}
+
+	TEST_F(MoreMenu, CancelChangesNothing) {
+		const auto actor = scaledActor(2.F);
+		select(actor);
+		pick("Reset all");
+		ASSERT_TRUE(hasDialog());
+
+		press(dialogButton(0u));
+
+		EXPECT_FALSE(hasDialog());
+		EXPECT_EQ(scaleOf(actor).x, 2.F);
+		EXPECT_EQ(host->window->getFocusTarget(), more());
+	}
+
+	TEST_F(MoreMenu, EnterChangesNothing) {
+		const auto actor = scaledActor(2.F);
+		select(actor);
+		pick("Reset all");
+		ASSERT_TRUE(hasDialog());
+
+		key(engine::input::key::enter);
+
+		EXPECT_FALSE(hasDialog());
+		EXPECT_EQ(scaleOf(actor).x, 2.F);
+		EXPECT_EQ(host->window->getFocusTarget(), more());
+	}
+
+	TEST_F(MoreMenu, ResetIsForTheAskedObject) {
+		const auto asked = scaledActor(2.F);
+		const auto other = scaledActor(3.F);
+		select(asked);
+		pick("Reset all");
+		ASSERT_TRUE(hasDialog());
+
+		select(other);
+		confirm();
+
+		EXPECT_FALSE(hasDialog());
+		EXPECT_EQ(scaleOf(asked).x, 2.F);
+		EXPECT_EQ(scaleOf(other).x, 3.F);
+	}
+
+	/* The sections follow the subject a tick later, until then they still write to the one before. */
+	TEST_F(MoreMenu, ResetReachesNoSectionOfAnotherObject) {
+		const auto asked = scaledActor(2.F);
+		const auto other = scaledActor(3.F);
+		select(asked);
+		pick("Reset all");
+		ASSERT_TRUE(hasDialog());
+
+		select(other);
+		controller->getModel().show(eui::service::keyOf(nmpt<Actor> { asked.get() }), controller->getView().main);
+		confirm();
+
+		EXPECT_EQ(scaleOf(other).x, 3.F);
+	}
+
+	TEST_F(MoreMenu, ConfirmReachesClosedFolds) {
+		const auto actor = scaledActor(2.F);
+		const auto camera = static_cast<ptr<CameraComponent>>(componentsOf(actor)[1]);
+		const auto locked = camera->isAspectLocked();
+		select(actor);
+		click(cameraSection());
+		camera->lockAspectRatio(not locked);
+
+		pick("Reset all");
+		confirm();
+
+		EXPECT_EQ(scaleOf(actor).x, 1.F);
+		EXPECT_EQ(camera->isAspectLocked(), locked);
+		EXPECT_TRUE(isClosed(cameraSection()));
+		EXPECT_TRUE(isClosed(advancedOf(cameraSection())));
+	}
+
+	TEST_F(MoreMenu, TypedTextIsResetToo) {
+		const auto actor = scaledActor(2.F);
+		select(actor);
+		const auto scale = Cast<uikit::InputVec>(inputOf(sections()[1], "Scale"));
+		ASSERT_NE(scale, nullptr);
+		press(scale->axis(0u));
+		scale->axis(0u)->setEditText("5");
+
+		pick("Reset all");
+		ASSERT_TRUE(hasDialog());
+		EXPECT_EQ(scaleOf(actor).x, 5.F);
+		confirm();
+
+		EXPECT_EQ(scaleOf(actor).x, 1.F);
+		EXPECT_EQ(scaleOf(actor).y, 1.F);
+		EXPECT_EQ(scaleOf(actor).z, 1.F);
+	}
+
+	TEST_F(MoreMenu, ResetOfADeletedActorWritesNothing) {
+		const auto other = scaledActor(3.F);
+		{
+			const auto asked = scaledActor(2.F);
+			select(asked);
+			pick("Reset all");
+			ASSERT_TRUE(hasDialog());
+		}
+		confirm();
+
+		EXPECT_FALSE(hasDialog());
+		EXPECT_EQ(scaleOf(other).x, 3.F);
+	}
+
+	TEST_F(MoreMenu, FocusReturnsToTheButtonAfterAReset) {
+		const auto actor = scaledActor(2.F);
+		select(actor);
+		pick("Reset all");
+		confirm();
+
+		EXPECT_EQ(host->window->getFocusTarget(), more());
+	}
+
+	TEST_F(MoreMenu, ResetReachesTheLockedActorNotTheSelectedOne) {
+		const auto locked = scaledActor(2.F);
+		const auto selected = scaledActor(3.F);
+		select(locked);
+		controller->getModel().setLocked(true, model.scene.selected, controller->getView().main);
+		select(selected);
+
+		pick("Reset all");
+		confirm();
+
+		EXPECT_EQ(scaleOf(locked).x, 1.F);
+		EXPECT_EQ(scaleOf(selected).x, 3.F);
+	}
+
+	TEST_F(MoreMenu, ResetByKeyboardAlone) {
+		const auto actor = scaledActor(2.F);
+		select(actor);
+
+		for (auto i = 0; i < 64 && host->window->getFocusTarget() != more(); ++i) {
+			key(engine::input::key::tab);
+		}
+		ASSERT_EQ(host->window->getFocusTarget(), more());
+		key(engine::input::key::enter);
+		ASSERT_TRUE(hasMenu());
+
+		/* The menu keeps the focus, the arrows move its highlight. */
+		const auto row = Cast<eui::MenuItem>(rowOf(findText(host->window, "Reset all")));
+		ASSERT_NE(row, nullptr);
+		for (auto i = 0; i < 8 && not row->isHighlighted(); ++i) {
+			key(engine::input::key::down);
+		}
+		ASSERT_TRUE(row->isHighlighted());
+		key(engine::input::key::enter);
+		ASSERT_TRUE(hasDialog());
+
+		auto button = dialogButton(1u);
+		while (button != nullptr && Cast<uikit::ActionButton>(button) == nullptr) {
+			button = button->parent();
+		}
+		ASSERT_NE(button, nullptr);
+		for (auto i = 0; i < 8 && host->window->getFocusTarget() != button; ++i) {
+			key(engine::input::key::tab);
+		}
+		ASSERT_EQ(host->window->getFocusTarget(), button);
+		key(engine::input::key::enter);
+
+		EXPECT_FALSE(hasDialog());
+		EXPECT_EQ(scaleOf(actor).x, 1.F);
+	}
+
+	TEST_F(MoreMenu, ClosingThePanelClosesMenuAndDialog) {
+		const auto actor = scaledActor(2.F);
+		select(actor);
+		press(more());
+		ASSERT_TRUE(hasMenu());
+
+		controller.reset();
+		settle();
+		EXPECT_FALSE(hasMenu());
+
+		controller = eui::makeProperty({ .editorUiModel = model, .service = properties });
+		showThemed();
+		select(actor);
+		pick("Reset all");
+		ASSERT_TRUE(hasDialog());
+
+		controller.reset();
+		settle();
+
+		EXPECT_FALSE(hasDialog());
+		EXPECT_EQ(scaleOf(actor).x, 2.F);
 	}
 
 	/**/
