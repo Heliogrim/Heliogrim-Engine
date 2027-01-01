@@ -130,6 +130,9 @@ void ComponentTree::build() {
 	_tree->_generateFromData = [this](ref<const ComponentTreeItem> item_) { return makeRowContent(item_); };
 	_tree->onActivate = [this](ref<const ComponentTreeItem> item_) { pick(item_.key); };
 
+	/* Mounted before the first items, a new popup puts the focus on it. */
+	_column->addChild(_search);
+
 	_gap = uikit::makeSpacer(Names::componentTreeGap);
 
 	auto empty = make_sptr<uikit::Text>(ReflowClassList { Names::componentTreeEmpty }, nullptr);

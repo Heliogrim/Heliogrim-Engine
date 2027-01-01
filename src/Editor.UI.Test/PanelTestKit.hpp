@@ -123,13 +123,21 @@ namespace hg::test {
 	}
 
 	/* A press and a release at the position, in a window the caller has registered. */
-	inline void pressAt(ref<FieldHost> host_, const math::ivec2 at_, const u32 button_ = 1u) {
+	inline void pressAt(
+		ref<const sptr<engine::reflow::Window>> window_,
+		const math::ivec2 at_,
+		const u32 button_ = 1u
+	) {
 		for (const auto down : { true, false }) {
 			::hg::discard = engine::reflow::WindowManager::get()->route(
-				host_.window,
+				window_,
 				engine::input::event::MouseButtonEvent { at_, button_, down, 0u }
 			);
 		}
+	}
+
+	inline void pressAt(ref<FieldHost> host_, const math::ivec2 at_, const u32 button_ = 1u) {
+		pressAt(host_.window, at_, button_);
 	}
 
 	/* The same, with the window of the host registered for the click only. */
@@ -246,6 +254,18 @@ namespace hg::test {
 			provider->setChild(controller->getView().main);
 			provider->setProviderThemes(::hg::move(themes));
 			provider->cascadeContextChange(false);
+		}
+
+		/* A themed window of 400 which stays registered, so popups can open. */
+		void showRegistered(const f32 height_) {
+			/* Popups take the themes of the window, not those of a ThemeProvider in it. */
+			auto themes = Vector<engine::reflow::theming::Theme> {};
+			themes.emplace_back(eui::makeEditorTheme({}));
+			host->window->setProviderThemes(::hg::move(themes));
+			host->window->cascadeContextChange(false);
+			host->resize(math::vec2 { 400.F, height_ });
+			showThemed();
+			engine::reflow::WindowManager::get()->registerWindow(host->window);
 		}
 
 		/* Null while the head is hidden. */

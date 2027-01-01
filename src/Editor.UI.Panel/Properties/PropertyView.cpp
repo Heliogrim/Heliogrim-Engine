@@ -52,16 +52,7 @@ PropertyView::PropertyView(
 
 UniquePtr<PropertyView> editor::ui::makePropertyView(
 	ref<PropertyController> controller_,
-	sptr<PropertySectionList> sections_,
-	Source<String> name_,
-	Source<String> type_,
-	Source<bool> locked_,
-	std::function<void(ref<const sptr<Widget>>)> toggleLock_,
-	std::function<void(ref<const sptr<Widget>>)> openMore_,
-	Source<Vector<PropertyComponent>> components_,
-	Source<engine::acs::ComponentKey> shown_,
-	std::function<void(ref<const engine::acs::ComponentKey>, ref<const sptr<Widget>>)> show_,
-	wptr<uikit::TooltipService> tooltips_
+	PropertyViewOptions options_
 ) {
 
 	const auto container = make_sptr<uikit::VScrollBox>();
@@ -71,9 +62,9 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 	auto registry = make_sptr<SectionRegistry>();
 	uikit::bindChildren(
 		*container,
-		::hg::move(sections_),
+		::hg::move(options_.sections),
 		/* Shared with the sections, which may outlive the controller. */
-		[tooltips = tooltips_, registry](
+		[tooltips = options_.tooltips, registry](
 		ref<const PropertySectionKey> key_,
 		ref<const sptr<Signal<PropertySection>>> section_
 	) {
@@ -90,29 +81,36 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 	column->set<attr::FlexLayout::rowGap>(0.F);
 	/* Weak, the panel holds the button which holds this. */
 	auto actions = HeadActions {
-		.toggleLock = [toggle = ::hg::move(toggleLock_), weak = std::weak_ptr { card }]() {
+		.toggleLock = [toggle = ::hg::move(options_.toggleLock), weak = std::weak_ptr { card }]() {
 			if (const auto panel = weak.lock(); panel != nullptr) {
 				toggle(panel);
 			}
 		},
-		.openMore = ::hg::move(openMore_)
+		.openMore = ::hg::move(options_.openMore)
 	};
 	auto chips = ComponentChipsOptions {
-		.components = ::hg::move(components_),
-		.shown = shown_,
-		.actorName = name_,
-		.actorKey = shown_ | map(&service::actorKeyOf),
-		.onShow = [show = ::hg::move(show_), weak = std::weak_ptr { card }](ref<const engine::acs::ComponentKey> key_) {
+		.components = ::hg::move(options_.components),
+		.shown = options_.shown,
+		.actorName = options_.name,
+		.actorKey = options_.shown | map(&service::actorKeyOf),
+		.onShow = [show = ::hg::move(options_.show), weak = std::weak_ptr { card }](ref<const engine::acs::ComponentKey> key_) {
 			if (const auto panel = weak.lock(); panel != nullptr) {
 				show(key_, panel);
 			}
 		},
-		.tooltips = tooltips_
+		.openTree = ::hg::move(options_.openTree),
+		.tooltips = options_.tooltips
 	};
 	column->addChild(
-		makePropertyHead(name_, ::hg::move(type_), locked_, ::hg::move(actions), ::hg::move(tooltips_))
+		makePropertyHead(
+			options_.name,
+			::hg::move(options_.type),
+			options_.locked,
+			::hg::move(actions),
+			::hg::move(options_.tooltips)
+		)
 	);
-	column->addChild(makeLockBar(::hg::move(locked_), ::hg::move(name_)));
+	column->addChild(makeLockBar(::hg::move(options_.locked), ::hg::move(options_.name)));
 	column->addChild(makeComponentChips(::hg::move(chips)));
 	column->addChild(clone(container));
 	card->addChild(::hg::move(column));

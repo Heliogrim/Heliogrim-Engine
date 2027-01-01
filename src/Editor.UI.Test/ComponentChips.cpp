@@ -3,6 +3,8 @@
 /**/
 
 #include <Editor.UI/Widget/ClickChip.hpp>
+#include <Editor.UI.Panel/Properties/ComponentTree.hpp>
+#include <Editor.UI.Panel/Properties/ComponentTreePopup.hpp>
 #include <Editor.UI.Panel/Properties/PropertyComponent.hpp>
 #include <Engine.Common/__macro.hpp>
 
@@ -87,6 +89,64 @@ namespace hg::test {
 		void click(ref<const sptr<Widget>> widget_) {
 			clickAt(*host, middleOf(widget_));
 			settle();
+		}
+
+		/* The chips of the pair with the second component folded, in a themed window which stays registered. */
+		[[nodiscard]] std::vector<sptr<eui::ClickChip>> showFolded() {
+			showRegistered(1200.F);
+
+			pair->first->setLabel(ComponentLabel { .text = "Alpha" });
+			pair->second->setLabel(ComponentLabel { .text = "Beta" });
+			show(pair->actor);
+
+			/* Wider than the row, it can only fold. */
+			auto result = chips();
+			result[3]->set<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, 500.F });
+			settle();
+			return result;
+		}
+
+		void press(ref<const sptr<Widget>> widget_) {
+			pressAt(*host, middleOf(widget_));
+			settle();
+		}
+
+		[[nodiscard]] bool treeOpen() const {
+			return WindowManager::get()->hasOpenPopup(host->window.get());
+		}
+
+		/* The open tree. Not to be held over the death of the popup. */
+		[[nodiscard]] sptr<Widget> openTree() const {
+			const auto search = [](const auto& self_, ref<const sptr<Widget>> root_) -> sptr<Widget> {
+				if (Cast<eui::ComponentTree>(root_) != nullptr) {
+					return root_;
+				}
+
+				for (const auto& child : *root_->children()) {
+					if (auto found = self_(self_, child); found != nullptr) {
+						return found;
+					}
+				}
+				return nullptr;
+			};
+			return treeOpen() ? search(search, host->window->layers().back()->host.lock()) : nullptr;
+		}
+
+		void expectInsideWindow(ref<const sptr<Widget>> widget_) const {
+			ASSERT_NE(widget_, nullptr);
+			const auto& state = widget_->getLayoutState();
+			const auto size = host->window->getClientSize();
+			EXPECT_GT(state.layoutSize.x, 0.F);
+			EXPECT_GT(state.layoutSize.y, 0.F);
+			EXPECT_GE(state.layoutOffset.x, 0.F);
+			EXPECT_GE(state.layoutOffset.y, 0.F);
+			EXPECT_LE(state.layoutOffset.x + state.layoutSize.x, size.x);
+			EXPECT_LE(state.layoutOffset.y + state.layoutSize.y, size.y);
+		}
+
+		/* The text of the open tree's row, null without one. Not to be held over the death of the popup. */
+		[[nodiscard]] sptr<Widget> treeRow(ref<const String> label_) const {
+			return treeOpen() ? findText(host->window->layers().back()->host.lock(), label_) : nullptr;
 		}
 	};
 
@@ -210,6 +270,20 @@ namespace hg::test {
 			host->tick(std::chrono::milliseconds { 250 });
 		}
 		EXPECT_EQ(allocations() - before, 0uz);
+
+		const auto all = showFolded();
+		pair->first->setLabel(ComponentLabel { .text = "A component with a long name" });
+		press(all.back());
+		ASSERT_TRUE(treeOpen());
+		for (auto i = 0; i < 4; ++i) {
+			host->tick(std::chrono::milliseconds { 250 });
+		}
+
+		const auto open = allocations();
+		for (auto i = 0; i < 20; ++i) {
+			host->tick(std::chrono::milliseconds { 250 });
+		}
+		EXPECT_EQ(allocations() - open, 0uz);
 	}
 
 	TEST_F(ComponentChips, AddSaysWhy) {
@@ -327,5 +401,249 @@ namespace hg::test {
 		settle();
 		ASSERT_TRUE(all[2]->state().isVisible());
 		EXPECT_FALSE(isOn(all.back()));
+	}
+
+	TEST_F(ComponentChips, PickInTheTreeShowsIt) {
+		const auto all = showFolded();
+		const auto whole = sections().size();
+
+		press(all.back());
+		ASSERT_TRUE(treeOpen());
+
+		const auto& manager = WindowManager::get();
+		::hg::discard = manager->route(host->window, input::event::TextInputEvent { String { "Beta" }, false });
+		settle();
+		::hg::discard = manager->route(host->window, input::event::KeyboardEvent { input::key::enter, true, 0u });
+		settle();
+
+		EXPECT_FALSE(treeOpen());
+		EXPECT_LT(sections().size(), whole);
+		EXPECT_TRUE(isOn(all.back()));
+		EXPECT_EQ(host->window->getFocusTarget(), all.back());
+	}
+
+	TEST_F(ComponentChips, ClickInTheTreeShowsIt) {
+		const auto all = showFolded();
+		const auto whole = sections().size();
+
+		press(all.back());
+		ASSERT_NE(treeRow(all[3]->label()), nullptr);
+		/* The row and a section header below the popup share this position. */
+		const auto row = treeRow(all[3]->label())->parent();
+		auto below = sptr<Widget> {};
+		auto at = middleOf(row);
+		for (const auto& section : sections()) {
+			const auto& header = childOf(section, 0)->getLayoutState();
+			const auto top = std::max(header.layoutOffset.y, row->getLayoutState().layoutOffset.y);
+			const auto bottom = std::min(
+				header.layoutOffset.y + header.layoutSize.y,
+				row->getLayoutState().layoutOffset.y + row->getLayoutState().layoutSize.y
+			);
+			if (bottom - top >= 2.F) {
+				below = section;
+				at.y = static_cast<s32>((top + bottom) / 2.F);
+				break;
+			}
+		}
+		ASSERT_NE(below, nullptr);
+		ASSERT_FALSE(Cast<eui::Collapse>(below)->isCollapsed());
+		pressAt(*host, at);
+		settle();
+
+		EXPECT_FALSE(treeOpen());
+		EXPECT_FALSE(Cast<eui::Collapse>(below)->isCollapsed());
+		EXPECT_LT(sections().size(), whole);
+		/* A click which fell through to a chip would show that one. */
+		EXPECT_TRUE(isOn(all.back()));
+		EXPECT_EQ(host->window->getFocusTarget(), all.back());
+	}
+
+	TEST_F(ComponentChips, LongTreeScrollsInsideTheWindow) {
+		for (auto i = 0; i < 56; ++i) {
+			::hg::discard = pair->actor->addComponent<HierarchyComponent>();
+		}
+		auto& last = pair->actor->addComponent<HierarchyComponent>().value();
+		last.setLabel(ComponentLabel { .text = "Omega" });
+		const auto all = showFolded();
+		const auto whole = sections().size();
+		press(all.back());
+		ASSERT_TRUE(treeOpen());
+
+		const auto tree = openTree();
+		expectInsideWindow(tree);
+
+		/* The scrolled body below the search field. */
+		const auto body = childOf(childOf(childOf(childOf(tree, 0), 1), 0), 2);
+		ASSERT_NE(body, nullptr);
+		const auto bottomOf = [](ref<const sptr<Widget>> widget_) {
+			return widget_->getLayoutState().layoutOffset.y + widget_->getLayoutState().layoutSize.y;
+		};
+		/* A labelled component is named with its type. */
+		const auto omega = "Omega \u00B7 Hierarchy";
+		ASSERT_NE(treeRow(omega), nullptr);
+		/* The content is higher than the view. */
+		EXPECT_GT(bottomOf(treeRow(omega)), bottomOf(body));
+
+		const auto key = [&](const auto key_) {
+			::hg::discard = WindowManager::get()->route(
+				host->window,
+				input::event::KeyboardEvent { key_, true, 0u }
+			);
+			settle();
+		};
+		/* Further than there are rows, the highlight stops at the last one. */
+		for (auto i = 0; i < 70; ++i) {
+			key(input::key::down);
+		}
+
+		const auto row = treeRow(omega);
+		ASSERT_NE(row, nullptr);
+		EXPECT_GE(row->getLayoutState().layoutOffset.y, body->getLayoutState().layoutOffset.y);
+		EXPECT_LE(bottomOf(row), bottomOf(body));
+
+		key(input::key::enter);
+		EXPECT_FALSE(treeOpen());
+		EXPECT_LT(sections().size(), whole);
+	}
+
+	TEST_F(ComponentChips, TreeNearTheCornerStaysInsideTheWindow) {
+		const auto all = showFolded();
+
+		/* A small window with the row of chips at its bottom and right. */
+		auto sides = make_sptr<uikit::HorizontalLayout>();
+		auto left = make_sptr<uikit::Stack>();
+		left->set<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, 200.F });
+		left->set<attr::BoxLayout::widthShrink>(0.F);
+		sides->addChild(::hg::move(left));
+		auto column = make_sptr<uikit::VerticalLayout>();
+		auto above = make_sptr<uikit::Stack>();
+		above->set<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, 300.F });
+		above->set<attr::BoxLayout::heightShrink>(0.F);
+		column->addChild(::hg::move(above));
+		sides->addChild(column);
+		host->show(::hg::move(sides));
+		column->addChild(controller->getView().main);
+		host->resize(math::vec2 { 400.F, 400.F });
+		host->window->setClientSize(math::vec2 { 400.F, 400.F });
+		settle();
+
+		const auto& chip = all.back()->getLayoutState();
+		ASSERT_GT(chip.layoutOffset.x, 200.F);
+		ASSERT_GT(chip.layoutOffset.y, 300.F);
+
+		press(all.back());
+		ASSERT_TRUE(treeOpen());
+		expectInsideWindow(openTree());
+	}
+
+	TEST_F(ComponentChips, SecondClickClosesTheTree) {
+		const auto all = showFolded();
+		press(all.back());
+		ASSERT_TRUE(treeOpen());
+		press(all.back());
+		EXPECT_FALSE(treeOpen());
+	}
+
+	TEST_F(ComponentChips, TreePopupOpensAndClosesOnce) {
+		showRegistered(1200.F);
+		const auto anchor = controller->getView().main;
+		const auto state = make_sptr<eui::ComponentTreePopup>();
+
+		// Without a state, then below a chip without a window
+		eui::showComponentTree({}, eui::makeComponentTree(), anchor);
+		eui::showComponentTree(state, eui::makeComponentTree(), make_sptr<reflow::uikit::VerticalLayout>());
+		EXPECT_FALSE(treeOpen());
+		EXPECT_FALSE(eui::closeComponentTree(state));
+
+		eui::showComponentTree(state, eui::makeComponentTree(), anchor);
+		EXPECT_TRUE(treeOpen());
+		EXPECT_TRUE(eui::closeComponentTree(state));
+		EXPECT_FALSE(treeOpen());
+		EXPECT_FALSE(eui::closeComponentTree(state));
+	}
+
+	TEST_F(ComponentChips, TreeStaysForTheSameActor) {
+		const auto all = showFolded();
+		press(all.back());
+		ASSERT_TRUE(treeOpen());
+
+		model.scene.selected.set(eui::service::keyOf(nmpt<const HierarchyComponent> { pair->first }));
+		settle();
+		EXPECT_TRUE(treeOpen());
+		controller->getModel().setLocked(true, model.scene.selected, controller->getView().main);
+		settle();
+		EXPECT_TRUE(treeOpen());
+		controller->getModel().setLocked(false, model.scene.selected, controller->getView().main);
+		settle();
+		EXPECT_TRUE(treeOpen());
+
+		auto other = spawnActor<HierarchyComponent>();
+		show(other);
+		EXPECT_FALSE(treeOpen());
+	}
+
+	TEST_F(ComponentChips, TreeClosesWithTheActor) {
+		const auto all = showFolded();
+		press(all.back());
+		ASSERT_TRUE(treeOpen());
+
+		pair->actor.reset();
+		host->tick(std::chrono::milliseconds { 300 });
+		settle();
+
+		EXPECT_FALSE(treeOpen());
+	}
+
+	TEST_F(ComponentChips, TreeFollowsARemoval) {
+		const auto all = showFolded();
+		const auto first = all[2]->label();
+		const auto second = all[3]->label();
+		press(all.back());
+		ASSERT_NE(treeRow(second), nullptr);
+
+		pair->actor->destroyComponent(*pair->second);
+		host->tick(std::chrono::milliseconds { 300 });
+		settle();
+
+		/* "+N" went with the component, the tree stays where it opened. */
+		EXPECT_FALSE(all.back()->state().isVisible());
+		ASSERT_NE(treeRow(first), nullptr);
+		EXPECT_EQ(treeRow(second), nullptr);
+
+		pair->actor->destroyComponent(*pair->first);
+		const auto at = middleOf(treeRow(first));
+		pressAt(*host, at);
+		settle();
+
+		EXPECT_FALSE(treeOpen());
+		EXPECT_TRUE(isOn(chips()[0]));
+		EXPECT_EQ(host->window->getFocusTarget(), chips()[0]);
+	}
+
+	TEST_F(ComponentChips, EscapeAfterMoreWentFocusesTheActor) {
+		const auto all = showFolded();
+		press(all.back());
+
+		pair->actor->destroyComponent(*pair->second);
+		host->tick(std::chrono::milliseconds { 300 });
+		settle();
+		::hg::discard = WindowManager::get()->route(
+			host->window,
+			input::event::KeyboardEvent { input::key::escape, true, 0u }
+		);
+		settle();
+
+		EXPECT_FALSE(treeOpen());
+		EXPECT_EQ(host->window->getFocusTarget(), chips()[0]);
+	}
+
+	TEST_F(ComponentChips, TreeClosesWithTheController) {
+		const auto all = showFolded();
+		press(all.back());
+		ASSERT_TRUE(treeOpen());
+
+		controller.reset();
+
+		EXPECT_FALSE(treeOpen());
 	}
 }

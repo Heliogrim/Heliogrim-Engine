@@ -17,6 +17,7 @@
 #include <Engine.Reflow.Uikit/Molecule/Input/FieldLabel.hpp>
 #include <Engine.Reflow.Uikit/Molecule/Layout/Stack.hpp>
 
+#include "PanelTestKit.hpp"
 #include "WidgetLookup.hpp"
 
 import Editor.UI;
@@ -126,6 +127,150 @@ namespace hg::test {
 				mounted->tick();
 				mounted->router.registerWindow(mounted->window);
 				return mounted;
+			}
+
+			// The "+N" chip of a gallery section, and the chips folded behind it
+			struct Folded {
+				sptr<uikit::OverflowRow> row;
+				Vector<sptr<editor::ui::ClickChip>> chips;
+				sptr<editor::ui::ClickChip> more;
+
+			public:
+				[[nodiscard]] sptr<editor::ui::ClickChip> chip(const StringView label_) const {
+					const auto found = hg::FindIf(chips, [&](const auto& chip_) { return chip_->label() == label_; });
+					return found != chips.end() ? *found : nullptr;
+				}
+			};
+
+			[[nodiscard]] static Folded foldedOf(ref<const Vector<sptr<Widget>>> section_) {
+				auto result = Folded {};
+				for (const auto& row : allOf<uikit::OverflowRow>(section_)) {
+					if (row->hiddenCount() == 0u) {
+						continue;
+					}
+
+					auto parts = Vector<sptr<Widget>> {};
+					collect(row, parts);
+					result = { .row = row };
+					for (auto& chip : allOf<editor::ui::ClickChip>(parts)) {
+						if (chip->label().starts_with("+")) {
+							result.more = ::hg::move(chip);
+
+						} else if (chip->label() != "Add") {
+							result.chips.emplace_back(::hg::move(chip));
+						}
+					}
+				}
+				return result;
+			}
+
+			[[nodiscard]] static bool popupOpen(ref<const Mounted> mounted_) {
+				return WindowManager::get()->hasOpenPopup(mounted_.window.get());
+			}
+
+			[[nodiscard]] static sptr<Widget> popupText(ref<const Mounted> mounted_, const StringView text_) {
+				return popupOpen(mounted_) ? findText(mounted_.window->layers().back()->host.lock(), text_) : nullptr;
+			}
+
+			[[nodiscard]] static bool lit(ref<const sptr<editor::ui::ClickChip>> chip_) {
+				return static_cast<bool>(chip_->styleStates() & InteractiveStateFlagBits::eSelected);
+			}
+
+			// The name of the marked row of the open tree, empty without one
+			[[nodiscard]] static String marked(ref<const Mounted> mounted_) {
+				if (not popupOpen(mounted_)) {
+					return {};
+				}
+
+				auto parts = Vector<sptr<Widget>> {};
+				collect(mounted_.window->layers().back()->host.lock(), parts);
+				const auto fields = allOf<uikit::SearchField>(parts);
+				if (fields.empty()) {
+					return {};
+				}
+
+				const auto view = std::static_pointer_cast<editor::ui::ComponentTree::tree_type>(
+					fields.front()->parent()->children()->back()
+				);
+				const auto cursor = view->cursor();
+				return cursor ? cursor->label : String {};
+			}
+
+			// Opens the tree of the folded row in the section, picks from it and closes it again
+			void checkSampleTree(
+				const StringView section_,
+				ref<const Vector<String>> names_,
+				const StringView shown_,
+				const StringView folded_
+			) {
+				const auto service = make_sptr<uikit::TooltipService>();
+				auto gallery = editor::ui::makeKitGalleryPanel(service);
+				const auto mounted = mountWindow(gallery);
+				mounted->tick();
+				TestWindowManager::install(mounted->window);
+
+				auto all = Vector<sptr<Widget>> {};
+				collect(gallery, all);
+				const auto section = sectionOf(all, section_);
+				if (foldedOf(section).row == nullptr) {
+					// Without a font the chips are narrow, so the narrow row needs less room to fold
+					const auto row = allOf<uikit::OverflowRow>(section).back();
+					row->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 60.F });
+					row->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, 60.F });
+					mounted->tick();
+				}
+				const auto folded = foldedOf(section);
+				EXPECT_NE(folded.more, nullptr);
+				const auto shown = folded.chip(shown_);
+				const auto hidden = folded.chip(folded_);
+				EXPECT_NE(shown, nullptr);
+				EXPECT_NE(hidden, nullptr);
+
+				if (folded.more != nullptr && shown != nullptr && hidden != nullptr) {
+					EXPECT_TRUE(shown->state().isVisible());
+					EXPECT_FALSE(hidden->state().isVisible());
+
+					pressAt(mounted->window, middleOf(folded.more));
+					mounted->tick();
+					mounted->tick();
+					EXPECT_TRUE(popupOpen(*mounted));
+					for (const auto& name : names_) {
+						EXPECT_NE(popupText(*mounted, name), nullptr) << name.c_str();
+					}
+
+					const auto first = popupText(*mounted, shown_);
+					ASSERT_NE(first, nullptr);
+					pressAt(mounted->window, middleOf(first));
+					mounted->tick();
+					mounted->tick();
+					EXPECT_FALSE(popupOpen(*mounted));
+					EXPECT_TRUE(lit(shown));
+					EXPECT_FALSE(lit(folded.more));
+
+					pressAt(mounted->window, middleOf(folded.more));
+					mounted->tick();
+					mounted->tick();
+					EXPECT_EQ(marked(*mounted), String { shown_ });
+					const auto second = popupText(*mounted, folded_);
+					ASSERT_NE(second, nullptr);
+					pressAt(mounted->window, middleOf(second));
+					mounted->tick();
+					mounted->tick();
+					EXPECT_FALSE(popupOpen(*mounted));
+					EXPECT_TRUE(lit(folded.more));
+					EXPECT_FALSE(lit(shown));
+
+					pressAt(mounted->window, middleOf(folded.more));
+					mounted->tick();
+					mounted->tick();
+					EXPECT_EQ(marked(*mounted), String { folded_ });
+					pressAt(mounted->window, middleOf(folded.more));
+					mounted->tick();
+					mounted->tick();
+					EXPECT_FALSE(popupOpen(*mounted));
+				}
+
+				TestWindowManager::uninstall(mounted->window);
 			}
 
 			// A root stretches to the viewport, so a field is measured inside a column as the shell places it.
@@ -2456,5 +2601,23 @@ namespace hg::test {
 
 		EXPECT_EQ(vec->value(), after);
 		EXPECT_EQ(commits, 1uz);
+	}
+
+	TEST_F(KitLayout, GalleryOverflowChipListsTheFoldedChips) {
+		checkSampleTree(
+			"Overflow row",
+			{ "Transform", "Mesh", "Material", "Light", "Camera", "Audio" },
+			"Transform",
+			"Camera"
+		);
+	}
+
+	TEST_F(KitLayout, GalleryPanelHeadChipListsTheFoldedComponents) {
+		checkSampleTree(
+			"Panel head",
+			{ "Point Light", "Point Light 2", "Point Light 3", "Point Light 4", "Point Light 5", "Point Light 6" },
+			"Point Light",
+			"Point Light 6"
+		);
 	}
 }

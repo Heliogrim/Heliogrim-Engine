@@ -6,6 +6,7 @@
 
 #include "../Properties/ComponentChips.hpp"
 #include "../Properties/ComponentTree.hpp"
+#include "../Properties/ComponentTreePopup.hpp"
 #include "../Properties/LockBar.hpp"
 #include "../Properties/PropertyHead.hpp"
 
@@ -101,6 +102,15 @@ namespace {
 	void addFields(ref<VerticalLayout> section_);
 
 	void addSearchFields(ref<VerticalLayout> section_);
+
+	// The tree of the "+N" chip over sample names, a second click on the chip closes it
+	void openSampleTree(
+		ref<const sptr<ComponentTreePopup>> state_,
+		ref<const sptr<Widget>> chip_,
+		Vector<ComponentTreeItem> items_,
+		ref<const engine::acs::ComponentKey> shown_,
+		std::function<void(ref<const engine::acs::ComponentKey>)> onPick_
+	);
 
 	void addOverflowRows(ref<VerticalLayout> section_);
 
@@ -520,16 +530,48 @@ namespace {
 		section_.addChild(::hg::move(row));
 	}
 
+	void openSampleTree(
+		ref<const sptr<ComponentTreePopup>> state_,
+		ref<const sptr<Widget>> chip_,
+		Vector<ComponentTreeItem> items_,
+		ref<const engine::acs::ComponentKey> shown_,
+		std::function<void(ref<const engine::acs::ComponentKey>)> onPick_
+	) {
+		if (closeComponentTree(state_)) {
+			return;
+		}
+
+		auto tree = makeComponentTree();
+		tree->setItems(::hg::move(items_), shown_);
+
+		const auto state = std::weak_ptr { state_ };
+		tree->onPick = [state, onPick = ::hg::move(onPick_)](ref<const engine::acs::ComponentKey> key_) {
+			// Before closing, which drops the tree and with it this handler
+			onPick(key_);
+			::hg::discard = closeComponentTree(state);
+		};
+		tree->onClose = [state]() { ::hg::discard = closeComponentTree(state); };
+
+		showComponentTree(state, ::hg::move(tree), chip_);
+	}
+
 	void addOverflowRows(ref<VerticalLayout> section_) {
 		constexpr auto names = std::array { "Transform", "Mesh", "Material", "Light", "Camera", "Audio" };
 
 		for (const auto width : { galleryWideRowWidth, galleryNarrowRowWidth }) {
 			auto items = Vector<sptr<Widget>> {};
+			auto samples = Vector<ComponentTreeItem> {};
+			auto chips = Vector<wptr<ClickChip>> {};
 			for (const auto* const name : names) {
 				const auto chip = makeClickChip(name, {});
 				// The last one is current, so the narrow row marks its "+N" chip
 				chip->setOn(items.size() + 1uz == names.size());
 				items.emplace_back(chip);
+
+				auto key = engine::acs::ComponentKey {};
+				key.serial = static_cast<engine::acs::ComponentSerial>(items.size());
+				samples.emplace_back(ComponentTreeItem { .key = key, .label = chip->label() });
+				chips.emplace_back(chip);
 			}
 
 			auto more = makeMoreChip({});
@@ -540,6 +582,44 @@ namespace {
 			};
 			row->setItems(items);
 			row->setCurrent(Some(static_cast<u32>(items.size() - 1uz)));
+
+			// Weak, the row holds the chip which holds this handler
+			more->onClick = [
+					state = make_sptr<ComponentTreePopup>(),
+					anchor = wptr<Widget> { more },
+					weakRow = std::weak_ptr { row },
+					samples = ::hg::move(samples),
+					chips = ::hg::move(chips),
+					// Shared, ActionButton runs a copy of this handler
+					current = make_sptr<u32>(static_cast<u32>(items.size() - 1uz))
+				]() {
+					const auto chip = anchor.lock();
+					if (chip == nullptr) {
+						return;
+					}
+
+					openSampleTree(
+						state,
+						chip,
+						samples,
+						samples[*current].key,
+						[current, weakRow, chips](ref<const engine::acs::ComponentKey> key_) {
+							const auto row = weakRow.lock();
+							if (row == nullptr) {
+								return;
+							}
+
+							*current = static_cast<u32>(key_.serial) - 1u;
+							for (auto i = 0u; i < chips.size(); ++i) {
+								if (const auto item = chips[i].lock(); item != nullptr) {
+									item->setOn(i == *current);
+								}
+							}
+							row->setCurrent(Some(*current));
+						}
+					);
+				};
+
 			row->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, width });
 			row->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, width });
 			section_.addChild(::hg::move(row));
@@ -1084,7 +1164,26 @@ namespace {
 			component.number = i == 0u ? 0u : i + 1u;
 			components.emplace_back(::hg::move(component));
 		}
-		const auto shown = shown_.has_value() ? components[*shown_].key : engine::acs::ComponentKey {};
+		const auto shown = make_sptr<Signal<engine::acs::ComponentKey>>(
+			shown_.has_value() ? components[*shown_].key : engine::acs::ComponentKey {}
+		);
+
+		auto samples = Vector<ComponentTreeItem> {};
+		for (const auto& component : components) {
+			samples.emplace_back(ComponentTreeItem { .key = component.key, .label = chipLabelOf(component) });
+		}
+		auto openTree = [state = make_sptr<ComponentTreePopup>(), shown, samples = ::hg::move(samples)](
+			ref<const sptr<Widget>> chip_,
+			ref<const sptr<Widget>>
+		) {
+			openSampleTree(
+				state,
+				chip_,
+				samples,
+				shown->value(),
+				[shown](ref<const engine::acs::ComponentKey> key_) { ::hg::discard = shown->set(key_); }
+			);
+		};
 
 		/* Signals hand their value over at once, the row is there with the gallery. */
 		const auto constant = []<typename Value_>(Value_ value_) {
@@ -1093,10 +1192,11 @@ namespace {
 		return makeComponentChips(
 			{
 				.components = constant(::hg::move(components)),
-				.shown = constant(shown),
+				.shown = shown->source(),
 				.actorName = constant(String { "Lamp" }),
 				.actorKey = constant(engine::acs::ComponentKey {}),
 				.onShow = {},
+				.openTree = ::hg::move(openTree),
 				.tooltips = ::hg::move(tooltips_)
 			}
 		);

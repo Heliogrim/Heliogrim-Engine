@@ -17,6 +17,8 @@ namespace hg::editor::ui {
 		engine::reflow::Source<String> actorName;
 		engine::reflow::Source<engine::acs::ComponentKey> actorKey;
 		std::function<void(ref<const engine::acs::ComponentKey>)> onShow;
+		/* Gets "+N" and the chip which takes the focus while "+N" is hidden. */
+		std::function<void(ref<const sptr<engine::reflow::Widget>>, ref<const sptr<engine::reflow::Widget>>)> openTree;
 		wptr<engine::reflow::uikit::TooltipService> tooltips;
 	};
 

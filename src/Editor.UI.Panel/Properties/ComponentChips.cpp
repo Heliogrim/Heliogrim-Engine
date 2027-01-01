@@ -73,11 +73,37 @@ namespace {
 			"panel.actor"
 		);
 		auto more = makeMoreChip({});
+		more->onClick = [
+				openTree = options_.openTree,
+				weakMore = std::weak_ptr { more },
+				weakActor = std::weak_ptr { chips->actor }
+			]() {
+			const auto chip = weakMore.lock();
+			const auto actor = weakActor.lock();
+			if (openTree && chip != nullptr && actor != nullptr) {
+				openTree(chip, actor);
+			}
+		};
 		auto row = uikit::makeOverflowRow(more, makeAddChip(options_));
-		/* The row holds the chip as long as it reports. */
-		row->onOverflow = [more = more.get()](const u32 hidden_, const bool currentHidden_) {
-			more->setLabel(String { std::format("+{} \u25BE", hidden_) });
-			more->setOn(currentHidden_);
+		/* The row holds the chips as long as it reports. */
+		row->onOverflow = [
+			weakMore = std::weak_ptr { more },
+			weakActor = std::weak_ptr { chips->actor }
+		](
+			const u32 hidden_,
+			const bool currentHidden_
+		) {
+			/* Nothing is folded any more, so "+N" hides. */
+			const auto chip = weakMore.lock();
+			if (chip == nullptr) {
+				return;
+			}
+
+			if (hidden_ == 0u) {
+				moveFocusOut(chip, weakActor.lock());
+			}
+			chip->setLabel(String { std::format("+{} \u25BE", hidden_) });
+			chip->setOn(currentHidden_);
 		};
 		row->setItems({ chips->actor });
 
