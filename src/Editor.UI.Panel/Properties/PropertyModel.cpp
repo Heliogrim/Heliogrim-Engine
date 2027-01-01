@@ -203,6 +203,21 @@ Source<String> PropertyModel::actorType() const {
 	return pollSubject(_subject.source() | map(&actorKeyOf), &writeType);
 }
 
+String PropertyModel::shownName() const {
+	auto name = String {};
+	const service::PropertyTarget target { _subject.source() };
+	if (const auto actor = target.resolve<Actor>(); actor != nullptr) {
+		writeName(*actor, name);
+
+	} else if (const auto component = target.resolve<HierarchyComponent>(); component != nullptr) {
+		name = component->label().text;
+		if (name.empty()) {
+			name = String { service::componentTypeName(component->getTypeId()) };
+		}
+	}
+	return name;
+}
+
 engine::acs::ComponentKey editor::ui::actorKeyOf(ref<const engine::acs::ComponentKey> key_) {
 	auto key = key_;
 	key.serial = engine::acs::ComponentKey {}.serial;

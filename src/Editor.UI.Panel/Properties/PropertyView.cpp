@@ -55,6 +55,7 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 	Source<String> type_,
 	Source<bool> locked_,
 	std::function<void(ref<const sptr<Widget>>)> toggleLock_,
+	std::function<void(ref<const sptr<Widget>>)> openMore_,
 	wptr<uikit::TooltipService> tooltips_
 ) {
 
@@ -88,7 +89,8 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 			if (const auto panel = weak.lock(); panel != nullptr) {
 				toggle(panel);
 			}
-		}
+		},
+		.openMore = ::hg::move(openMore_)
 	};
 	column->addChild(
 		makePropertyHead(name_, ::hg::move(type_), locked_, ::hg::move(actions), ::hg::move(tooltips_))

@@ -61,6 +61,9 @@ namespace hg::editor::ui {
 		[[nodiscard]] engine::reflow::Source<String> actorName() const;
 
 		[[nodiscard]] engine::reflow::Source<String> actorType() const;
+
+		/* Read once: name of the shown object, for a component else its type. */
+		[[nodiscard]] String shownName() const;
 	};
 
 	/**/

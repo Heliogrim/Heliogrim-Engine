@@ -44,6 +44,8 @@ namespace hg::editor::ui {
 		engine::reflow::Source<bool> locked_,
 		/* Gets the panel, whose open edits an unlock settles. */
 		std::function<void(ref<const sptr<engine::reflow::Widget>>)> toggleLock_,
+		/* Gets the button of the head which asked. */
+		std::function<void(ref<const sptr<engine::reflow::Widget>>)> openMore_,
 		wptr<engine::reflow::uikit::TooltipService> tooltips_
 	);
 }

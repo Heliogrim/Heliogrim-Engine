@@ -99,6 +99,19 @@ sptr<Widget> editor::ui::makePropertyHead(
 				button->setStyleState(InteractiveStateFlagBits::eSelected, value_);
 			});
 			row->addChild(::hg::move(lock));
+			row->addChild(uikit::makeSpacer(Names::propertyHeadButtonGap));
+
+			auto more = makeIconButton("panel.more", {});
+			/* Weak, the button holds this. */
+			more->onClick = [open = actions.openMore, button = wptr<Widget> { more }]() {
+				if (const auto held = button.lock(); held != nullptr && open) {
+					open(held);
+				}
+			};
+			if (const auto service = tooltips.lock(); service != nullptr) {
+				service->attach(more, uikit::TooltipContent { .text = "More" });
+			}
+			row->addChild(::hg::move(more));
 
 			auto head = make_sptr<uikit::Stack>(ReflowClassList { Names::propertyHead });
 			head->set<attr::BoxLayout::widthGrow>(1.F);

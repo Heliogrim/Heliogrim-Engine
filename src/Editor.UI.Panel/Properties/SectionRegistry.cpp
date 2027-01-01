@@ -1,5 +1,7 @@
 #include "SectionRegistry.hpp"
 
+#include "PropertyModel.hpp"
+
 import Editor.UI;
 import Editor.UI.Service;
 import std;
@@ -27,10 +29,18 @@ void SectionRegistry::setAllCollapsed(const bool collapsed_) {
 	}
 }
 
-u32 SectionRegistry::resetAll() {
+u32 SectionRegistry::resetAll(ref<const engine::acs::ComponentKey> asked_) {
+	const auto wholeActor = service::sameSubject(asked_, actorKeyOf(asked_));
+
 	auto written = 0u;
 	for (const auto& live : _sections) {
-		if (not live.section.expired() && live.target != nullptr) {
+		if (live.section.expired() || live.target == nullptr) {
+			continue;
+		}
+
+		/* The sections follow the subject a tick later, one may still write to the subject before. */
+		const auto own = live.target->key();
+		if (service::sameSubject(asked_, wholeActor ? actorKeyOf(own) : own)) {
 			written += live.target->resetAll();
 		}
 	}

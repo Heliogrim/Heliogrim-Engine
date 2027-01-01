@@ -1,10 +1,14 @@
 #include "PropertyController.hpp"
 
+#include "HeadMenu.hpp"
 #include "PropertyModel.hpp"
 #include "PropertyView.hpp"
+#include "SectionRegistry.hpp"
 
 import Engine.ACS;
 import Engine.Reflow;
+import Engine.Reflow.Uikit;
+import std;
 
 using namespace hg::editor::ui;
 using namespace hg::engine::reflow;
@@ -13,6 +17,7 @@ using namespace hg;
 PropertyController::PropertyController(mref<PropertyOptions> options_) :
 	_editor(options_.editorUiModel),
 	_model(makePropertyModel(::hg::move(options_.service))),
+	_more(make_sptr<HeadMenu>()),
 	_view(makePropertyView(
 		*this,
 		_model->sections(),
@@ -27,8 +32,13 @@ PropertyController::PropertyController(mref<PropertyOptions> options_) :
 				held->setLocked(not locked, *selected, panel_);
 			}
 		},
+		[more = std::weak_ptr { _more }](ref<const sptr<Widget>> button_) { openMoreMenu(more, button_); },
 		::hg::move(options_.tooltips)
 	)) {
+	_more->model = _model;
+	_more->sections = _view->sections;
+	_more->panel = _view->main;
+
 	watch(
 		*_view->main,
 		"selected",
@@ -58,6 +68,17 @@ PropertyController::PropertyController(mref<PropertyOptions> options_) :
 }
 
 PropertyController::~PropertyController() {
+	/* The manager is gone at shutdown. */
+	if (const auto& manager = WindowManager::get(); manager != nullptr) {
+		if (_more->menu.has_value()) {
+			manager->closePopup(*_more->menu);
+		}
+		/* Taken out first, closing calls back. */
+		if (const auto dialog = std::exchange(_more->dialog, None); dialog.has_value()) {
+			uikit::closeDialog(*manager, *dialog);
+		}
+	}
+
 	/* The panel may outlive the controller, so the watch which refers to it is replaced. */
 	if (_view != nullptr) {
 		watch(*_view->main, "selected", _editor.scene.selected.source(), [](ref<const engine::acs::ComponentKey>) {});
