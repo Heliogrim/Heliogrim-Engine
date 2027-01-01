@@ -59,7 +59,14 @@ namespace hg::test {
 		[[nodiscard]] std::vector<sptr<eui::ClickChip>> chips() const {
 			auto result = std::vector<sptr<eui::ClickChip>> {};
 			collect(controller->getView().main, result);
+			std::erase_if(result, [](const auto& chip_) { return chip_->label() == "Add"; });
 			return result;
+		}
+
+		[[nodiscard]] sptr<eui::ClickChip> addChip() const {
+			auto result = std::vector<sptr<eui::ClickChip>> {};
+			collect(controller->getView().main, result);
+			return result.empty() ? nullptr : result.back();
 		}
 
 		static void collect(ref<const sptr<Widget>> root_, ref<std::vector<sptr<eui::ClickChip>>> into_) {
@@ -205,6 +212,61 @@ namespace hg::test {
 		EXPECT_EQ(allocations() - before, 0uz);
 	}
 
+	TEST_F(ComponentChips, AddSaysWhy) {
+		using namespace std::chrono_literals;
+		auto tooltips = make_sptr<uikit::TooltipService>();
+		controller = eui::makeProperty(
+			{ .editorUiModel = model, .service = properties, .tooltips = tooltips }
+		);
+		showThemed();
+
+		auto router = EventRouter {};
+		router.registerWindow(host->window);
+		router.addObserver(tooltips.get());
+		auto now = std::chrono::steady_clock::time_point {} + 1000s;
+		const auto textAtAdd = [&]() {
+			const auto add = addChip();
+			if (add == nullptr || add->label() != "Add" || add->isEnabled()) {
+				return std::string { "no disabled add chip" };
+			}
+
+			router.route(host->window, input::event::MouseMoveEvent { middleOf(add), math::fvec2 { 0.F }, 0u, 0u });
+			now += 1s;
+			tooltips->tick(now);
+			tooltips->tick(now + 500ms);
+
+			auto text = std::string {};
+			const auto gather = [&](const auto& self_, ref<const sptr<Widget>> root_) -> void {
+				if (const auto part = Cast<uikit::Text>(root_); part != nullptr) {
+					text += part->getText();
+				}
+				for (const auto& child : *root_->children()) {
+					self_(self_, child);
+				}
+			};
+			if (tooltips->isOpen()) {
+				gather(gather, host->window->layers().back()->host.lock());
+			}
+			tooltips->clear();
+			return text;
+		};
+
+		show(pair->actor);
+		EXPECT_EQ(textAtAdd(), "Adding components is not available here yet.");
+
+		auto& registry = *ActorModule::get()->getRegistry();
+		const auto created = registry.createActors(
+			&StaticGeometryActor::actorClass(),
+			1uz,
+			registry.acquireDomain()
+		);
+		auto fixed = VolatileActor<> { ptr<Actor> { created.front() } };
+		show(fixed);
+		EXPECT_EQ(textAtAdd(), "This kind of actor has a fixed set of components.");
+
+		router.removeObserver(tooltips.get());
+	}
+
 	TEST_F(ComponentChips, FoldsIntoOneRow) {
 		host->resize(math::vec2 { 400.F, 1200.F });
 		showThemed();
@@ -234,6 +296,9 @@ namespace hg::test {
 		EXPECT_EQ(row.layoutSize.y, 22.F);
 		const auto& moreState = more->getLayoutState();
 		EXPECT_LE(moreState.layoutOffset.x + moreState.layoutSize.x, 400.F - 12.F);
+		const auto& addState = addChip()->getLayoutState();
+		EXPECT_EQ(addChip()->label(), "Add");
+		EXPECT_LE(addState.layoutOffset.x + addState.layoutSize.x, 400.F - 12.F);
 	}
 
 	TEST_F(ComponentChips, HiddenShownComponentLightsMore) {

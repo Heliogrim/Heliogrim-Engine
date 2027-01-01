@@ -834,8 +834,11 @@ namespace hg::test {
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
 
-		/* 3 clickable chips, 2 overflow rows of 6 and "+N", component rows of 2, 2 and 6 behind the actor, each with "+N". */
-		EXPECT_EQ(count<editor::ui::ClickChip>(all), 3uz + 2uz * 7uz + 4uz + 4uz + 8uz);
+		/*
+		 * 3 clickable chips, 2 overflow rows of 6 and "+N",
+		 * component rows of 2, 2 and 6 behind the actor, each with "+N" and "Add".
+		 */
+		EXPECT_EQ(count<editor::ui::ClickChip>(all), 3uz + 2uz * 7uz + 5uz + 5uz + 9uz);
 	}
 
 	TEST_F(KitLayout, GalleryBuildsEveryPrimitive) {
