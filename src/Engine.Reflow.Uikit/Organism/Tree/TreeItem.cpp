@@ -38,6 +38,10 @@ void TreeItem::setSelected(const bool selected_) {
 	setStyleState(InteractiveStateFlagBits::eSelected, selected_);
 }
 
+bool TreeItem::isFocusable() const noexcept {
+	return takesFocus && Button::isFocusable();
+}
+
 sptr<void> TreeItem::getTreeDataItem() const noexcept {
 	return _treeDataItem;
 }
