@@ -28,7 +28,7 @@ SharedPtr<uikit::Stack> uikit::makeTooltip(ref<const TooltipContent> content_) {
 	auto row = make_sptr<HorizontalLayout>();
 	row->set<attr::BoxLayout::widthShrink>(0.F);
 	row->set<attr::FlexLayout::colGap>(0.F);
-	row->set<attr::FlexLayout::align>(ReflowAlignment::eStart);
+	row->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
 	row->addChild(makeSpacer(UikitComponentNames::tooltipPadX));
 	row->addChild(::hg::move(text));
 
