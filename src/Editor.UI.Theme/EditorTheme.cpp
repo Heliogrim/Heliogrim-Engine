@@ -296,7 +296,10 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		clickText.states.emplace_back(textLayer(StyleStates { eSelected }, chipInkOn));
 		clickText.states.emplace_back(textLayer(StyleStates { eDisable }, dimmed(chipInk)));
 		clickText.states.emplace_back(textLayer(onDisable, dimmed(chipInkOn)));
+		auto clickMoreText = clickText;
+		clickMoreText.text.with<attr::TextStyle::textAlign>(TextAlign::eMiddleCenter);
 		theme.addComponentStyle(EditorUiComponentNames::clickChipText, ::hg::move(clickText));
+		theme.addComponentStyle(EditorUiComponentNames::clickChipMoreText, ::hg::move(clickMoreText));
 
 		auto clickIcon = surface(chipInk, 0.F);
 		fixedSize(clickIcon, sz.iconButtonGlyph, sz.iconButtonGlyph);
@@ -308,6 +311,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 
 		addSpace(theme, clear, EditorUiComponentNames::clickChipPad, sz.chipPadX, None);
 		addSpace(theme, clear, EditorUiComponentNames::clickChipGap, sz.chipGap, None);
+		addSpace(theme, clear, EditorUiComponentNames::clickChipMoreWidth, sz.chipMoreWidth, None);
 
 		const auto badgePad = Padding { sz.badgePadX, sz.badgePadY, sz.badgePadX, sz.badgePadY };
 		for (const auto& [keys, fill, color] : std::array<std::tuple<uikit::LabelKeys, engine::color, engine::color>, 5> {

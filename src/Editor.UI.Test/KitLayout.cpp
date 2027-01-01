@@ -493,6 +493,29 @@ namespace hg::test {
 		expectSize("disabled");
 	}
 
+	TEST_F(KitLayout, MoreChipKeepsItsWidthAndCentresItsText) {
+		auto row = make_sptr<uikit::HorizontalLayout>();
+		auto more = editor::ui::makeMoreChip({});
+		more->setLabel("+2");
+		row->addChild(more);
+		const auto mounted = mountWindow(row);
+		mounted->tick();
+
+		const auto& size = editor::ui::editorTokens.size;
+		EXPECT_FLOAT_EQ(more->getLayoutState().layoutSize.x, size.chipMoreWidth);
+		EXPECT_FLOAT_EQ(more->getLayoutState().layoutSize.y, size.chipHeight);
+
+		/* The text measures 0 without a font: the label is wide only if it takes the room of the chip. */
+		const auto parts = Cast<uikit::HorizontalLayout>((*more->children())[1]);
+		ASSERT_NE(parts, nullptr);
+		const auto label = Cast<uikit::Text>((*parts->children())[1]);
+		ASSERT_NE(label, nullptr);
+		const auto& box = label->getLayoutState();
+		EXPECT_FLOAT_EQ(box.layoutSize.x, size.chipMoreWidth - 2.F * size.chipPadX);
+		EXPECT_FLOAT_EQ(box.layoutOffset.x - more->getLayoutState().layoutOffset.x, size.chipPadX);
+		EXPECT_EQ(label->getStyleAttributes().valueOf<attr::TextStyle::textAlign>(), TextAlign::eMiddleCenter);
+	}
+
 	TEST_F(KitLayout, NarrowChipShrinksItsTextOnly) {
 		auto row = make_sptr<uikit::HorizontalLayout>();
 		auto chip = editor::ui::makeClickChip("A chip which cannot fit", {});
@@ -815,8 +838,8 @@ namespace hg::test {
 
 		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 51 field rows,
 		 * the link button, 4 fold headers, add and remove of the dependent list and 3 icon buttons
-		 * and 3 clickable chips. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 105uz);
+		 * 3 clickable chips and, in each of the 2 overflow rows, 6 chips and "+N". */
+		EXPECT_EQ(count<uikit::ActionButton>(all), 119uz);
 		EXPECT_EQ(count<uikit::SegmentGroup>(all), 10uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
@@ -829,7 +852,7 @@ namespace hg::test {
 
 		/* Forced states, in the order the gallery adds them. */
 		const auto buttonRows = rowsOf<uikit::ActionButton>(all);
-		ASSERT_EQ(buttonRows.size(), 11uz);
+		ASSERT_EQ(buttonRows.size(), 13uz);
 		// The last one is no state row, it holds the add and remove buttons of the dependent list
 		EXPECT_EQ(buttonRows.back().size(), 2uz);
 		for (const auto& row : buttonRows | std::views::take(8)) {
@@ -1026,8 +1049,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 101 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 101uz + 35uz + 14uz + 2uz + 5uz + 3uz);
+		/* 115 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 115uz + 35uz + 14uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {

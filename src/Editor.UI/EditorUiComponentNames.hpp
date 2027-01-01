@@ -58,8 +58,10 @@ namespace hg::editor::ui {
 		constexpr static auto iconButtonGlyph = "icon-button-glyph"sv;
 		constexpr static auto clickChip = "click-chip"sv;
 		constexpr static auto clickChipText = "click-chip-text"sv;
+		constexpr static auto clickChipMoreText = "click-chip-more-text"sv;
 		constexpr static auto clickChipIcon = "click-chip-icon"sv;
 		constexpr static auto clickChipPad = "click-chip-pad"sv;
 		constexpr static auto clickChipGap = "click-chip-gap"sv;
+		constexpr static auto clickChipMoreWidth = "click-chip-more-width"sv;
 	};
 }

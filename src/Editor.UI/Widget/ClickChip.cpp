@@ -20,20 +20,25 @@ string ClickChip::getTag() const noexcept {
 	return std::format(R"(ClickChip <{:#x}>)", reinterpret_cast<u64>(this));
 }
 
-void ClickChip::build(String label_, const StringView icon_) {
+void ClickChip::build(String label_, const StringView icon_, const bool fill_) {
 
 	set<attr::BoxLayout::widthShrink>(0.F);
 	set<attr::BoxLayout::heightShrink>(0.F);
 	set<attr::BoxLayout::placement>(ReflowPlacement::eTopLeft);
 	addChild(uikit::makeStateSurface(EditorUiComponentNames::clickChip));
 
-	_label = make_sptr<uikit::Text>(ReflowClassList { EditorUiComponentNames::clickChipText }, nullptr);
+	const auto textClass = fill_ ? EditorUiComponentNames::clickChipMoreText : EditorUiComponentNames::clickChipText;
+	_label = make_sptr<uikit::Text>(ReflowClassList { textClass }, nullptr);
 	_label->setText(::hg::move(label_));
 	_label->stateHost = weak_from_this();
 	_label->set<attr::BoxLayout::widthShrink>(1.F);
 	_label->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 0.F });
 
 	auto row = make_sptr<uikit::HorizontalLayout>();
+	if (fill_) {
+		row->set<attr::BoxLayout::widthGrow>(1.F);
+		_label->set<attr::BoxLayout::widthGrow>(1.F);
+	}
 	row->set<attr::BoxLayout::widthShrink>(1.F);
 	row->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 0.F });
 	row->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
@@ -68,5 +73,13 @@ sptr<ClickChip> editor::ui::makeClickChip(String label_, std::function<void()> o
 	auto chip = make_sptr<ClickChip>();
 	chip->onClick = ::hg::move(onClick_);
 	chip->build(::hg::move(label_), icon_);
+	return chip;
+}
+
+sptr<ClickChip> editor::ui::makeMoreChip(std::function<void()> onClick_) {
+	auto chip = make_sptr<ClickChip>();
+	chip->onClick = ::hg::move(onClick_);
+	chip->build({}, {}, true);
+	chip->addChild(uikit::makeSpacer(EditorUiComponentNames::clickChipMoreWidth));
 	return chip;
 }
