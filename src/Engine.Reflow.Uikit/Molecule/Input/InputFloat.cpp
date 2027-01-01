@@ -41,6 +41,17 @@ namespace {
 	};
 }
 
+f64 uikit::narrowed(const f64 value_, const InputFloatPrecision precision_) noexcept {
+
+	if (precision_ != InputFloatPrecision::eF32) {
+		return value_;
+	}
+
+	// Narrowing past the widest f32 would give infinity
+	constexpr auto widest = static_cast<f64>(std::numeric_limits<f32>::max());
+	return static_cast<f32>(math::clamp(value_, -widest, widest));
+}
+
 InputFloat::InputFloat(
 	mref<SharedPtr<uikit::Stack>> content_,
 	mref<SharedPtr<uikit::Text>> text_,
@@ -317,7 +328,8 @@ bool InputFloat::isChanged() const noexcept {
 	}
 
 	// Narrowed like a commit of the default, but never clamped, so a value outside the limits differs
-	return _mixed || narrowed(value()) != narrowed(constrain(_default.value()).first);
+	const auto precision = getDataAttributes().valueOf<attr::InputData::precision>();
+	return _mixed || narrowed(value(), precision) != narrowed(constrain(_default.value()).first, precision);
 }
 
 bool InputFloat::isEditing() const noexcept {
@@ -664,18 +676,8 @@ std::pair<InputFloat::value_type, bool> InputFloat::constrain(const value_type r
 	const auto clamped = requested_ < limits.min || limits.max < requested_;
 
 	// Clamped after narrowing, which may round past a limit
-	return { math::clamp(narrowed(requested_), limits.min, limits.max), clamped };
-}
-
-InputFloat::value_type InputFloat::narrowed(const value_type value_) const noexcept {
-
-	if (getDataAttributes().valueOf<attr::InputData::precision>() != InputFloatPrecision::eF32) {
-		return value_;
-	}
-
-	// Narrowing past the widest f32 would give infinity
-	constexpr auto widest = static_cast<f64>(std::numeric_limits<f32>::max());
-	return static_cast<f32>(math::clamp(value_, -widest, widest));
+	const auto precision = getDataAttributes().valueOf<attr::InputData::precision>();
+	return { math::clamp(narrowed(requested_, precision), limits.min, limits.max), clamped };
 }
 
 void InputFloat::commitValue(const value_type requested_, const bool warned_) {
