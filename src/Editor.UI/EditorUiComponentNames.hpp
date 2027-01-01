@@ -37,6 +37,7 @@ namespace hg::editor::ui {
 		constexpr static auto kitGalleryCaption = "kit-gallery-caption"sv;
 		constexpr static auto popover = "popover"sv;
 		constexpr static auto sectionHead = "section-head"sv;
+		constexpr static auto sectionHeadClosed = "section-head-closed"sv;
 		constexpr static auto sectionContent = "section-content"sv;
 		constexpr static auto sectionTitle = "section-title"sv;
 		constexpr static auto sectionTrailing = "section-trailing"sv;
@@ -44,6 +45,7 @@ namespace hg::editor::ui {
 		constexpr static auto sectionFootPad = "section-foot-pad"sv;
 		constexpr static auto sectionLine = "section-line"sv;
 		constexpr static auto advancedHead = "advanced-head"sv;
+		constexpr static auto advancedHeadClosed = "advanced-head-closed"sv;
 		constexpr static auto advancedContent = "advanced-content"sv;
 		constexpr static auto advancedTitle = "advanced-title"sv;
 		constexpr static auto advancedHint = "advanced-hint"sv;
@@ -59,6 +61,7 @@ namespace hg::editor::ui {
 		constexpr static auto foldSurface = "fold-surface"sv;
 		constexpr static auto foldGap = "fold-gap"sv;
 		constexpr static auto foldChevronSlot = "fold-chevron-slot"sv;
+		constexpr static auto foldChevronSlotClosed = "fold-chevron-slot-closed"sv;
 		constexpr static auto propertyHead = "property-head"sv;
 		constexpr static auto propertyHeadGap = "property-head-gap"sv;
 		constexpr static auto propertyHeadIcon = "property-head-icon"sv;

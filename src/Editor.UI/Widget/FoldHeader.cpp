@@ -72,9 +72,24 @@ void FoldHeader::build(mref<FoldHeaderOptions> options_) {
 }
 
 void FoldHeader::setCollapsed(const bool collapsed_) {
-	if (_chevron != nullptr) {
-		_chevron->setText(collapsed_ ? "\u203A" : "\u25BE");
+	using Names = EditorUiComponentNames;
+	const bool section = _staticClassList.contains(Names::sectionHead)
+		|| _staticClassList.contains(Names::sectionHeadClosed);
+	const auto head = section ?
+		(collapsed_ ? Names::sectionHeadClosed : Names::sectionHead) :
+		(collapsed_ ? Names::advancedHeadClosed : Names::advancedHead);
+	if (_chevron == nullptr || _staticClassList.contains(head)) {
+		return;
 	}
+
+	_chevron->parent()->getStaticClassList() = ReflowClassList {
+		collapsed_ ? Names::foldChevronSlotClosed : Names::foldChevronSlot
+	};
+	_chevron->setText(collapsed_ ? "\u203A" : "\u25BE");
+
+	_staticClassList = ReflowClassList { head };
+	// Restyles the chevron's slot with the header
+	cascadeContextChange(true);
 }
 
 sptr<uikit::Text> FoldHeader::titleText() const noexcept {

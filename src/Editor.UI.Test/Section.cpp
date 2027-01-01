@@ -251,9 +251,12 @@ namespace hg::test {
 			router().focus(window, header());
 			tick();
 			EXPECT_EQ(geometry(), idle);
+			// Closed, only the 4 px towards the first row go; nothing in the header moves
 			section->collapse();
 			tick();
-			EXPECT_EQ(geometry(), idle);
+			auto closed = idle;
+			closed[1].y -= 4.F;
+			EXPECT_EQ(geometry(), closed);
 			section->expand();
 			tick();
 			EXPECT_EQ(geometry(), idle);
@@ -265,6 +268,49 @@ namespace hg::test {
 			EXPECT_EQ(chevronOf(section), "\u203A");
 			section->expand();
 			EXPECT_EQ(chevronOf(section), "\u25BE");
+		}
+
+		TEST_F(Section, OnlyAnOpenFoldKeepsAGapTowardsItsFirstRow) {
+			const auto sectionHeight = [&] { return sizeOf(header()).y; };
+			const auto advancedHeight = [&] { return sizeOf(partOf(advanced, 0)).y; };
+			const auto closedAdvanced = advancedHeight();
+
+			advanced->expand();
+			tick();
+			EXPECT_EQ(advancedHeight(), closedAdvanced + 4.F);
+			advanced->collapse();
+			tick();
+			EXPECT_EQ(advancedHeight(), closedAdvanced);
+
+			const auto openSection = sectionHeight();
+			section->collapse();
+			tick();
+			EXPECT_EQ(sectionHeight(), openSection - 4.F);
+
+			section->expand();
+			tick();
+			EXPECT_EQ(sectionHeight(), openSection);
+		}
+
+		TEST_F(Section, TheClosedArrowSitsAPixelAboveTheOpenOne) {
+			for (const auto& fold : { section, advanced }) {
+				const auto head = partOf(fold, 0);
+				// Middle of the text, from the top of the header
+				const auto arrow = [&] {
+					const auto chevron = Cast<uikit::Text>(partOf(partOf(rowOf(fold), 0), 0));
+					return center(chevron).y - offsetOf(head).y;
+				};
+
+				fold->expand();
+				tick();
+				const auto open = arrow();
+				fold->collapse();
+				tick();
+				EXPECT_EQ(arrow(), open - 1.F);
+				fold->expand();
+				tick();
+				EXPECT_EQ(arrow(), open);
+			}
 		}
 
 		TEST_F(Section, AdvancedStartsClosed) {
@@ -297,8 +343,11 @@ namespace hg::test {
 			const auto row = rowOf(section);
 			const auto slot = partOf(row, 0);
 			const auto title = partOf(row, 4);
-			const auto check = [&]() {
-				EXPECT_EQ(sizeOf(header()).y, editor::ui::editorTokens.size.sectionMarginTop + 8.F + 20.F + 6.F);
+			const auto check = [&](const f32 headGap_) {
+				EXPECT_EQ(
+					sizeOf(header()).y,
+					editor::ui::editorTokens.size.sectionMarginTop + 7.F + 20.F + 7.F + headGap_
+				);
 				// the ring is drawn 3 px outside the surface; a scroll box clips at the header's top
 				EXPECT_EQ(offsetOf(surface).y - offsetOf(header()).y, editor::ui::editorTokens.size.sectionMarginTop);
 				EXPECT_EQ(offsetOf(surface).x, offsetOf(section).x + 6.F);
@@ -308,7 +357,7 @@ namespace hg::test {
 				EXPECT_EQ(offsetOf(icon).x, offsetOf(slot).x + 12.F + 6.F);
 				EXPECT_EQ(
 					offsetOf(icon).y,
-					offsetOf(header()).y + editor::ui::editorTokens.size.sectionMarginTop + 8.F
+					offsetOf(header()).y + editor::ui::editorTokens.size.sectionMarginTop + 7.F
 				);
 				EXPECT_EQ(center(slot).y, center(icon).y);
 				EXPECT_EQ(center(title).y, center(icon).y);
@@ -320,15 +369,16 @@ namespace hg::test {
 				EXPECT_EQ(sizeOf(line).y, 1.F);
 			};
 
-			check();
+			check(4.F);
 			EXPECT_EQ(offsetOf(partOf(section, 2)).y, offsetOf(field).y + sizeOf(field).y);
 			hover(header());
 			router().focus(window, header());
 			tick();
-			check();
+			check(4.F);
 			section->collapse();
 			tick();
-			check();
+			// The height a closed section had before the gap
+			check(0.F);
 			EXPECT_EQ(offsetOf(partOf(partOf(section, 2), 1)).y, offsetOf(header()).y + sizeOf(header()).y + 12.F);
 
 			const auto fold = partOf(advanced, 0);
@@ -386,6 +436,19 @@ namespace hg::test {
 					EXPECT_NEAR(ring.y, bottom + 3.F, 0.01F);
 				}
 			}
+
+			// A closed section has no space below its header's surface within the head
+			last->collapse();
+			router().focus(window, partOf(last, 0));
+			tick();
+
+			ReflowCommandBuffer buffer {};
+			scroll->render(&buffer);
+			const auto surface = partOf(partOf(last, 0), 0);
+			const auto bottom = offsetOf(surface).y + sizeOf(surface).y;
+			const auto ring = drawnBottoms(buffer, bottom, bottom + 3.F);
+			EXPECT_NEAR(ring.x, bottom + 3.F, 0.01F);
+			EXPECT_NEAR(ring.y, bottom + 3.F, 0.01F);
 		}
 
 		TEST_F(Section, SettingTheSameWidgetKeepsItsParent) {

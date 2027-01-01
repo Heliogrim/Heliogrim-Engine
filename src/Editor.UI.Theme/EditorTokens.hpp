@@ -151,13 +151,15 @@ namespace hg::editor::ui {
 		f32 fieldRingSpace = 3.F;
 		f32 sectionMargin = 6.F;
 		f32 sectionMarginTop = 4.F;
-		f32 sectionPadTop = 8.F;
-		f32 sectionPadBottom = 6.F;
+		f32 sectionPadY = 7.F;
 		f32 sectionPadLeft = 6.F;
 		f32 sectionPadRight = 12.F;
 		f32 sectionGapBelow = 12.F;
 		f32 foldGap = 6.F;
+		f32 foldHeadGap = 4.F;
 		f32 foldChevron = 12.F;
+		// The closed arrow sits this much low in the font
+		f32 foldArrowClosedLift = 1.F;
 		f32 treePopupWidth = 260.F;
 		f32 treePopupHeight = 320.F;
 		f32 treePopupPad = 8.F;
