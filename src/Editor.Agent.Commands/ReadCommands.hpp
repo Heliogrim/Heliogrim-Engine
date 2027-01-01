@@ -10,4 +10,7 @@ namespace hg::editor::agent {
 
 	void registerTreeCommand(ref<CommandRegistry> registry_);
 
+	void registerSelectionCommand(ref<CommandRegistry> registry_);
+
+	void registerDescribeCommand(ref<CommandRegistry> registry_);
 }

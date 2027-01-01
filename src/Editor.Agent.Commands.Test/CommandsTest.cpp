@@ -93,9 +93,12 @@ namespace hg::test {
 		const StringView assetQuery[] { "find", "--type", "Texture" };
 		const StringView actorQuery[] { "find", "--label", "a" };
 		const StringView tree[] { "tree" };
+		const StringView selection[] { "selection" };
+		const StringView describe[] { "describe", "00000000-0000-0000-0000-000000000000" };
 
 		for (const auto tokens : { std::span<const StringView> { assetQuery }, std::span<const StringView> { actorQuery },
-			std::span<const StringView> { tree } }) {
+			std::span<const StringView> { tree }, std::span<const StringView> { selection },
+			std::span<const StringView> { describe } }) {
 
 			const auto result = run(tokens);
 

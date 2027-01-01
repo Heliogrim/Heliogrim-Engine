@@ -63,6 +63,8 @@ void hg::editor::agent::registerCommands(ref<CommandRegistry> registry_) {
 	registry_.add<helpCommand, &runHelp>(PermissionLevel::eRead, false);
 	registerFindCommand(registry_);
 	registerTreeCommand(registry_);
+	registerSelectionCommand(registry_);
+	registerDescribeCommand(registry_);
 }
 
 /**/
