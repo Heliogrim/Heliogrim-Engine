@@ -65,6 +65,8 @@ void hg::editor::agent::registerCommands(ref<CommandRegistry> registry_) {
 	registerTreeCommand(registry_);
 	registerSelectionCommand(registry_);
 	registerDescribeCommand(registry_);
+	registerRefsFromCommand(registry_);
+	registerRefsToCommand(registry_);
 }
 
 /**/

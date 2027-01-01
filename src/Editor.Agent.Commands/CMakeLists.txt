@@ -21,6 +21,7 @@ make_library_project(
 		${PROJECT_NAME}::Engine.Core
 		${PROJECT_NAME}::Engine.Diagnostics
 		${PROJECT_NAME}::Engine.Graphics.Components
+		${PROJECT_NAME}::Engine.Graphics.Types
 		${PROJECT_NAME}::Engine.Level
 		${PROJECT_NAME}::Engine.Logging
 		${PROJECT_NAME}::Engine.Reflect

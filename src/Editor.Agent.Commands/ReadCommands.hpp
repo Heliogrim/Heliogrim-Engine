@@ -13,4 +13,8 @@ namespace hg::editor::agent {
 	void registerSelectionCommand(ref<CommandRegistry> registry_);
 
 	void registerDescribeCommand(ref<CommandRegistry> registry_);
+
+	void registerRefsFromCommand(ref<CommandRegistry> registry_);
+
+	void registerRefsToCommand(ref<CommandRegistry> registry_);
 }
