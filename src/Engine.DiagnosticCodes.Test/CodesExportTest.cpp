@@ -3,6 +3,7 @@
 /**/
 
 import Editor.Action;
+import Editor.Agent.Protocol;
 import Editor.Import;
 import Engine.Accel.Lang;
 import Engine.Cell;
@@ -22,7 +23,7 @@ using namespace hg;
 
 namespace HgDiagCodes {
 	namespace {
-		const std::array<std::span<const DiagnosticCodeInfo>, 11uLL> tables {
+		const std::array<std::span<const DiagnosticCodeInfo>, 12uLL> tables {
 			std::span<const DiagnosticCodeInfo> { hg::engine::accel::lang::codes::table },
 			std::span<const DiagnosticCodeInfo> { hg::engine::storage::package::codes::table },
 			std::span<const DiagnosticCodeInfo> { hg::engine::serialization::codes::table },
@@ -33,7 +34,8 @@ namespace HgDiagCodes {
 			std::span<const DiagnosticCodeInfo> { hg::engine::cell::codes::table },
 			std::span<const DiagnosticCodeInfo> { hg::engine::cli::codes::table },
 			std::span<const DiagnosticCodeInfo> { hg::engine::graphics::material::codes::table },
-			std::span<const DiagnosticCodeInfo> { hg::tool::lint::codes::table }
+			std::span<const DiagnosticCodeInfo> { hg::tool::lint::codes::table },
+			std::span<const DiagnosticCodeInfo> { hg::editor::agent::codes::table }
 		};
 
 		String escaped(const StringView text_) {

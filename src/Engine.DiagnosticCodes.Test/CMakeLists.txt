@@ -4,6 +4,7 @@ make_test_project(
 		TEST_NAME Engine.DiagnosticCodes.Test
 		LIBRARIES
 		${PROJECT_NAME}::Editor.Action
+		${PROJECT_NAME}::Editor.Agent.Protocol
 		${PROJECT_NAME}::Editor.Import
 		${PROJECT_NAME}::Engine.Cli
 		${PROJECT_NAME}::Engine.Diagnostics
