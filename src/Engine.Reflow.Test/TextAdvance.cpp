@@ -54,6 +54,13 @@ namespace hg::test {
 		EXPECT_EQ(ellipsize("abc", true, 30.F, fakeAdvance), "abc");
 	}
 
+	TEST(TextAdvance, EllipsizeKeepsTextInItsOwnWidth) {
+		/* A width a rounding step below the text, as a layout hands it back. */
+		constexpr auto width = 30.F - 0.005F;
+
+		EXPECT_EQ(ellipsize("abc", false, width, fakeAdvance), "abc");
+	}
+
 	TEST(TextAdvance, EllipsizeNeverSplitsCodePoints) {
 		EXPECT_EQ(ellipsize("a\xC3\xA4" "bc", false, 45.F, fakeAdvance), "a\xE2\x80\xA6");
 		EXPECT_EQ(ellipsize("ab\xC3\xA4" "c", true, 45.F, fakeAdvance), "\xE2\x80\xA6" "c");
@@ -241,5 +248,39 @@ namespace hg::test {
 		EXPECT_EQ(marksOf("mat"), (std::vector<span> { { 0.F, 30.F } }));
 		EXPECT_TRUE(marksOf("wood").empty());
 		EXPECT_TRUE(marksOf("").empty());
+	}
+
+	TEST(TextAdvance, TextStaysOnOneLineInItsOwnWidth) {
+
+		// Whole pixel advances scaled to 11.5, as FreeType fonts give them:
+		// words summed apart exceed the whole sum by one step
+		auto font = Font {};
+		font._sizes.push_back(12u);
+		const auto glyphs = {
+			std::pair { '4', 6.F }, { ' ', 3.F }, { 'h', 7.F }, { 'i', 3.F }, { 't', 3.F }, { 's', 5.F }
+		};
+		for (const auto& [glyph, advance] : glyphs) {
+			font._glyphs.insert(
+				{ font.encodeKey(glyph, 12u),
+					new FontGlyph { { 6uL, 8uL }, { 0, 8 }, advance, { 0.F, 0.F }, { 1.F, 1.F } } }
+			);
+		}
+
+		constexpr auto text = StringView { "4 hits" };
+		const auto advance = fontAdvance(font, 11.5F);
+		const auto width = advanceTo(text, text.size(), advance);
+
+		EXPECT_EQ(lineCount(text, width, advance), 1u);
+		EXPECT_EQ(lineCount(text, width - 1.F, advance), 2u);
+
+		EXPECT_EQ(lineCount("", 30.F, evenAdvance), 0u);
+		// Summed widths may differ by rounding, a real overflow wraps
+		EXPECT_EQ(lineCount("ab cd", 49.995F, evenAdvance), 1u);
+		EXPECT_EQ(lineCount("ab cd", 49.98F, evenAdvance), 2u);
+		EXPECT_EQ(lineCount("ab-cd", 30.F, evenAdvance), 2u);
+		EXPECT_EQ(lineCount("ab_cd", 30.F, evenAdvance), 2u);
+		EXPECT_EQ(lineCount("ab\u3000cd", 30.F, evenAdvance), 1u);
+		EXPECT_EQ(lineCount("abcdef", 30.F, evenAdvance), 1u);
+		EXPECT_EQ(lineCount("abcdef gh", 30.F, evenAdvance), 2u);
 	}
 }

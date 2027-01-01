@@ -23,6 +23,24 @@ namespace hg::engine::reflow {
 
 	[[nodiscard]] extern f32 advanceTo(const StringView text_, const String::size_type byteEnd_, ref<const GlyphAdvanceFn> advance_);
 
+	/** A line may wrap after a blank, '-' or '_'. */
+	[[nodiscard]] extern bool isBreakPoint(const u32 codePoint_) noexcept;
+
+	/** Widths summed in another order differ by float rounding; a line this much too wide still fits. */
+	inline constexpr auto lineFitTolerance = f32 { 0.01F };
+
+	[[nodiscard]] constexpr bool fitsWidth(const f32 extent_, const f32 width_) noexcept {
+		return extent_ <= width_ + lineFitTolerance;
+	}
+
+	/** True when a part goes to the next line; the first part of a line stays on it. */
+	[[nodiscard]] constexpr bool wrapsBefore(const f32 lineExtent_, const f32 partExtent_, const f32 width_) noexcept {
+		return lineExtent_ > 0.F && not fitsWidth(lineExtent_ + partExtent_, width_);
+	}
+
+	/** Lines of text_ wrapped at width_, 0 for an empty text. */
+	[[nodiscard]] extern u32 lineCount(const StringView text_, const f32 width_, FnRef<f32(u32)> advance_);
+
 	/** Code point boundary nearest to x_ (midpoint rule), clamped to [0, size]. */
 	[[nodiscard]] extern String::size_type byteIndexAt(const StringView text_, const f32 x_, ref<const GlyphAdvanceFn> advance_);
 
