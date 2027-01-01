@@ -45,6 +45,8 @@ namespace {
 	// Grows `bounds_` by the box of the geometry, padded so other rounding on the GPU cannot leave it.
 	void extend(ref<BlockBounds> bounds_, ref<const InstanceTransform> transform_, ref<const GeometryEntry> entry_);
 
+	[[nodiscard]] DrawCounts drawsOf(ref<const GeometryEntry> entry_, ref<GeometryTables> geometry_);
+
 	[[nodiscard]] std::array<TableShape, sceneTableCount> shapesOf(ref<const GpuSceneBudget> budget_);
 
 	[[nodiscard]] TableShape entryShapeOf(ref<const GpuSceneBudget> budget_);
@@ -63,11 +65,17 @@ struct GpuSceneTables::State {
 		bool onGpu = false;
 		// onGpu before the last take that sent the refs of this slot.
 		bool wasOnGpu = false;
+		// In `uncounted`.
+		bool uncounted = false;
+		// Its part of `unboundedDraws`.
+		DrawCounts draws {};
 	};
 
 	struct Block {
 		BlockInfo info {};
 		BlockBounds bounds {};
+		// Of the members inside `bounds`.
+		DrawCounts draws {};
 		// Changed since the last take that named it.
 		bool dirty = false;
 		// The GPU has bounds for the block.
@@ -106,6 +114,10 @@ struct GpuSceneTables::State {
 	Vector<Group> groups;
 	Vector<u32> escaped;
 	u32 escapedHighWater = 0u;
+	// Of the dynamic and the escaped instances, by the refs the GPU holds.
+	DrawCounts unboundedDraws;
+	// Slots whose refs were sent since the last take with geometry tables.
+	Vector<u32> uncounted;
 	std::bitset<cullClassCapacity> cullSet;
 	u32 cullHighWater = 0u;
 
@@ -149,7 +161,9 @@ struct GpuSceneTables::State {
 			.escaped = None,
 			.discontinuity = true,
 			.onGpu = slot.onGpu,
-			.wasOnGpu = slot.wasOnGpu
+			.wasOnGpu = slot.wasOnGpu,
+			.uncounted = slot.uncounted,
+			.draws = slot.draws
 		};
 		transforms.grow(id_.index + 1u);
 		refs.grow(id_.index + 1u);
@@ -304,6 +318,39 @@ struct GpuSceneTables::State {
 		}
 	}
 
+	/** Caller holds mtx, after `takeInstances`. Reads only geometry named by refs the GPU got since the last count. */
+	void countDraws(ref<const SceneUploads> uploads_, nmpt<GeometryTables> geometry_) {
+		for (const auto& region : uploads_.tables[at(SceneTable::eInstanceRefs)].regions) {
+			const auto first = static_cast<u32>(region.dstOffset / sizeof(InstanceRefs));
+			for (auto i = first; i < first + region.size / sizeof(InstanceRefs); ++i) {
+				if (not slots[i].uncounted) {
+					uncounted.push_back(i);
+					slots[i].uncounted = true;
+				}
+			}
+		}
+
+		if (geometry_ == nullptr) {
+			return;
+		}
+
+		for (const auto index : uncounted) {
+			auto& slot = slots[index];
+			auto draws = DrawCounts {};
+			if (slot.live && (slot.escaped.has_value() || blockStates[slot.block].info.isDynamic)) {
+				if (const auto entry = drawnEntry(index, *geometry_)) {
+					draws = drawsOf(*entry, *geometry_);
+				}
+			}
+
+			unboundedDraws.pairs += draws.pairs - slot.draws.pairs;
+			unboundedDraws.items += draws.items - slot.draws.items;
+			slot.draws = draws;
+			slot.uncounted = false;
+		}
+		uncounted.clear();
+	}
+
 	/** Caller holds mtx, after `takeInstances`. A block with a deferred instance is named again until that one landed. */
 	void takeBounds(ref<SceneUploads> uploads_, ref<GeometryTables> geometry_) {
 		for (auto i = 0u; i < blockStates.size(); ++i) {
@@ -315,7 +362,7 @@ struct GpuSceneTables::State {
 
 		for (const auto index : uploads_.bounds) {
 			auto& block = blockStates[index];
-			block.bounds = boundsOf(block.info, geometry_);
+			measure(block, geometry_);
 			block.dirty = not landed(block.info);
 			block.wasBounded = std::exchange(block.bounded, true);
 		}
@@ -327,7 +374,7 @@ struct GpuSceneTables::State {
 			const auto& block = blockStates[i];
 			if (block.bounded && block.info.count > 0u) {
 				nodes_.blocks.push_back(i);
-				nodes_.statics.emplace_back(block.bounds, block.info.count);
+				nodes_.statics.emplace_back(block.bounds, block.info.count, block.draws);
 			}
 		}
 		for (auto i = 0u; i < blockStates.size(); ++i) {
@@ -340,6 +387,7 @@ struct GpuSceneTables::State {
 
 		const auto count = static_cast<u32>(escaped.size());
 		nodes_.unbounded += count;
+		nodes_.unboundedDraws = unboundedDraws;
 		for (auto first = 0u; first < count; first += maxBlockSize) {
 			nodes_.escaped.push_back(escapedNode(first, std::min(count - first, maxBlockSize)));
 		}
@@ -350,20 +398,33 @@ struct GpuSceneTables::State {
 		return std::ranges::all_of(members, [](ref<const Slot> slot_) { return not slot_.live || not slot_.written || slot_.onGpu; });
 	}
 
-	[[nodiscard]] BlockBounds boundsOf(ref<const BlockInfo> info_, ref<GeometryTables> geometry_) const {
-		auto out = BlockBounds {};
-		for (auto i = info_.first; i < info_.first + info_.count; ++i) {
+	/** Bounds and draws of the members that did not escape. */
+	void measure(ref<Block> block_, ref<GeometryTables> geometry_) const {
+		block_.bounds = {};
+		block_.draws = {};
+		for (auto i = block_.info.first; i < block_.info.first + block_.info.count; ++i) {
 			if (not slots[i].live || slots[i].escaped.has_value()) {
 				continue;
 			}
 
-			// Zero-filled refs of a never written slot name geometry 0. No view shows layer mask 0.
-			const auto record = refs.read(i);
-			if (record.layerMask != 0u && record.geometry.index < geometry_.entries().size()) {
-				extend(out, transforms.read(i), geometry_.entries().read(record.geometry.index));
+			if (const auto entry = drawnEntry(i, geometry_)) {
+				extend(block_.bounds, transforms.read(i), *entry);
+				block_.draws += drawsOf(*entry, geometry_);
 			}
 		}
-		return out;
+	}
+
+	[[nodiscard]] Opt<GeometryEntry> drawnEntry(const u32 index_, ref<GeometryTables> geometry_) const {
+		// Zero-filled refs of a never written slot name geometry 0. No view shows layer mask 0.
+		const auto record = refs.read(index_);
+		if (record.layerMask == 0u || record.geometry.index >= geometry_.entries().size()) {
+			return None;
+		}
+
+		const auto entry = geometry_.entries().read(record.geometry.index);
+		// `keysOf` and `drawsOf` read the payload as a legacy one.
+		::hg::assertrt(entry.kind == GeometryKind::eLegacy);
+		return SomeVal<GeometryEntry>(entry);
 	}
 
 	void splitRuns(ref<const TableMirror<InstanceTransform>::Runs> runs_, ref<SceneUploads> uploads_) {
@@ -727,6 +788,7 @@ SceneUploads GpuSceneTables::take(TableAllocate allocate_, nmpt<GeometryTables> 
 				takeRunsInto(uploads.tables[at(SceneTable::eSceneCounts)], state.counts);
 				takeRunsInto(uploads.tables[at(SceneTable::eCullClasses)], state.cullClasses);
 				state.takeInstances(uploads);
+				state.countDraws(uploads, geometry_);
 				state.classesChanged = state.classesChanged || not uploads.tables[at(SceneTable::eCullClasses)].regions.empty();
 				if (geometry_ != nullptr) {
 					state.takeBounds(uploads, *geometry_);
@@ -998,6 +1060,15 @@ namespace {
 			bounds_.min[axis] = std::min(bounds_.min[axis], low - scale * padding);
 			bounds_.max[axis] = std::max(bounds_.max[axis], high + scale * padding);
 		}
+	}
+
+	DrawCounts drawsOf(ref<const GeometryEntry> entry_, ref<GeometryTables> geometry_) {
+		// shortcut: a geometry has one LOD; take the largest pair and item count over its LODs once it has more.
+		auto out = DrawCounts { .pairs = entry_.sectionCount };
+		for (auto i = 0u; i < entry_.sectionCount; ++i) {
+			out.items += itemsOf(geometry_.sections().read(entry_.payload[0] + i).indexCount);
+		}
+		return out;
 	}
 
 	std::array<TableShape, sceneTableCount> shapesOf(ref<const GpuSceneBudget> budget_) {

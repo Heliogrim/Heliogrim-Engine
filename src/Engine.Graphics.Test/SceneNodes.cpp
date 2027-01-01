@@ -223,24 +223,36 @@ namespace hg::test {
 
 		auto nodes = NodeList {};
 		auto expected = Vector<u32>(views.size(), 0u);
+		auto expectedDraws = Vector<DrawCounts>(views.size());
 		// every length of the last group of blocks
 		for (auto i = 0u; i < 100u; ++i) {
 			const auto at = math::fvec3 { unit(random) * 60.F, unit(random) * 60.F, unit(random) * 60.F };
 			const auto half = math::fvec3 { 2.F };
-			const auto node = StaticNode { .bounds = { .min = at - half, .max = at + half }, .count = 1u + i };
+			const auto node = StaticNode {
+				.bounds = { .min = at - half, .max = at + half },
+				.count = 1u + i,
+				.draws = { 1uLL << 33u, i }
+			};
 			auto single = NodeList {};
 			single.statics.push_back(node);
 			nodes.statics.push_back(node);
-			for (auto [sum, view] : std::views::zip(expected, views)) {
-				sum += limitOf(view, single);
+			for (auto [sum, draws, view] : std::views::zip(expected, expectedDraws, views)) {
+				const auto limit = limitOf(view, single);
+				sum += limit;
+				draws += limit > 0u ? node.draws : DrawCounts {};
 			}
 			ASSERT_EQ(instanceLimits(views, nodes), expected) << i;
+			ASSERT_EQ(drawLimits(views, nodes), expectedDraws) << i;
 		}
 		EXPECT_GT(std::ranges::min(expected), 0u);
 		EXPECT_LT(std::ranges::max(expected), 5050u);
 
 		nodes.unbounded = 9u;
 		EXPECT_EQ(instanceLimits(views, nodes)[0], expected[0] + 9u);
+
+		nodes.unboundedDraws = { .pairs = 4u, .items = 6u };
+		expectedDraws[0] += nodes.unboundedDraws;
+		EXPECT_EQ(drawLimits(views, nodes)[0], expectedDraws[0]);
 	}
 
 	TEST(SceneNodes, LimitSkipsAnEmptyBoxAndKeepsAnInfiniteOne) {

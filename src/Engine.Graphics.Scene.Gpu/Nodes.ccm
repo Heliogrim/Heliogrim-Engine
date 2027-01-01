@@ -15,9 +15,34 @@ export namespace hg::engine::graphics::scene {
 		math::fvec3 max { -std::numeric_limits<f32>::infinity() };
 	};
 
+	/** Triangles of one visibility-buffer item. */
+	inline constexpr u32 itemTriangles = 128u;
+
+	/** Items of one section, the last one may be partly filled. */
+	[[nodiscard]] constexpr u32 itemsOf(const u32 indexCount_) noexcept {
+		constexpr auto itemIndices = itemTriangles * 3u;
+		return indexCount_ / itemIndices + (indexCount_ % itemIndices == 0u ? 0u : 1u);
+	}
+
+	/** What instances add to the lists of a view that sees all of them. */
+	struct DrawCounts {
+		// One per section.
+		u64 pairs = 0;
+		u64 items = 0;
+
+		[[nodiscard]] bool operator==(ref<const DrawCounts>) const noexcept = default;
+
+		constexpr ref<DrawCounts> operator+=(ref<const DrawCounts> other_) noexcept {
+			pairs += other_.pairs;
+			items += other_.items;
+			return *this;
+		}
+	};
+
 	struct StaticNode {
 		BlockBounds bounds {};
 		u32 count = 0;
+		DrawCounts draws {};
 	};
 
 	/** The leaf of the cull passes, in the layout of a block record. */
@@ -34,6 +59,7 @@ export namespace hg::engine::graphics::scene {
 		Vector<StaticNode> statics;
 		// Instances in nodes without bounds.
 		u32 unbounded = 0;
+		DrawCounts unboundedDraws {};
 	};
 
 	/**
@@ -43,8 +69,12 @@ export namespace hg::engine::graphics::scene {
 	 */
 	[[nodiscard]] Vector<u32> instanceLimits(const std::span<const ViewRecord> views_, ref<const NodeList> nodes_);
 
+	/** As `instanceLimits`, for the pairs and items of those instances. */
+	[[nodiscard]] Vector<DrawCounts> drawLimits(const std::span<const ViewRecord> views_, ref<const NodeList> nodes_);
+
 	/**
-	 * Static blocks whose host box does not contain the box the GPU derived. `instanceLimits` can be too low for them.
+	 * Static blocks whose host box does not contain the box the GPU derived.
+	 * `instanceLimits` and `drawLimits` can be too low for them.
 	 * `blocks_` is the block table read back after the draw of `nodes_`.
 	 */
 	[[nodiscard]] u32 boundViolations(ref<const NodeList> nodes_, const std::span<const InstanceBlock> blocks_);
