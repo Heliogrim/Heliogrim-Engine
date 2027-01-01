@@ -3,6 +3,7 @@
 #include <Engine.Common/Sal.hpp>
 
 #include "PropertySection.hpp"
+#include "SectionRegistry.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -20,7 +21,8 @@ namespace hg::editor::ui {
 		PropertyView(
 			ref<PropertyController> controller_,
 			mref<SharedPtr<engine::reflow::uikit::Card>> main_,
-			mref<std::weak_ptr<engine::reflow::uikit::VScrollBox>> container_
+			mref<std::weak_ptr<engine::reflow::uikit::VScrollBox>> container_,
+			mref<sptr<SectionRegistry>> registry_
 		);
 
 	private:
@@ -29,6 +31,7 @@ namespace hg::editor::ui {
 	public:
 		SharedPtr<engine::reflow::uikit::Card> main;
 		std::weak_ptr<engine::reflow::uikit::VScrollBox> container;
+		sptr<SectionRegistry> sections;
 	};
 
 	/**/

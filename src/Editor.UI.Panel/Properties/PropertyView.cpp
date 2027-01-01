@@ -1,6 +1,5 @@
 #include "PropertyView.hpp"
 
-#include "FoldStates.hpp"
 #include "LockBar.hpp"
 #include "PropertyHead.hpp"
 
@@ -22,8 +21,6 @@ namespace {
 
 	[[nodiscard]] FoldKey foldKeyOf(ref<const PropertySection> item_);
 
-	[[nodiscard]] FoldKey advancedKeyOf(FoldKey key_);
-
 	/* The initial states are an open section and a closed Advanced. */
 	void applyFoldStates(
 		ref<const FoldStates> states_,
@@ -36,18 +33,20 @@ namespace {
 		ref<const PropertySectionKey> key_,
 		ref<const Signal<PropertySection>> section_,
 		ref<const wptr<uikit::TooltipService>> tooltips_,
-		ref<const sptr<FoldStates>> states_
+		ref<const sptr<SectionRegistry>> registry_
 	);
 }
 
 PropertyView::PropertyView(
 	ref<PropertyController> controller_,
 	mref<SharedPtr<uikit::Card>> main_,
-	mref<std::weak_ptr<uikit::VScrollBox>> container_
+	mref<std::weak_ptr<uikit::VScrollBox>> container_,
+	mref<sptr<SectionRegistry>> registry_
 ) :
 	_controller(controller_),
 	main(::hg::move(main_)),
-	container(::hg::move(container_)) {}
+	container(::hg::move(container_)),
+	sections(::hg::move(registry_)) {}
 
 UniquePtr<PropertyView> editor::ui::makePropertyView(
 	ref<PropertyController> controller_,
@@ -63,15 +62,16 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 	container->set<attr::FlexLayout::rowGap>(0.F);
 	container->set<attr::BoxLayout::widthGrow>(1.F);
 	container->set<attr::BoxLayout::heightGrow>(1.F);
+	auto registry = make_sptr<SectionRegistry>();
 	uikit::bindChildren(
 		*container,
 		::hg::move(sections_),
 		/* Shared with the sections, which may outlive the controller. */
-		[tooltips = tooltips_, states = make_sptr<FoldStates>()](
+		[tooltips = tooltips_, registry](
 		ref<const PropertySectionKey> key_,
 		ref<const sptr<Signal<PropertySection>>> section_
 	) {
-			return makeSectionView(key_, *section_, tooltips, states);
+			return makeSectionView(key_, *section_, tooltips, registry);
 		}
 	);
 
@@ -97,7 +97,7 @@ UniquePtr<PropertyView> editor::ui::makePropertyView(
 	column->addChild(clone(container));
 	card->addChild(::hg::move(column));
 
-	return make_uptr<PropertyView>(controller_, ::hg::move(card), container);
+	return make_uptr<PropertyView>(controller_, ::hg::move(card), container, ::hg::move(registry));
 }
 
 /**/
@@ -119,11 +119,6 @@ namespace {
 		return FoldKey { .property = item_.property, .type = item_.componentType, .occurrence = item_.sameTypeBefore };
 	}
 
-	[[nodiscard]] FoldKey advancedKeyOf(FoldKey key_) {
-		key_.advanced = true;
-		return key_;
-	}
-
 	void applyFoldStates(
 		ref<const FoldStates> states_,
 		ref<const FoldKey> key_,
@@ -141,7 +136,7 @@ namespace {
 		ref<const PropertySectionKey> key_,
 		ref<const Signal<PropertySection>> section_,
 		ref<const wptr<uikit::TooltipService>> tooltips_,
-		ref<const sptr<FoldStates>> states_
+		ref<const sptr<SectionRegistry>> registry_
 	) {
 		const auto property = key_.first;
 
@@ -173,28 +168,28 @@ namespace {
 				makeAdvancedFold(property->advanced->count, property->advanced->hint)
 			);
 			fold->setContent(property->advanced->view(context));
-			fold->onToggle = [states = states_, shown](const bool collapsed_) {
-				states->set(advancedKeyOf(*shown), collapsed_);
+			fold->onToggle = [registry = registry_, shown](const bool collapsed_) {
+				registry->folds().set(advancedKeyOf(*shown), collapsed_);
 			};
 			content->addChild(clone(fold));
 		}
 
 		section->setContent(::hg::move(content));
-		section->onToggle = [states = states_, shown](const bool collapsed_) {
-			states->set(*shown, collapsed_);
+		section->onToggle = [registry = registry_, shown](const bool collapsed_) {
+			registry->folds().set(*shown, collapsed_);
 		};
 
 		const auto inner = advanced.has_value() ? advanced->get() : nullptr;
-		applyFoldStates(*states_, *shown, *section, inner);
+		applyFoldStates(registry_->folds(), *shown, *section, inner);
 		/* The binding belongs to the section, which owns the Advanced fold. */
 		watch(
 			*section,
 			"foldKey",
 			section_.source() | map(&foldKeyOf),
-			[states = states_, shown, outer = section.get(), inner](ref<const FoldKey> next_) {
+			[registry = registry_, shown, outer = section.get(), inner](ref<const FoldKey> next_) {
 				if (next_ != *shown) {
 					*shown = next_;
-					applyFoldStates(*states, *shown, *outer, inner);
+					applyFoldStates(registry->folds(), *shown, *outer, inner);
 				}
 			}
 		);
@@ -214,6 +209,13 @@ namespace {
 			}
 		);
 
+		registry_->add(
+			LiveSection {
+				.section = section,
+				.advanced = advanced.value_or(nullptr),
+				.key = shown
+			}
+		);
 		return section;
 	}
 }
