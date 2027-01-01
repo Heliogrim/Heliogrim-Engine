@@ -1950,6 +1950,33 @@ namespace hg::test {
 			return actor;
 		}
 
+		/* Types into the search field, which is empty. */
+		void search(const StringView text_) {
+			typeSearch(*host, controller->getView().main, text_);
+			settle();
+		}
+
+		/* A panel which only shows the camera, which has no transform. */
+		[[nodiscard]] auto showCameraOnly() {
+			properties = make_sptr<eui::service::PropertyService>();
+			properties->registerProperty(
+				{ .debugName = "camera", .section = "Camera", .selector = CameraComponent::typeId, .view = &emptyView }
+			);
+			WindowManager::get()->unregisterWindow(host->window.get());
+			host.reset();
+			controller = eui::makeProperty({ .editorUiModel = model, .service = properties });
+			host.emplace();
+			host->resize(math::vec2 { 320.F, 2000.F });
+			showThemed();
+			WindowManager::get()->registerWindow(host->window);
+
+			auto actor = spawnActor<HierarchyComponent, CameraComponent>();
+			model.scene.selected.set(eui::service::keyOf(nmpt<HierarchyComponent> { componentsOf(actor)[1] }));
+			settle();
+
+			return actor;
+		}
+
 		[[nodiscard]] static math::vec3 scaleOf(ref<const VolatileActor<>> actor_) {
 			return componentsOf(actor_)[0]->getLocalTransform().scale();
 		}
@@ -2041,6 +2068,70 @@ namespace hg::test {
 		EXPECT_NE(findText(host->window->getFocusTarget(), "Cancel"), nullptr);
 	}
 
+	TEST_F(MoreMenu, ResetAllSaysThatHiddenRowsAreIncluded) {
+		const auto actor = scaledActor(2.F);
+		actor->setLabel(ActorLabel { .text = "Lamp" });
+		select(actor);
+		search("scale");
+
+		pick("Reset all");
+
+		EXPECT_NE(
+			findText(host->window, resetText("Lamp", ", including its transform and those the search hides")),
+			nullptr
+		);
+		press(dialogButton(0u));
+
+		const auto camera = showCameraOnly();
+		search("scale");
+
+		pick("Reset all");
+
+		EXPECT_NE(findText(host->window, resetText("Camera", ", including those the search hides")), nullptr);
+	}
+
+	TEST_F(MoreMenu, ResetAllKeepsTheText) {
+		const auto actor = scaledActor(2.F);
+		auto camera = ptr<CameraComponent> { nullptr };
+		for (auto* const component : actor->getComponents()) {
+			if (auto* const found = Cast<CameraComponent>(component)) {
+				camera = found;
+			}
+		}
+		ASSERT_NE(camera, nullptr);
+		const auto fov = camera->getFov();
+		camera->setFov(123.F);
+		select(actor);
+		const auto fields = allOf<uikit::SearchField>(controller->getView().main);
+		ASSERT_EQ(fields.size(), 1uz);
+		const auto shownScales = [this]() {
+			auto result = 0u;
+			for (const auto& row : allOf<uikit::FieldRow>(controller->getView().main)) {
+				if (row->label() == nullptr || StringView { row->label()->labelText()->getText() } != "Scale") {
+					continue;
+				}
+
+				result += isShown(row) ? 1u : 0u;
+			}
+			return result;
+		};
+		/* Only the scale of the hierarchy component is 2. */
+		search("2");
+		ASSERT_NE(shownScales(), 0u);
+		const auto before = shownScales();
+
+		pick("Reset all");
+		confirm();
+		for (auto i = 0; i < 2; ++i) {
+			settle();
+		}
+
+		EXPECT_EQ(scaleOf(actor).x, 1.F);
+		EXPECT_EQ(camera->getFov(), fov);
+		EXPECT_EQ(fields.front()->edit().text(), "2");
+		EXPECT_EQ(shownScales(), before - 1u);
+	}
+
 	TEST_F(MoreMenu, ResetAllNamesANamedComponent) {
 		const auto actor = spawnActor<HierarchyComponent, HierarchyComponent>();
 		componentsOf(actor)[1]->setLabel(ComponentLabel { .text = "Bulb" });
@@ -2053,21 +2144,7 @@ namespace hg::test {
 	}
 
 	TEST_F(MoreMenu, ResetAllNamesAComponentWithoutTransform) {
-		properties = make_sptr<eui::service::PropertyService>();
-		properties->registerProperty(
-			{ .debugName = "camera", .section = "Camera", .selector = CameraComponent::typeId, .view = &emptyView }
-		);
-		WindowManager::get()->unregisterWindow(host->window.get());
-		host.reset();
-		controller = eui::makeProperty({ .editorUiModel = model, .service = properties });
-		host.emplace();
-		host->resize(math::vec2 { 320.F, 2000.F });
-		showThemed();
-		WindowManager::get()->registerWindow(host->window);
-
-		const auto actor = spawnActor<HierarchyComponent, CameraComponent>();
-		model.scene.selected.set(eui::service::keyOf(nmpt<HierarchyComponent> { componentsOf(actor)[1] }));
-		settle();
+		const auto actor = showCameraOnly();
 
 		pick("Reset all");
 
