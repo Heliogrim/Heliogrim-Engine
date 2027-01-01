@@ -1,7 +1,9 @@
 #include "FreeView.hpp"
 
+import Engine.Asserts;
 import Engine.Common;
 import Engine.Graphics.Scene;
+import std;
 
 using namespace hg::engine::reflow;
 using namespace hg;
@@ -37,12 +39,26 @@ void FreeView::look(const float yaw_, const float pitch_) {
 	_rotator = _rotator + math::Rotator { pitch_, yaw_, 0.F };
 }
 
+void FreeView::setClipPlanes(const float near_, const float far_) {
+	::hg::assertrt(near_ > 0.F && near_ < far_ && std::isfinite(far_));
+	_nearPlane = near_;
+	_farPlane = far_;
+}
+
 ref<const math::Location> FreeView::location() const noexcept {
 	return _location;
 }
 
 ref<const math::Rotator> FreeView::rotator() const noexcept {
 	return _rotator;
+}
+
+float FreeView::nearPlane() const noexcept {
+	return _nearPlane;
+}
+
+float FreeView::farPlane() const noexcept {
+	return _farPlane;
 }
 
 void FreeView::applyTo(ref<graphics::scene::SceneView> view_, const float aspectRatio_) const {

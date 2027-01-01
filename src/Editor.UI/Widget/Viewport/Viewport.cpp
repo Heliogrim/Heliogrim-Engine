@@ -154,6 +154,10 @@ void Viewport::setViewportTarget(StringView renderer_, Universe universe_) {
 	_universe = universe_.unwrap();
 }
 
+ref<FreeView> Viewport::freeView() noexcept {
+	return _freeView;
+}
+
 void Viewport::updateSceneView() {
 	if (_sceneView != nullptr) {
 		_freeView.applyTo(*_sceneView, _aspectRatio);

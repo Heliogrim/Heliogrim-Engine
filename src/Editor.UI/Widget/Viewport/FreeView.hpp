@@ -38,10 +38,17 @@ namespace hg::engine::reflow {
 		/** Turns by `yaw_` and `pitch_` radians. */
 		void look(const float yaw_, const float pitch_);
 
+		/** Shows what is between the distances; needs `0 < near_ < far_`, both finite. */
+		void setClipPlanes(const float near_, const float far_);
+
 	public:
 		[[nodiscard]] ref<const math::Location> location() const noexcept;
 
 		[[nodiscard]] ref<const math::Rotator> rotator() const noexcept;
+
+		[[nodiscard]] float nearPlane() const noexcept;
+
+		[[nodiscard]] float farPlane() const noexcept;
 
 		void applyTo(ref<graphics::scene::SceneView> view_, const float aspectRatio_) const;
 	};

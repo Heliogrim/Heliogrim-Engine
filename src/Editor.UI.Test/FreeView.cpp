@@ -79,6 +79,29 @@ namespace hg::test {
 		EXPECT_NEAR(std::abs(side.x - 0.5F), 0.5F, 1e-3F);
 	}
 
+	TEST(FreeView, ShowsWhatIsBetweenItsClipPlanes) {
+		auto view = FreeView {};
+		view.setClipPlanes(2.F, 5000.F);
+		EXPECT_EQ(view.nearPlane(), 2.F);
+		EXPECT_EQ(view.farPlane(), 5000.F);
+
+		auto scene = SceneView { nullptr, nullptr };
+		view.applyTo(scene, 1.F);
+		const auto depthAt = [&scene](const float distance_) {
+			const auto clip = scene.universeToViewProjected(math::Location { 0.F, 0.F, distance_ - 5.F });
+			return clip.z / clip.w;
+		};
+		EXPECT_NEAR(depthAt(2.F), 0.F, 1e-3F);
+		EXPECT_NEAR(depthAt(5000.F), 1.F, 1e-3F);
+		EXPECT_LT(depthAt(1.F), 0.F);
+		EXPECT_GT(depthAt(6000.F), 1.F);
+	}
+
+	TEST(FreeView, InfiniteFarPlaneStops) {
+		auto view = FreeView {};
+		EXPECT_DEATH(view.setClipPlanes(0.5F, std::numeric_limits<float>::infinity()), "");
+	}
+
 	TEST(FreeView, LookingKeepsThePlace) {
 		auto view = FreeView {};
 		view.look(0.5F, -0.25F);

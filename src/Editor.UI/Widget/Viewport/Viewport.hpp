@@ -71,6 +71,8 @@ namespace hg::engine::reflow {
 
 		void setViewportTarget(StringView renderer_, Universe universe_);
 
+		[[nodiscard]] ref<FreeView> freeView() noexcept;
+
 	private:
 		std::array<math::vec2, 4> _uvs;
 
