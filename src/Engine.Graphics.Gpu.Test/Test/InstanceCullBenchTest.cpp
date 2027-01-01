@@ -48,10 +48,17 @@ namespace {
 	constexpr auto timedFrames = 200u;
 	constexpr auto viewSeed = 631u;
 	constexpr auto lightRange = 50.F;
-	constexpr auto cullBudget = u64 { 1uLL << 30u };
+	constexpr auto cullBudget = u64 { 3uLL << 30u };
 
-	/** prepare, all nodes passes, all instances passes, first to last timestamp */
-	using Stages = std::array<f64, 4>;
+	constexpr auto onePhaseStages = 7uz;
+	constexpr auto stageNames = std::array {
+		"prepare", "nodes", "instances", "scan", "scatter", "instances + scan + scatter", "first to last timestamp",
+		// only with a second phase
+		"second scan", "second scatter", "both scans"
+	};
+
+	/** Milliseconds by `stageNames`, each summed over the batches. */
+	using Stages = std::array<f64, stageNames.size()>;
 
 	struct CullFrame {
 		Stages millis {};
@@ -59,6 +66,7 @@ namespace {
 		u32 droppedLeaves = 0u;
 		Vector<DrawCursor> cursors {};
 		Vector<CullCounters> counters {};
+		Vector<DrawPhaseEnds> phases {};
 	};
 
 	using FrameFn = std::function<CullFrame()>;
@@ -93,7 +101,7 @@ namespace {
 
 	protected:
 		/** Fills the scene, then uploads the geometry tables and computes the block bounds. */
-		void load(const u32 instances_, const u32 geometries_);
+		void load(mref<MillionScene> scene_);
 
 		[[nodiscard]] CullInputs inputsFor(ref<const ViewSet> set_) const;
 
@@ -104,15 +112,23 @@ namespace {
 		void withCull(
 			ref<const CullInputs> inputs_,
 			const CullChecks checks_,
-			ref<const std::function<void(ref<const FrameFn>)>> body_
+			ref<const std::function<void(ref<const FrameFn>)>> body_,
+			const u32 secondPairs_ = 0u
 		);
 
 	protected:
-		void measure(ref<const FrameFn> frame_, ref<const CullInputs> inputs_);
+		/** `secondPairs_` has to match the one of the graph behind `frame_`. */
+		void measure(ref<const FrameFn> frame_, ref<const CullInputs> inputs_, const u32 secondPairs_ = 0u);
+
+		/** Measures `scene_` with 1 and 21 views. */
+		void measureScene(mref<MillionScene> scene_);
+
+		/** Host time and upload of one instance that brings new keys. */
+		void measureNewKeys();
 	};
 
 	TEST_F(InstanceCullBench, Culls10K) {
-		load(10'000u, 100u);
+		load(makeMillionScene(1uLL, 10'000u, 100u));
 		if (HasFailure()) {
 			return;
 		}
@@ -131,6 +147,8 @@ namespace {
 				for (auto i = 0uz; i < inputs.views.size(); ++i) {
 					EXPECT_EQ(frame.cursors[i].droppedPairs, 0u) << "view " << inputs.viewOf[i];
 					EXPECT_EQ(frame.counters[i].duplicates, 0u) << "view " << inputs.viewOf[i];
+					EXPECT_EQ(frame.phases[i][1].pairs, frame.cursors[i].pairs) << "view " << inputs.viewOf[i];
+					EXPECT_EQ(frame.phases[i][1].faults, 0u) << "view " << inputs.viewOf[i];
 					EXPECT_LE(frame.cursors[i].pairs, inputs.ranges[i].capacity) << "view " << inputs.viewOf[i];
 					if (inputs.viewOf[i] == 0u) {
 						EXPECT_GT(frame.cursors[i].pairs, 0u);
@@ -147,32 +165,99 @@ namespace {
 	}
 
 	TEST_F(InstanceCullBench, DISABLED_Culls1M) {
-		load(1'000'000u, 1'000u);
+		measureScene(makeMillionScene(1uLL));
+	}
+
+	TEST_F(InstanceCullBench, DISABLED_CullsTheDecisionMix) {
+		measureScene(makeDecisionMix(1uLL));
+		if (not HasFailure()) {
+			measureNewKeys();
+		}
+	}
+
+	// the second phase gets a tenth of the main view's pairs again
+	TEST_F(InstanceCullBench, DISABLED_CullsTheDecisionMixInTwoPhases) {
+		load(makeDecisionMix(1uLL));
 		if (HasFailure()) {
 			return;
 		}
 
-		for (const auto viewCount : { 1u, 21u }) {
-			const auto inputs = inputsFor(makeViews(viewCount));
-			ASSERT_NO_FATAL_FAILURE(checkInputs(inputs));
+		const auto inputs = inputsFor(makeViews(21u));
+		ASSERT_NO_FATAL_FAILURE(checkInputs(inputs));
+		// the appended pairs are read from the start of the pair list
+		ASSERT_EQ(inputs.ranges[0].first, 0u);
 
-			withCull(inputs, CullChecks::eNone, [&](ref<const FrameFn> frame_) {
-				measure(frame_, inputs);
-			});
+		auto pairs = 0u;
+		withCull(inputs, CullChecks::eNone, [&](ref<const FrameFn> frame_) { pairs = frame_().cursors[0].pairs; });
+		if (HasFailure()) {
+			return;
+		}
 
-			if (HasFailure()) {
-				return;
+		const auto secondPairs = pairs / 10u;
+		ASSERT_GT(secondPairs, 0u);
+		ASSERT_LE(u64 { pairs } + secondPairs, u64 { inputs.ranges[0].capacity });
+		std::println("second phase: {} pairs, scans the {} slots of view 0", secondPairs, inputs.ranges[0].slotCount);
+
+		withCull(
+			inputs,
+			CullChecks::eNone,
+			[&](ref<const FrameFn> frame_) { measure(frame_, inputs, secondPairs); },
+			secondPairs
+		);
+	}
+
+	TEST(InstanceCullMemory, DISABLED_SlotStructures) {
+		constexpr auto mebi = 1024. * 1024.;
+		std::println("| geometries | flipped | keys | slots per view kind | 1 view MiB | 21 views MiB | shared tables MiB |");
+		for (const auto geometries : { 1u, 1'000u, 10'000u, 160'300u }) {
+			for (const auto flipped : { false, true }) {
+				auto keys = Vector<DrawSlot> {};
+				for (auto section = 0u; section < geometries * 2u; ++section) {
+					for (const auto shadow : { false, true }) {
+						keys.emplace_back(section, slotBinOf(0u, false, shadow));
+						if (flipped) {
+							keys.emplace_back(section, slotBinOf(0u, true, shadow));
+						}
+					}
+				}
+
+				auto slots = DrawSlots {};
+				std::ignore = slots.add(keys);
+				auto layout = SlotLayout { .indexCapacity = static_cast<u32>(slots.index().size()) };
+				layout.ranges.assign_range(slots.ranges());
+				EXPECT_GE(layout.slotCount(), keys.size());
+
+				auto bytes = std::array<u64, 2> {};
+				for (const auto& [views, size] : std::views::zip(std::array { 1u, 21u }, bytes)) {
+					const auto set = makeViews(views);
+					const auto inputs = makeCullInputs(set.views, set.units, NodeList { .slots = layout });
+					size = u64 { inputs.slotCountCapacity } * (2uLL * sizeof(u32) + sizeof(DrawCommand));
+				}
+
+				const auto shared = slots.slots().size_bytes() + slots.index().size_bytes();
+				std::println(
+					"| {} | {} | {} | {} | {:.3f} | {:.3f} | {:.3f} |",
+					geometries, flipped, keys.size(), layout.slotsOf(false).second,
+					static_cast<f64>(bytes[0]) / mebi, static_cast<f64>(bytes[1]) / mebi, static_cast<f64>(shared) / mebi
+				);
 			}
 		}
 	}
 
-	void InstanceCullBench::load(const u32 instances_, const u32 geometries_) {
-		ASSERT_NO_FATAL_FAILURE(fill(instances_, geometries_));
+	void InstanceCullBench::load(mref<MillionScene> scene_) {
+		ASSERT_NO_FATAL_FAILURE(fill(std::move(scene_)));
 		if (HasFailure()) {
 			return;
 		}
 
+		const auto start = std::chrono::steady_clock::now();
 		auto uploads = takeSceneTables(*_tables, _pool->geometryTables());
+		const auto taken = std::chrono::steady_clock::now();
+		std::println(
+			"all keys collected and laid out: takeSceneTables {:.3f} ms",
+			std::chrono::duration<f64, std::milli>(taken - start).count()
+		);
+
 		_nodes = uploads.scene.nodes;
 		importSceneTables(uploads, _imports);
 		auto kept = uploads;
@@ -193,7 +278,10 @@ namespace {
 	}
 
 	CullInputs InstanceCullBench::inputsFor(ref<const ViewSet> set_) const {
-		auto inputs = makeCullInputs(set_.views, set_.units, _nodes);
+		auto inputs = makeCullInputs(
+			set_.views, set_.units, _nodes,
+			device()->vkPhysicalDevice().getProperties().limits.maxStorageBufferRange / sizeof(DrawPair)
+		);
 		inputs.geometryCount = _geometryCount;
 		inputs.instanceCount = _instanceCount;
 		for (auto& range : inputs.ranges) {
@@ -270,14 +358,15 @@ namespace {
 			ASSERT_LE(u64 { imported.resource.size }, u64 { limits.maxStorageBufferRange }) << name.c_str();
 		}
 
-		ASSERT_LE(total, cullBudget) << "the cull buffers of these views pass 1 GiB; nothing submitted";
+		ASSERT_LE(total, cullBudget) << "the cull buffers of these views pass 3 GiB; nothing submitted";
 		std::println("cull buffers: at most {:.1f} MiB", static_cast<f64>(total) / (1024. * 1024.));
 	}
 
 	void InstanceCullBench::withCull(
 		ref<const CullInputs> inputs_,
 		const CullChecks checks_,
-		ref<const std::function<void(ref<const FrameFn>)>> body_
+		ref<const std::function<void(ref<const FrameFn>)>> body_,
+		const u32 secondPairs_
 	) {
 		const auto batchCount = static_cast<u32>(inputs_.batches.size());
 		auto decl = Declaration {};
@@ -327,9 +416,40 @@ namespace {
 			return;
 		}
 
-		declareInstanceCull(
+		const auto outputs = declareInstanceCull(
 			builder, batchCount, tables, makeCullNodesEffect(), makeCullInstancesEffect(checks_), &inputs_, checks_
 		);
+		const auto drawTables = DrawTables {
+			.drawSlots = table("sceneDrawSlots"),
+			.geometrySections = tables.geometrySections
+		};
+		const auto effects = makeDrawEffects();
+		const auto buffers = declareDrawBuffers(builder, batchCount, secondPairs_ != 0u ? 2u : 1u, &inputs_);
+		for (auto b = 0u; b < batchCount; ++b) {
+			declareDrawGeneration(builder, b, 0u, outputs, drawTables, buffers, effects, &inputs_);
+		}
+
+		// view 0 is the main view, only it gets a second phase
+		auto mainView = inputs_;
+		mainView.batches[0].viewCount = 1u;
+		if (secondPairs_ != 0u) {
+			const auto bytes = u64 { secondPairs_ } * sizeof(DrawPair);
+			const auto source = builder.resource("benchSecondPairs", bufferDesc(bytes), Lifetime::eTransient);
+			auto copy = builder.pass(
+				"cullCopySecond",
+				[from = outputs.pairs[0], source, bytes] {
+					return makeBody<LambdaBody>(
+						[=](ref<PassContext> context_) { context_.commands().copyBuffer(from, source, bytes); }
+					);
+				}
+			);
+			copy.kind(PassKind::eTransfer);
+			copy.reads(outputs.pairs[0], Access::eTransferSrc);
+			copy.writes(source, Access::eTransferDst);
+
+			const auto second = declareAppendSecond(builder, source, outputs, inputs_, 0u, secondPairs_, 0u);
+			declareDrawGeneration(builder, 0u, 1u, second, drawTables, buffers, effects, &mainView);
+		}
 
 		const auto find = [&](const StringView name_) {
 			const auto found = std::ranges::find(decl.resources, name_, &DeclaredResource::name);
@@ -343,6 +463,9 @@ namespace {
 		if (checks_ == CullChecks::eCount) {
 			copies.emplace_back(find(cullCounters), host("countersHost", counterBytes), counterBytes);
 		}
+
+		const auto phaseBytes = u64 { inputs_.views.size() } * sizeof(DrawPhaseEnds);
+		copies.emplace_back(buffers.phaseEnds, host("phasesHost", phaseBytes), phaseBytes);
 
 		for (auto b = 0u; b < batchCount; ++b) {
 			const auto args = find(std::format("{}{}", cullArgs, b));
@@ -367,18 +490,26 @@ namespace {
 			fetch.writes(to, Access::eTransferDst);
 		}
 
-		// prepare once, then nodes and instances of every batch, two timestamps each
-		const auto queries = 2u + 4u * batchCount;
+		// two prepares, then nodes, instances, three scan passes and scatter of every batch, two timestamps each;
+		// the second phase adds three scan passes and a scatter
+		const auto queries = 4u + 12u * batchCount + (secondPairs_ != 0u ? 8u : 0u);
 		auto timestamps = TimestampPool { device(), queries };
 		// stage of every query pair, in execution order
 		auto stages = Vector<u32> {};
+		auto appended = false;
 		const auto timed = [&](const StringView name_, const ptr<PassBody> pass_, ref<Vector<ErasedBody>> erased_) {
-			if (not name_.starts_with("cull::")) {
+			appended = appended || name_ == "cullAppendSecond";
+			if (not name_.starts_with("cull::") && not name_.starts_with("cmd::")) {
 				return pass_;
 			}
 
 			const auto first = static_cast<u32>(stages.size() * 2uz);
-			stages.push_back(name_.starts_with("cull::prepare") ? 0u : name_.starts_with("cull::nodes") ? 1u : 2u);
+			stages.push_back(
+				name_.starts_with("cull::nodes") ? 1u :
+				name_.starts_with("cull::instances") ? 2u :
+				name_.starts_with("cmd::scan") ? (appended ? 7u : 3u) :
+				name_.starts_with("cmd::scatter") ? (appended ? 8u : 4u) : 0u
+			);
 			if (first + 2u > queries) {
 				ADD_FAILURE() << "more cull passes than timestamp queries";
 				return pass_;
@@ -399,6 +530,8 @@ namespace {
 		const auto frames = CullBodyFn {
 			[&](ref<const CullSubmit> submit_) {
 				ASSERT_EQ(stages.size() * 2uz, std::size_t { queries });
+				// the three scans behind the append are the second phase
+				ASSERT_EQ(std::ranges::count(stages, 7u), secondPairs_ != 0u ? 3 : 0);
 
 				const auto frame = FrameFn {
 					[&] {
@@ -414,7 +547,11 @@ namespace {
 							result.millis[stages[i]] += millis(ticks[i * 2uz], ticks[i * 2uz + 1uz]);
 						}
 
-						result.millis[3] = millis(ticks.front(), ticks.back());
+						result.millis[5] = result.millis[2] + result.millis[3] + result.millis[4];
+						result.millis[6] = millis(ticks.front(), ticks.back());
+						if (secondPairs_ != 0u) {
+							result.millis[9] = result.millis[3] + result.millis[7];
+						}
 
 						auto next = 0uz;
 						result.cursors.resize(inputs_.views.size());
@@ -430,6 +567,12 @@ namespace {
 								std::as_writable_bytes(std::span { result.counters }).begin()
 							);
 						}
+
+						result.phases.resize(inputs_.views.size());
+						std::ranges::copy(
+							std::as_bytes(hosts[next++]->words()).first(phaseBytes),
+							std::as_writable_bytes(std::span { result.phases }).begin()
+						);
 
 						for (; next < hosts.size(); ++next) {
 							auto args = CullArgs {};
@@ -456,24 +599,35 @@ namespace {
 		);
 	}
 
-	void InstanceCullBench::measure(ref<const FrameFn> frame_, ref<const CullInputs> inputs_) {
+	void InstanceCullBench::measure(
+		ref<const FrameFn> frame_,
+		ref<const CullInputs> inputs_,
+		const u32 secondPairs_
+	) {
+		const auto stageCount = secondPairs_ != 0u ? stageNames.size() : onePhaseStages;
 		const auto properties = device()->vkPhysicalDevice().getProperties();
 		auto last = CullFrame {};
-		auto columns = std::array<Vector<f64>, 4> {};
+		auto columns = std::array<Vector<f64>, stageNames.size()> {};
 
 		std::println("device: {}, build: {}", properties.deviceName.data(), buildType);
 		std::println(
 			"views {}, batches {}, nodes {}",
 			inputs_.views.size(), inputs_.batches.size(), inputs_.roots.size()
 		);
-		std::println(
-			"| repeat | prepare ms | nodes ms (all batches) | instances ms (all batches) "
-			"| total ms (first to last cull timestamp) | each value: median of {} frames",
-			timedFrames
-		);
+		const auto row = [&](const auto& label_, const auto& valueOf_) {
+			auto line = std::format("| {} |", label_);
+			for (auto s = 0uz; s < stageCount; ++s) {
+				line += std::format(" {} |", valueOf_(s));
+			}
+
+			std::println("{}", line);
+		};
+
+		std::println("milliseconds, each the median of {} frames", timedFrames);
+		row("repeat", [](const std::size_t s_) { return std::string { stageNames[s_] }; });
 
 		for (auto repeat = 0uz; repeat < repeats; ++repeat) {
-			auto samples = std::array<Vector<f64>, 4> {};
+			auto samples = std::array<Vector<f64>, stageNames.size()> {};
 			for (auto i = 0u; i < warmupFrames + timedFrames; ++i) {
 				last = frame_();
 				if (HasFailure()) {
@@ -489,22 +643,12 @@ namespace {
 				columns[s].push_back(median(samples[s]));
 			}
 
-			std::println(
-				"| {} | {:.3f} | {:.3f} | {:.3f} | {:.3f} |",
-				repeat, columns[0].back(), columns[1].back(), columns[2].back(), columns[3].back()
-			);
+			row(repeat, [&](const std::size_t s_) { return std::format("{:.4f}", columns[s_].back()); });
 		}
 
-		const auto print = [&](const StringView label_, const auto& pick_) {
-			std::println(
-				"| {} | {:.3f} | {:.3f} | {:.3f} | {:.3f} |",
-				label_, pick_(columns[0]), pick_(columns[1]), pick_(columns[2]), pick_(columns[3])
-			);
-		};
-
-		print("median", [](const Vector<f64>& values_) { return median(values_); });
-		print("min", [](const Vector<f64>& values_) { return std::ranges::min(values_); });
-		print("max", [](const Vector<f64>& values_) { return std::ranges::max(values_); });
+		row("median", [&](const std::size_t s_) { return std::format("{:.4f}", median(columns[s_])); });
+		row("min", [&](const std::size_t s_) { return std::format("{:.4f}", std::ranges::min(columns[s_])); });
+		row("max", [&](const std::size_t s_) { return std::format("{:.4f}", std::ranges::max(columns[s_])); });
 
 		std::println("listed leaves {}", last.leaves);
 		EXPECT_EQ(last.droppedLeaves, 0u);
@@ -513,7 +657,56 @@ namespace {
 			EXPECT_EQ(last.cursors[i].droppedPairs, 0u);
 			EXPECT_EQ(last.cursors[i].marked, 0u);
 			EXPECT_EQ(last.cursors[i].misses, 0u);
+			EXPECT_EQ(last.phases[i][1].faults, 0u);
+			if (secondPairs_ != 0u && i == 0u) {
+				const auto& [start, first, second] = last.phases[i];
+				EXPECT_EQ(second.faults, 0u);
+				EXPECT_EQ(second.pairs, last.cursors[i].pairs);
+				EXPECT_EQ(second.pairs, first.pairs + secondPairs_);
+				EXPECT_EQ(second.records, first.records + secondPairs_);
+			}
 		}
+	}
+
+	void InstanceCullBench::measureScene(mref<MillionScene> scene_) {
+		load(std::move(scene_));
+		if (HasFailure()) {
+			return;
+		}
+
+		for (const auto viewCount : { 1u, 21u }) {
+			const auto inputs = inputsFor(makeViews(viewCount));
+			ASSERT_NO_FATAL_FAILURE(checkInputs(inputs));
+
+			withCull(inputs, CullChecks::eNone, [&](ref<const FrameFn> frame_) {
+				measure(frame_, inputs);
+			});
+
+			if (HasFailure()) {
+				return;
+			}
+		}
+	}
+
+	void InstanceCullBench::measureNewKeys() {
+		auto world = _scene.instances[0].world;
+		world[0] = -world[0];
+		writeInstance(*_tables, _ids[0], { .world = world, .geometry = _meshes[_scene.instances[0].geometry].geometry });
+
+		const auto start = std::chrono::steady_clock::now();
+		auto uploads = takeSceneTables(*_tables, _pool->geometryTables());
+		const auto taken = std::chrono::steady_clock::now();
+
+		auto bytes = 0uLL;
+		for (const auto& upload : uploads.scene.tables) {
+			bytes += upload.bytes.size();
+		}
+
+		std::println(
+			"one mirrored instance: takeSceneTables {:.3f} ms, {} bytes",
+			std::chrono::duration<f64, std::milli>(taken - start).count(), bytes
+		);
+		std::ignore = run(std::move(uploads));
 	}
 
 /**/
@@ -621,13 +814,21 @@ namespace {
 			sized(sizeof(DrawCursor), maxBatchViews, views),
 			sized(sizeof(u32), 1024u, inputs_.slotCountCapacity),
 			sized(sizeof(CullCounters), maxBatchViews, views),
-			sized(sizeof(u32), 1024u, seen)
+			sized(sizeof(u32), 1024u, seen),
+			sized(sizeof(DrawBin), 64u, inputs_.drawBins.size()),
+			sized(sizeof(DrawPhaseEnds), maxBatchViews, views),
+			sized(sizeof(u32), 1024u, inputs_.slotCountCapacity),
+			sized(sizeof(DrawCommand), 1024u, inputs_.slotCountCapacity),
+			sized(sizeof(u32), 64u, inputs_.drawCountCapacity),
+			sized(sizeof(u32), 64u, inputs_.drawCountCapacity),
+			sized(2uLL * sizeof(u32), 64u, inputs_.groupCapacity)
 		};
 
 		for (auto b = 0uz; b < inputs_.batches.size(); ++b) {
 			sizes.push_back(sized(sizeof(CullLeaf), 256u, inputs_.roots.size()));
 			sizes.push_back(sizeof(CullArgs));
 			sizes.push_back(sized(sizeof(DrawPair), 1024u, inputs_.pairCapacity));
+			sizes.push_back(sized(sizeof(DrawRecord), 1024u, inputs_.pairCapacity));
 		}
 
 		return sizes;

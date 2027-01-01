@@ -43,6 +43,12 @@ namespace hg::test::gpu {
 
 	/** Nine static to one dynamic instance in 8 x 8 cells of 256 m; the same arguments give the same scene. */
 	[[nodiscard]] MillionScene makeMillionScene(const u64 seed_, const u32 instances_ = 1'000'000u, const u32 geometries_ = 1'000u);
+
+	/**
+	 * A million instances on 160,300 equal geometries: 10 % on their own, 60 % on geometries shared by 10 and 30 % on
+	 * geometries shared by 1,000.
+	 */
+	[[nodiscard]] MillionScene makeDecisionMix(const u64 seed_);
 }
 
 namespace hg::test {
@@ -72,6 +78,9 @@ namespace hg::test {
 
 		/** Fails fatally if a pool allocation or a registration fails. */
 		void fill(const u32 instances_, const u32 geometries_);
+
+		/** Equal geometries in a row share the buffers of one mesh. */
+		void fill(mref<gpu::MillionScene> scene_);
 
 		void expectScene() const;
 
