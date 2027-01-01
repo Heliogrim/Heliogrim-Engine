@@ -539,7 +539,42 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(below, 7.F);
 		EXPECT_FLOAT_EQ(mark.layoutOffset.x - host.layoutOffset.x - ring, 8.F);
 		EXPECT_FLOAT_EQ(value.layoutOffset.x - mark.layoutOffset.x - mark.layoutSize.x, 6.F);
-		EXPECT_FLOAT_EQ(host.layoutOffset.x + host.layoutSize.x - ring - value.layoutOffset.x - value.layoutSize.x, 8.F);
+		const auto end = host.layoutOffset.x + host.layoutSize.x - ring;
+		EXPECT_FLOAT_EQ(end - value.layoutOffset.x - value.layoutSize.x, 14.F);
+	}
+
+	TEST_F(KitLayout, SearchFieldKeepsItsSizeWithATotal) {
+		auto column = make_sptr<uikit::VerticalLayout>();
+		const auto icon = editor::ui::makeIcon("header.search"sv, uikit::UikitComponentNames::searchIcon, *column);
+		const auto field = uikit::makeSearchField("Search", icon);
+		column->addChild(field);
+		const auto mounted = mountWindow(column);
+		mounted->tick();
+
+		const auto& host = field->getContent()->getLayoutState();
+		const auto& mark = icon->getLayoutState();
+		const auto& value = field->valueText()->getLayoutState();
+
+		const auto height = host.layoutSize.y;
+		const auto markPlace = mark.layoutOffset;
+		const auto valuePlace = value.layoutOffset;
+
+		field->setTrailing("4 hits");
+		const auto& row = (*field->getContent()->children())[1];
+		const auto& parts = *row->children();
+		const auto total = Cast<uikit::Text>(parts[parts.size() - 2uz]);
+		ASSERT_EQ(total->getText(), "4 hits");
+
+		// Without a font the total is 0 wide
+		total->set<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, 40.F });
+		mounted->tick();
+
+		EXPECT_FLOAT_EQ(total->getLayoutState().layoutSize.x, 40.F);
+		EXPECT_FLOAT_EQ(host.layoutSize.y, height);
+		EXPECT_FLOAT_EQ(mark.layoutOffset.x, markPlace.x);
+		EXPECT_FLOAT_EQ(mark.layoutOffset.y, markPlace.y);
+		EXPECT_FLOAT_EQ(value.layoutOffset.x, valuePlace.x);
+		EXPECT_FLOAT_EQ(value.layoutOffset.y, valuePlace.y);
 	}
 
 	TEST_F(KitLayout, IconButtonKeepsItsSize) {

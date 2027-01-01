@@ -160,6 +160,7 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto codeLinkLine = "code-link-line"sv;
 		constexpr static auto codeLinkIcon = "code-link-icon"sv;
 		constexpr static auto searchIcon = "search-icon"sv;
+		constexpr static auto searchTrailing = "search-trailing"sv;
 		constexpr static auto vectorTab = "vector-tab"sv;
 		constexpr static auto vectorTabX = "vector-tab-x"sv;
 		constexpr static auto vectorTabY = "vector-tab-y"sv;

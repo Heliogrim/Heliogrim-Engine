@@ -794,6 +794,8 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		unit.box.with<attr::BoxLayout::padding>(Padding { 0.F });
 		unit.box.with<attr::BoxLayout::widthShrink>(0.F);
 		unit.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n9)));
+		// A total at the end of a search field reads as a unit does
+		theme.addComponentStyle(Names::searchTrailing, auto(unit));
 		theme.addComponentStyle(Names::fieldUnitText, ::hg::move(unit));
 
 		auto caret = text(font_, t.type.small, TextAlign::eMiddleRight, n.n8, attr::TextEllipse::off, ReflowWrap::eNoWrap);

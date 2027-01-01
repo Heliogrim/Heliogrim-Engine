@@ -516,13 +516,16 @@ namespace {
 	void addSearchFields(ref<VerticalLayout> section_) {
 		auto row = makeRow();
 
-		// The second one shows typed text
+		// The second one shows typed text and a total
 		for (const auto text : { ""sv, "scale"sv }) {
 			auto field = makeSearchField(
 				"Search",
 				makeIcon("header.search"sv, UikitComponentNames::searchIcon, section_)
 			);
 			field->setValue(text);
+			if (not text.empty()) {
+				field->setTrailing("4 hits");
+			}
 			setFieldWidth(*field, galleryTextFieldWidth);
 			row->addChild(::hg::move(field));
 		}

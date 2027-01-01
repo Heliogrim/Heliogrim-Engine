@@ -1292,9 +1292,48 @@ namespace hg::test {
 			mount(search);
 			router.focus(window, search);
 		}
+
+		// The part of the row which stands before the closing pad
+		[[nodiscard]] sptr<uikit::Text> total() const {
+			const auto& row = (*search->getContent()->children())[1];
+			const auto& parts = *row->children();
+			return Cast<uikit::Text>(parts[parts.size() - 2uz]);
+		}
 	};
 
 	using SearchField = SearchFieldFixture;
+
+	TEST_F(SearchField, TrailingIsNoPartOfTheText) {
+		text("a");
+		search->setTrailing("4 hits");
+		tick(window);
+
+		EXPECT_EQ(total()->getText(), "4 hits");
+		EXPECT_EQ(search->edit().text(), "a");
+		EXPECT_EQ(calls, (Vector<String> { "a" }));
+	}
+
+	TEST_F(SearchField, PressOnTheTotalFocusesTheField) {
+		search->setTrailing("4 hits");
+		const auto part = total();
+		ASSERT_EQ(part->getText(), "4 hits");
+
+		// Without a font the total is 0 wide
+		part->set<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, 40.F });
+		router.blur(window);
+		tick(window);
+		ASSERT_FALSE(search->state().isFocus());
+
+		const auto& place = part->getLayoutState();
+		mouse(
+			static_cast<s32>(place.layoutOffset.x + place.layoutSize.x / 2.F),
+			static_cast<s32>(place.layoutOffset.y + place.layoutSize.y / 2.F),
+			true,
+			::hg::engine::input::mouse::left
+		);
+
+		EXPECT_TRUE(search->state().isFocus());
+	}
 
 	TEST_F(SearchField, ReportsEveryEdit) {
 		text("a");
