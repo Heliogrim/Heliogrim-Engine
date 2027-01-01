@@ -439,16 +439,21 @@ namespace hg::test {
 	}
 
 	TEST_F(ComponentChips, ClickInTheTreeShowsIt) {
+		/* Two components more than the pair: the search field moved the sections down, only a lower row lies over a
+		 * header. */
+		pair->actor->addComponent<HierarchyComponent>().value().setLabel(ComponentLabel { .text = "Gamma" });
+		pair->actor->addComponent<HierarchyComponent>().value().setLabel(ComponentLabel { .text = "Delta" });
 		const auto all = showFolded();
+		const auto label = String { "Delta \u00B7 Hierarchy" };
 		const auto whole = sections().size();
 
 		press(all.back());
-		ASSERT_NE(treeRow(all[3]->label()), nullptr);
+		ASSERT_NE(treeRow(label), nullptr);
 		auto below = sptr<Widget> {};
 		auto at = middleOf(all.back());
 		{
 			/* The row and a section header below the popup share this position. */
-			const auto row = treeRow(all[3]->label())->parent();
+			const auto row = treeRow(label)->parent();
 			at = middleOf(row);
 			for (const auto& section : sections()) {
 				const auto& header = childOf(section, 0)->getLayoutState();

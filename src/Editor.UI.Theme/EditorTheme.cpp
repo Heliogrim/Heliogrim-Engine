@@ -1085,6 +1085,27 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 			);
 			theme.addComponentStyle(EditorUiComponentNames::componentChips, ::hg::move(chipRow));
 
+			/* The field holds the room of its ring itself. */
+			auto search = surface(clear, 0.F);
+			const auto searchPadX = t.size.headPadX - t.size.fieldRingSpace;
+			search.box.with<attr::BoxLayout::padding>(
+				Padding { searchPadX, 0.F, searchPadX, t.size.searchPadBottom - t.size.fieldRingSpace }
+			);
+			search.box.with<attr::BoxLayout::widthGrow>(1.F);
+			theme.addComponentStyle(EditorUiComponentNames::propertySearch, ::hg::move(search));
+
+			theme.addComponentStyle(
+				EditorUiComponentNames::propertySearchEmpty,
+				paddedText(
+					font_,
+					t.type.secondary,
+					TextAlign::eMiddleLeft,
+					n.n9,
+					Padding { t.size.headPadX, t.size.headPadX, t.size.headPadX, t.size.headPadX },
+					ReflowWrap::eNoWrap
+				)
+			);
+
 			auto bar = surface(t.frost.v800, t.radius.lockBar);
 			bar.box.with<attr::BoxLayout::padding>(
 				Padding { t.size.lockPadX, 0.F, t.size.lockPadX, 0.F }

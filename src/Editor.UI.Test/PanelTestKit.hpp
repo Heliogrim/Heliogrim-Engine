@@ -295,7 +295,8 @@ namespace hg::test {
 		[[nodiscard]] std::vector<sptr<engine::reflow::Widget>> sections() const {
 			const auto container = controller->getView().container.lock();
 			auto result = std::vector<sptr<engine::reflow::Widget>> {};
-			for (const auto& child : *container->children()) {
+			/* The box holds the body, which holds the list of the sections and the empty message. */
+			for (const auto& child : *childOf(childOf(container, 0uz), 0uz)->children()) {
 				result.push_back(child);
 			}
 			return result;

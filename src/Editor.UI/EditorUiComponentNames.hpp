@@ -76,6 +76,8 @@ namespace hg::editor::ui {
 		constexpr static auto lockBarText = "lock-bar-text"sv;
 		constexpr static auto iconButtonGlyph = "icon-button-glyph"sv;
 		constexpr static auto componentChips = "component-chips"sv;
+		constexpr static auto propertySearch = "property-search"sv;
+		constexpr static auto propertySearchEmpty = "property-search-empty"sv;
 		constexpr static auto clickChip = "click-chip"sv;
 		constexpr static auto clickChipMore = "click-chip-more"sv;
 		constexpr static auto clickChipText = "click-chip-text"sv;

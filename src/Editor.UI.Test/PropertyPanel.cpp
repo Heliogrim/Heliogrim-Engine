@@ -1225,15 +1225,16 @@ namespace hg::test {
 		const auto boxBottom = box.layoutOffset.y + box.layoutSize.y;
 		EXPECT_FLOAT_EQ(head.layoutSize.y, t.size.islandHeader);
 		const auto chipRow = t.size.chipHeight + t.size.chipRowPadBottom;
+		const auto searchRow = t.size.fieldHostHeight + t.size.searchPadBottom - t.size.fieldRingSpace;
 		EXPECT_FLOAT_EQ(
 			box.layoutOffset.y,
-			head.layoutOffset.y + head.layoutSize.y + t.size.border + t.size.headPadBottom + chipRow
+			head.layoutOffset.y + head.layoutSize.y + t.size.border + t.size.headPadBottom + chipRow + searchRow
 		);
 		EXPECT_FLOAT_EQ(boxBottom, panel.layoutOffset.y + panel.layoutSize.y);
 		/* The head icon lies as far above the chips as it lies below the text of the panel's tab, which is a tab slot high. */
 		const auto iconBottom = head.layoutOffset.y + (t.size.islandHeader + t.size.icon) * 0.5F;
 		EXPECT_FLOAT_EQ(
-			box.layoutOffset.y - chipRow - iconBottom,
+			box.layoutOffset.y - searchRow - chipRow - iconBottom,
 			(t.size.islandHeader - t.size.tabSlot) * 0.5F + (t.size.islandHeader - t.size.icon) * 0.5F
 		);
 
@@ -1461,7 +1462,8 @@ namespace hg::test {
 		const auto actor = spawnActor<HierarchyComponent>();
 		place(componentsOf(actor)[0], 1.F);
 		select(actor);
-		const auto container = controller->getView().container.lock();
+		/* The list of the sections. */
+		const auto list = childOf(childOf(controller->getView().container.lock(), 0uz), 0uz);
 		const auto input = positionX(sections()[1]);
 
 		controller.reset();
@@ -1469,7 +1471,7 @@ namespace hg::test {
 		model.scene.selected.set({});
 		host->tick(std::chrono::milliseconds { 250 });
 
-		EXPECT_EQ(container->children()->size(), 2u);
+		EXPECT_EQ(list->children()->size(), 2u);
 		host->reflow();
 		EXPECT_EQ(input->value(), 3.0);
 	}
@@ -2413,7 +2415,8 @@ namespace hg::test {
 						};
 
 					} else if (Cast<uikit::VerticalLayout>(parent) == nullptr &&
-						Cast<uikit::HorizontalLayout>(parent) == nullptr && Cast<uikit::BoxLayout>(parent) == nullptr) {
+						Cast<uikit::HorizontalLayout>(parent) == nullptr && Cast<uikit::BoxLayout>(parent) == nullptr &&
+						not parent->getStaticClassList().contains(Names::propertySearch)) {
 
 						continue;
 					}
@@ -2464,6 +2467,91 @@ namespace hg::test {
 		expectUncut(buttons[1], false);
 		expectUncut(chips.front(), false);
 		expectUncut(chips.back(), false);
+	}
+
+	TEST_F(PanelLayout, SearchRowSitsBelowTheChips) {
+		showThemed();
+		const auto unselected = allOf<uikit::SearchField>(controller->getView().main);
+		ASSERT_EQ(unselected.size(), 1uz);
+
+		showWholeActor(400.F);
+		const auto fields = allOf<uikit::SearchField>(controller->getView().main);
+		ASSERT_EQ(fields, unselected);
+		const auto box = controller->getView().container.lock();
+		ASSERT_NE(box, nullptr);
+		const auto chips = shownChips();
+		ASSERT_FALSE(chips.empty());
+
+		const auto& t = eui::editorTokens;
+		const auto rects = rectsOf({ ringedOf(fields[0]), controller->getView().main, box, chips.back() });
+		EXPECT_FLOAT_EQ(rects[0].w, t.size.control);
+		EXPECT_FLOAT_EQ(rects[0].x, rects[1].x + t.size.headPadX);
+		EXPECT_FLOAT_EQ(rects[0].x + rects[0].z, rects[1].x + rects[1].z - t.size.headPadX);
+		EXPECT_GE(rects[0].y, rects[3].y + rects[3].w);
+		EXPECT_FLOAT_EQ(rects[2].y, rects[0].y + rects[0].w + t.size.searchPadBottom);
+
+		const auto top = rectsOf({ sections()[0] })[0].y;
+		box->invokeOnWheel(WheelEvent { math::ivec2 { 5, 200 }, math::vec2 { 0.F, -100000.F } });
+		settle();
+		ASSERT_LT(rectsOf({ sections()[0] })[0].y, top);
+		EXPECT_EQ(rectsOf({ ringedOf(fields[0]) })[0].y, rects[0].y);
+	}
+
+	TEST_F(PanelLayout, SectionsKeepTheirPlaces) {
+		showWholeActor(400.F);
+		const auto box = controller->getView().container.lock();
+		ASSERT_NE(box, nullptr);
+		const auto body = childOf(box, 0uz);
+		ASSERT_EQ(body->children()->size(), 2uz);
+		const auto message = Cast<uikit::Text>(childOf(body, 1uz));
+		ASSERT_NE(message, nullptr);
+		EXPECT_EQ(message->getText(), "No property matches.");
+		EXPECT_EQ(message->getLayoutState().layoutSize.y, 0.F);
+
+		const auto all = sections();
+		ASSERT_GT(all.size(), 1uz);
+		auto sum = 0.F;
+		for (const auto& section : all) {
+			sum += section->getLayoutState().layoutSize.y;
+		}
+		EXPECT_FLOAT_EQ(body->getLayoutState().layoutSize.y, sum);
+		/* Not pressed into the box, or it would not scroll. */
+		EXPECT_GT(sum, box->getLayoutState().layoutSize.y);
+	}
+
+	TEST_F(PanelLayout, RingOfTheSearchFieldIsNotCut) {
+		showWholeActor(400.F);
+		const auto fields = allOf<uikit::SearchField>(controller->getView().main);
+		ASSERT_EQ(fields.size(), 1uz);
+		expectUncut(fields[0], true);
+	}
+
+	TEST_F(PropertyPanel, EscapeClearsThenLeaves) {
+		showThemed();
+		const auto& manager = WindowManager::get();
+		manager->registerWindow(host->window);
+
+		const auto fields = allOf<uikit::SearchField>(controller->getView().main);
+		EXPECT_EQ(fields.size(), 1uz);
+		if (fields.size() == 1uz) {
+			const auto& field = fields[0];
+			const auto escape = engine::input::event::KeyboardEvent { engine::input::key::escape, true, 0u };
+			manager->focus(host->window, field);
+			::hg::discard = manager->route(
+				host->window,
+				engine::input::event::TextInputEvent { String { "ab" }, false }
+			);
+			EXPECT_EQ(field->edit().text(), "ab");
+
+			manager->route(host->window, escape);
+			EXPECT_EQ(field->edit().text(), "");
+			EXPECT_EQ(host->window->getFocusTarget(), field);
+
+			manager->route(host->window, escape);
+			EXPECT_NE(host->window->getFocusTarget(), field);
+		}
+
+		manager->unregisterWindow(host->window.get());
 	}
 
 	TEST_F(PanelLayout, HeaderMovesNothing) {
@@ -2735,6 +2823,7 @@ namespace hg::test {
 
 		auto expected = std::vector<sptr<Widget>> { buttons[1], buttons[2] };
 		expected.append_range(shown);
+		expected.append_range(allOf<uikit::SearchField>(controller->getView().main));
 		const auto header = expected.size();
 		expected.append_range(focusablesOf(controller->getView().container.lock()));
 		ASSERT_GT(expected.size(), header);
