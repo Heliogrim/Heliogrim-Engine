@@ -492,6 +492,25 @@ namespace hg::test {
 		EXPECT_EQ(selectedRows(), 0u);
 	}
 
+	TEST_F(InputDropdown, NewLabelsKeepTheIndexAndCloseTheList) {
+		focusDropdown();
+		const auto index = dropdown->value();
+		press(dropdownKeys::enter);
+		ASSERT_TRUE(isOpen());
+
+		auto labels = Vector<String> { "First", "Second", "Third", "Fourth" };
+		const auto expected = labels[index];
+		dropdown->setLabels(labels);
+		EXPECT_FALSE(isOpen());
+		EXPECT_EQ(dropdown->value(), index);
+		EXPECT_EQ(shown(), expected);
+		EXPECT_EQ(changes, 0u);
+
+		press(dropdownKeys::enter);
+		dropdown->setLabels(labels);
+		EXPECT_TRUE(isOpen());
+	}
+
 	TEST_F(InputDropdown, PickSendsOneCommit) {
 		size(dropdown->getContent(), 200.F);
 		tick(window);

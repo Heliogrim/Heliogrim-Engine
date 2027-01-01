@@ -39,6 +39,9 @@ namespace hg::engine::reflow::uikit {
 		std::function<PopupAnchor()> _listAnchor;
 
 	public:
+		/** Keeps the picked index and closes an open list; the same labels change nothing. */
+		void setLabels(Vector<String> labels_);
+
 		/** Hangs the list from another box than the dropdown's own, at least as wide as that box. */
 		void setListAnchor(std::function<PopupAnchor()> anchor_);
 
