@@ -130,6 +130,14 @@ namespace hg::test {
 			ref<const sptr<uikit::TooltipService>> tooltips_ = nullptr
 		);
 
+		/* Moves the mouse to the centre of the control and waits long enough for a tooltip */
+		void hover(
+			ref<FieldHost> host_,
+			ref<EventRouter> router_,
+			ref<uikit::TooltipService> tooltips_,
+			ref<const sptr<Widget>> input_
+		);
+
 		/* Hovers the control and expects its tooltip to carry the reason */
 		void expectReason(
 			ref<FieldHost> host_,
@@ -1267,7 +1275,7 @@ namespace hg::test {
 		EXPECT_EQ(pair.first->getDistanceLimit(), 0.1F);
 	}
 
-	TEST_F(LightFields, SpotLightIsReadOnlyWithAReason) {
+	TEST_F(LightFields, SpotLightIsEditableWithoutAReason) {
 		auto pair = spawnPair<SpotLightComponent>();
 		auto& light = *pair.first;
 		light.setLuminance(math::fvec3 { 1.F, 2.F, 3.F });
@@ -1303,16 +1311,88 @@ namespace hg::test {
 		for (size_t i = 0; i < fields.size(); ++i) {
 			ASSERT_NE(fields[i], nullptr) << "field " << i;
 			EXPECT_EQ(fields[i]->value(), static_cast<f64>(1 + i)) << "field " << i;
-			EXPECT_FALSE(fields[i]->isEditable()) << "field " << i;
+			EXPECT_TRUE(fields[i]->isEditable()) << "field " << i;
 		}
 
 		auto router = EventRouter {};
 		router.addObserver(&tooltips);
 		router.registerWindow(host.window);
 		for (const auto* const label : { "Luminance", "Distance", "Inner Cone", "Outer Cone" }) {
-			expectReason(host, router, tooltips, inputOf(view, label), "Spot lights are not rendered yet.");
+			hover(host, router, tooltips, inputOf(view, label));
+			EXPECT_FALSE(tooltips.isOpen()) << label;
 		}
+		/* The same hover does open a tooltip where there is one */
+		tooltips.attach(inputOf(view, "Luminance"), uikit::TooltipContent { .text = "Control", .kbd = {} });
+		expectReason(host, router, tooltips, inputOf(view, "Luminance"), "Control");
 		router.removeObserver(&tooltips);
+	}
+
+	TEST_F(LightFields, SpotLightFieldsWrite) {
+		auto pair = spawnPair<SpotLightComponent>();
+		auto& light = *pair.first;
+
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView(
+			"Spot Light Component",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
+		ASSERT_NE(view, nullptr);
+
+		FieldHost host;
+		host.show(view);
+		host.reflow();
+
+		const auto luminance = Cast<uikit::InputVec>(inputOf(view, "Luminance"));
+		const auto distance = Cast<uikit::InputFloat>(inputOf(view, "Distance"));
+		const auto inner = Cast<uikit::InputFloat>(inputOf(view, "Inner Cone"));
+		const auto outer = Cast<uikit::InputFloat>(inputOf(view, "Outer Cone"));
+		ASSERT_TRUE(luminance && distance && inner && outer);
+		for (auto i = 0u; i < 3u; ++i) {
+			const auto limits = luminance->axis(i)->getDataAttributes().valueOf<attr::InputData::limits>();
+			EXPECT_EQ(limits.x, 0.F) << "channel " << i;
+			EXPECT_EQ(limits.y, 255.F) << "channel " << i;
+		}
+
+		type(*luminance->axis(0u), "7");
+		type(*luminance->axis(1u), "8");
+		type(*luminance->axis(2u), "9");
+		type(*distance, "11");
+		/* The cones do not limit each other */
+		type(*inner, "80");
+		type(*outer, "13");
+		EXPECT_EQ(light.getLuminance().r, 7.F);
+		EXPECT_EQ(light.getLuminance().g, 8.F);
+		EXPECT_EQ(light.getLuminance().b, 9.F);
+		EXPECT_EQ(light.getDistanceLimit(), 11.F);
+		EXPECT_EQ(light.getInnerCone(), 80.F);
+		EXPECT_EQ(light.getOuterCone(), 13.F);
+
+		type(*distance, "0");
+		type(*inner, "91");
+		type(*outer, "91");
+		EXPECT_TRUE(inner->styleStates() & InteractiveStateFlagBits::eInvalid);
+		EXPECT_TRUE(outer->styleStates() & InteractiveStateFlagBits::eInvalid);
+		EXPECT_EQ(light.getDistanceLimit(), 11.F);
+		EXPECT_EQ(light.getInnerCone(), 80.F);
+		EXPECT_EQ(light.getOuterCone(), 13.F);
+
+		type(*inner, "90");
+		type(*outer, "90");
+		EXPECT_EQ(light.getInnerCone(), 90.F);
+		EXPECT_EQ(light.getOuterCone(), 90.F);
+
+		type(*inner, "0");
+		type(*outer, "0");
+		EXPECT_EQ(light.getInnerCone(), 0.F);
+		EXPECT_EQ(light.getOuterCone(), 0.F);
+
+		type(*inner, "-1");
+		type(*outer, "-1");
+		EXPECT_TRUE(inner->styleStates() & InteractiveStateFlagBits::eInvalid);
+		EXPECT_TRUE(outer->styleStates() & InteractiveStateFlagBits::eInvalid);
+		EXPECT_EQ(light.getInnerCone(), 0.F);
+		EXPECT_EQ(light.getOuterCone(), 0.F);
 	}
 
 	TEST_F(PropertyTarget, BoxFollowsTheKey) {
@@ -1698,14 +1778,12 @@ namespace hg::test {
 			return make_sptr<service::PropertyTarget>(key_.source());
 		}
 
-		void expectReason(
+		void hover(
 			ref<FieldHost> host_,
 			ref<EventRouter> router_,
 			ref<uikit::TooltipService> tooltips_,
-			ref<const sptr<Widget>> input_,
-			const std::string_view reason_
+			ref<const sptr<Widget>> input_
 		) {
-			ASSERT_NE(input_, nullptr) << reason_;
 			const auto& layout = input_->getLayoutState();
 			router_.route(
 				host_.window,
@@ -1717,6 +1795,17 @@ namespace hg::test {
 			tooltips_.tick(host_.now);
 			host_.now += std::chrono::seconds { 1 };
 			tooltips_.tick(host_.now);
+		}
+
+		void expectReason(
+			ref<FieldHost> host_,
+			ref<EventRouter> router_,
+			ref<uikit::TooltipService> tooltips_,
+			ref<const sptr<Widget>> input_,
+			const std::string_view reason_
+		) {
+			ASSERT_NE(input_, nullptr) << reason_;
+			hover(host_, router_, tooltips_, input_);
 			ASSERT_TRUE(tooltips_.isOpen()) << reason_;
 			EXPECT_NE(findText(host_.window->layers().back()->host.lock(), reason_), nullptr) << reason_;
 		}

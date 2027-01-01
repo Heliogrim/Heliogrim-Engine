@@ -32,6 +32,9 @@ namespace {
 	template <class Light_>
 	void setLuminanceAxis(ref<Light_> light_, const u32 axis_, const f64 value_);
 
+	template <class Light_>
+	[[nodiscard]] sptr<Widget> makeDistanceRow(ref<const PropertyContext> context_);
+
 	[[nodiscard]] sptr<Widget> makeDirectionalLightRows(ref<const PropertyContext> context_);
 
 	[[nodiscard]] sptr<Widget> makePointLightRows(ref<const PropertyContext> context_);
@@ -91,6 +94,23 @@ namespace {
 		light_.setLuminance(next);
 	}
 
+	template <class Light_>
+	sptr<Widget> makeDistanceRow(ref<const PropertyContext> context_) {
+		const auto distance = uikit::makeInputFloat();
+		/* The light grid skips a point or spot light whose distance is not above 0 */
+		distance->getDataAttributes().update<attr::InputData::limits>(
+			math::dvec2 { 0.1, static_cast<f64>(std::numeric_limits<f32>::max()) }
+		);
+		bindField<Light_>(
+			*distance,
+			context_.target,
+			[](ref<const Light_> light_) { return static_cast<f64>(light_.getDistanceLimit()); },
+			[](ref<Light_> light_, const f64 value_) { light_.setDistanceLimit(static_cast<f32>(value_)); }
+		);
+		distance->setDefaultValue(None);
+		return uikit::makeFieldRow("Distance", distance);
+	}
+
 	sptr<Widget> makeDirectionalLightRows(ref<const PropertyContext> context_) {
 		auto rows = makeRows();
 
@@ -135,55 +155,45 @@ namespace {
 
 		/**/
 
-		const auto distance = uikit::makeInputFloat();
-		/* The shader takes a distance of 0 or less for a directional light */
-		distance->getDataAttributes().update<attr::InputData::limits>(
-			math::dvec2 { 0.1, static_cast<f64>(std::numeric_limits<f32>::max()) }
-		);
-		bindField<PointLightComponent>(
-			*distance,
-			context_.target,
-			[](ref<const PointLightComponent> light_) { return static_cast<f64>(light_.getDistanceLimit()); },
-			[](ref<PointLightComponent> light_, const f64 value_) {
-				light_.setDistanceLimit(static_cast<f32>(value_));
-			}
-		);
-		distance->setDefaultValue(None);
-		rows->addChild(uikit::makeFieldRow("Distance", distance));
+		rows->addChild(makeDistanceRow<PointLightComponent>(context_));
 
 		return rows;
 	}
 
 	sptr<Widget> makeSpotLightRows(ref<const PropertyContext> context_) {
-		constexpr static auto reason = "Spot lights are not rendered yet.";
 		auto rows = makeRows();
 
 		const auto luminance = makeLuminance(255.);
-		bindField<SpotLightComponent>(*luminance, context_.target, &luminanceOf<SpotLightComponent>);
-		const auto luminanceRow = makeVectorRow(context_, "Luminance", luminance);
-		explain(context_, luminanceRow, reason);
-		rows->addChild(luminanceRow);
+		bindVector<SpotLightComponent>(
+			*luminance,
+			context_.target,
+			&luminanceOf<SpotLightComponent>,
+			&setLuminanceAxis<SpotLightComponent>
+		);
+		rows->addChild(makeVectorRow(context_, "Luminance", luminance));
 
 		/**/
 
-		const auto addNumber = [&](const StringView label_, auto read_) {
-			const auto input = uikit::makeInputFloat();
-			bindField<SpotLightComponent>(*input, context_.target, read_);
-			const auto row = uikit::makeFieldRow(label_, input);
-			explain(context_, row, reason);
-			rows->addChild(row);
+		rows->addChild(makeDistanceRow<SpotLightComponent>(context_));
+
+		/**/
+
+		/* Half angles; the renderer keeps the inner cone within the outer one. */
+		const auto addCone = [&](const StringView label_, auto read_, auto write_) {
+			const auto cone = uikit::makeInputFloat("°");
+			cone->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 0., 90. });
+			bindField<SpotLightComponent>(*cone, context_.target, read_, write_);
+			rows->addChild(uikit::makeFieldRow(label_, cone));
 		};
-		addNumber(
-			"Distance",
-			[](ref<const SpotLightComponent> light_) { return static_cast<f64>(light_.getDistanceLimit()); }
-		);
-		addNumber(
+		addCone(
 			"Inner Cone",
-			[](ref<const SpotLightComponent> light_) { return static_cast<f64>(light_.getInnerCone()); }
+			[](ref<const SpotLightComponent> light_) { return static_cast<f64>(light_.getInnerCone()); },
+			[](ref<SpotLightComponent> light_, const f64 value_) { light_.setInnerCone(static_cast<f32>(value_)); }
 		);
-		addNumber(
+		addCone(
 			"Outer Cone",
-			[](ref<const SpotLightComponent> light_) { return static_cast<f64>(light_.getOuterCone()); }
+			[](ref<const SpotLightComponent> light_) { return static_cast<f64>(light_.getOuterCone()); },
+			[](ref<SpotLightComponent> light_, const f64 value_) { light_.setOuterCone(static_cast<f32>(value_)); }
 		);
 
 		return rows;
