@@ -31,10 +31,13 @@ namespace hg::editor::ui {
 		/* The sections. */
 		wptr<engine::reflow::uikit::FilterColumn> _list;
 		wptr<Binding> _binding;
+		wptr<engine::reflow::uikit::SearchField> _field;
 
 		string _text;
 		/* The ticks in a row that still filter. */
 		u32 _runs = 0u;
+		/* The hits which the field shows. */
+		u32 _total = 0u;
 
 	private:
 		void filter();

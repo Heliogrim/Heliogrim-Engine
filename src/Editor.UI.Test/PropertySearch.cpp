@@ -12,6 +12,7 @@ import Editor.UI.Service;
 import Engine.ACS;
 import Engine.Common;
 import Engine.Core;
+import Engine.Graphics.Components;
 import Engine.Input;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
@@ -92,6 +93,19 @@ namespace hg::test {
 			return result;
 		}
 
+		/* The titles which show a mark: the marked text is in them. */
+		[[nodiscard]] std::vector<std::string> titleMarks() const {
+			auto result = std::vector<std::string> {};
+			for (const auto& section : sections()) {
+				const auto title = textOf(section, editor::ui::EditorUiComponentNames::sectionTitle);
+				const auto part = StringView { title->highlighted() };
+				if (not part.empty() && findIgnoringCase(titleOf(section), part).has_value()) {
+					result.push_back(titleOf(section));
+				}
+			}
+			return result;
+		}
+
 		/* What the name of each shown row has marked, empty without a mark. */
 		[[nodiscard]] std::vector<std::string> marks() const {
 			auto result = std::vector<std::string> {};
@@ -101,6 +115,38 @@ namespace hg::test {
 				}
 			}
 			return result;
+		}
+
+		/* The input of the row with this label in the section. */
+		[[nodiscard]] sptr<Widget> input(const u32 section_, const StringView label_) const {
+			return inputOf(sections()[section_], label_);
+		}
+
+		[[nodiscard]] sptr<uikit::InputFloat> positionX() const {
+			return std::static_pointer_cast<uikit::InputVec>(input(1u, "Position"))->axis(0u);
+		}
+
+		/* A text change which leaves the focus where it is. */
+		void searchInPlace(const StringView text_) {
+			field()->onSearch(text_);
+			host->frames(3u);
+		}
+
+		/* The count in the header of each shown section. */
+		[[nodiscard]] std::vector<std::string> counts() const {
+			auto result = std::vector<std::string> {};
+			for (const auto& section : sections()) {
+				if (isShown(section)) {
+					result.emplace_back(
+						textOf(childOf(section, 0uz), editor::ui::EditorUiComponentNames::sectionTrailing)->getText()
+					);
+				}
+			}
+			return result;
+		}
+
+		[[nodiscard]] std::string total() const {
+			return std::string { textOf(field(), uikit::UikitComponentNames::searchTrailing)->getText() };
 		}
 
 		[[nodiscard]] std::vector<math::vec4> rects() const {
@@ -151,6 +197,44 @@ namespace hg::test {
 		EXPECT_EQ(shownRows(), (Rows { "Global Transform/Position", "Local Transform \xC2\xB7 Hierarchy/Position" }));
 	}
 
+	TEST_F(PropertySearch, SectionTitleShowsAllItsRows) {
+		auto transforms = shownRows();
+		std::erase_if(transforms, [](const std::string& row_) { return not row_.contains("Transform"); });
+		ASSERT_FALSE(transforms.empty());
+
+		search("transform");
+
+		EXPECT_EQ(shownRows(), transforms);
+		EXPECT_EQ(shownSections().size(), 3uz);
+		EXPECT_EQ(
+			titleMarks(),
+			(Rows { "Global Transform", "Local Transform \xC2\xB7 Hierarchy", "Local Transform \xC2\xB7 Camera" })
+		);
+		EXPECT_EQ(marks(), Rows(transforms.size(), "transform"));
+
+		const auto color = textOf(sections().front(), editor::ui::EditorUiComponentNames::sectionTitle)
+			->getStyleAttributes()
+			.valueOf<attr::TextStyle::highlightColor>();
+		/* Colors are in bytes. */
+		EXPECT_FLOAT_EQ(color.a, 0.22F * 255.F);
+
+		escape();
+		EXPECT_EQ(titleMarks(), Rows {});
+		EXPECT_EQ(shownSections().size(), 4uz);
+
+		search("transform");
+		searchInPlace("");
+		EXPECT_EQ(titleMarks(), Rows {});
+	}
+
+	TEST_F(PropertySearch, SectionTitleAndItsRowBothCount) {
+		/* "al" is in the titles "Global" and "Local" and in the row "Scale". */
+		search("al");
+
+		EXPECT_EQ(counts(), (Rows { "1 hit", "2 hits", "2 hits" }));
+		EXPECT_EQ(total(), "5 hits");
+	}
+
 	TEST_F(PropertySearch, CaseAndOuterBlanksAreIgnored) {
 		search("  SCALE ");
 
@@ -187,14 +271,207 @@ namespace hg::test {
 		host->frames(6u);
 		search("123");
 		ASSERT_EQ(shownRows(), Rows {});
+		EXPECT_EQ(total(), "");
 
 		moveTo(123.F);
 		host->frames(6u);
 		EXPECT_EQ(shownRows(), (Rows { "Global Transform/Position", "Local Transform \xC2\xB7 Hierarchy/Position" }));
+		EXPECT_EQ(counts(), (Rows { "1 hit", "1 hit" }));
+		EXPECT_EQ(total(), "2 hits");
 
 		moveTo(1.F);
 		host->frames(6u);
 		EXPECT_EQ(shownRows(), Rows {});
+		EXPECT_EQ(total(), "");
+	}
+
+	TEST_F(PropertySearch, CountsRowsPerSection) {
+		const auto titles = shownSections().size();
+
+		/* Position and Rotation of each transform, Projection of the camera. */
+		search("tion");
+
+		EXPECT_EQ(counts(), (Rows { "2 hits", "2 hits", "2 hits", "1 hit" }));
+		EXPECT_EQ(total(), "7 hits");
+
+		escape();
+		EXPECT_EQ(counts(), Rows(titles));
+		EXPECT_EQ(total(), "");
+
+		/* Two axes of a row match, it counts once. */
+		moveTo(123.F);
+		host->frames(6u);
+		type(*std::static_pointer_cast<uikit::InputVec>(input(1u, "Position"))->axis(1u), "123");
+		host->frames(6u);
+		search("123");
+
+		EXPECT_EQ(counts(), (Rows { "1 hit", "1 hit" }));
+		EXPECT_EQ(total(), "2 hits");
+	}
+
+	TEST_F(PropertySearch, FieldInUseStays) {
+		const auto x = positionX();
+		WindowManager::get()->focus(host->window, x);
+		x->setEditText("7");
+
+		searchInPlace("scale");
+
+		EXPECT_EQ(
+			shownRows(),
+			(Rows {
+				"Local Transform \xC2\xB7 Hierarchy/Position",
+				"Local Transform \xC2\xB7 Hierarchy/Scale",
+				"Local Transform \xC2\xB7 Camera/Scale"
+			})
+		);
+		EXPECT_EQ(counts(), (Rows { "1 hit", "1 hit" }));
+		EXPECT_EQ(total(), "2 hits");
+		EXPECT_TRUE(x->isDirty());
+		EXPECT_EQ(x->value(), 0.0);
+
+		WindowManager::get()->focus(host->window, field());
+		host->frames(6u);
+		EXPECT_EQ(shownRows(), scaleRows());
+	}
+
+	TEST_F(PropertySearch, FocusedHeaderStays) {
+		const auto header = childOf(sections().front(), 0uz);
+		WindowManager::get()->focus(host->window, header);
+
+		searchInPlace("scale");
+
+		EXPECT_EQ(shownSections().front(), "Global Transform");
+		EXPECT_EQ(shownRows(), scaleRows());
+
+		WindowManager::get()->focus(host->window, field());
+		host->frames(6u);
+		EXPECT_EQ(shownSections().size(), 2uz);
+	}
+
+	TEST_F(PropertySearch, ScrubIsNotCut) {
+		moveTo(123.F);
+		host->frames(6u);
+		search("123");
+		const auto x = positionX();
+		const auto at = middleOf(x);
+		const auto& manager = WindowManager::get();
+		const auto drag = [&](const int by_) {
+			::hg::discard = manager->route(
+				host->window,
+				engine::input::event::MouseMoveEvent {
+					math::fvec2 { static_cast<f32>(at.x + by_), static_cast<f32>(at.y) }, math::fvec2 { 0.F }, 1u, 0u
+				}
+			);
+			host->frames(6u);
+		};
+
+		::hg::discard = manager->route(host->window, engine::input::event::MouseButtonEvent { at, 1u, true, 0u });
+		drag(400);
+		const auto first = x->value();
+		ASSERT_NE(std::floor(first), 123.0);
+		EXPECT_TRUE(isShown(x));
+
+		drag(800);
+		EXPECT_NE(x->value(), first);
+		EXPECT_TRUE(isShown(x));
+
+		/* Released, without the focus and the pointer, the row has nothing left to hold it. */
+		const auto released = math::ivec2 { at.x + 800, at.y };
+		::hg::discard = manager->route(
+			host->window,
+			engine::input::event::MouseButtonEvent { released, 1u, false, 0u }
+		);
+		manager->focus(host->window, field());
+		::hg::discard = manager->route(
+			host->window,
+			engine::input::event::MouseMoveEvent { math::fvec2 { 1.F, 1.F }, math::fvec2 { 0.F }, 0u, 0u }
+		);
+		host->frames(6u);
+		EXPECT_FALSE(isShown(x));
+	}
+
+	TEST_F(PropertySearch, OpenMenuStays) {
+		const auto actor = spawnActor<HierarchyComponent, StaticGeometryComponent>();
+		select(actor);
+		host->frames(3u);
+		/* The row of the mesh is below the default height. */
+		host->resize(math::vec2 { 320.F, 2000.F });
+		host->frames(1u);
+		const auto menu = std::static_pointer_cast<editor::ui::InputSelect>(
+			inputOf(controller->getView().main, "Mesh")
+		);
+		ASSERT_NE(menu, nullptr);
+
+		/* The asset list needs the asset module, an empty menu opens all the same. */
+		const auto stub = menu->onSelectMenu(
+			[](const auto&) { return EventResponse::eHandled; }
+		);
+		/* Handles count up and listeners run in that order, so all added before the stub are below it. */
+		for (auto earlier = decltype(stub) {}; earlier < stub; ++earlier) {
+			::hg::discard = menu->dropOnSelectMenu(earlier);
+		}
+		pressAt(*host, middleOf(menu));
+		host->reflow();
+		const auto& manager = WindowManager::get();
+		ASSERT_TRUE(manager->hasOpenPopup(host->window.get()));
+
+		/* Without the focus only the open list holds the row. */
+		manager->focus(host->window, field());
+		searchInPlace("scale");
+		host->frames(6u);
+
+		EXPECT_TRUE(isShown(menu));
+		EXPECT_TRUE(manager->hasOpenPopup(host->window.get()));
+		EXPECT_EQ(total(), "2 hits");
+
+		pressAt(*host, math::ivec2 { 1, 1 });
+		manager->focus(host->window, field());
+		host->frames(6u);
+
+		ASSERT_FALSE(manager->hasOpenPopup(host->window.get()));
+		EXPECT_FALSE(isShown(menu));
+	}
+
+	TEST_F(PropertySearch, OpenContextMenuStillWorks) {
+		moveTo(123.F);
+		host->frames(6u);
+		search("123");
+		const auto row = allOf<editor::ui::ContextMenuProvider>(sections()[1]).front();
+		ASSERT_TRUE(isShown(row));
+		const auto service = editor::ui::service::ContextService {};
+		row->openContextMenu(service, host->window, math::vec2 { middleOf(row) });
+		host->reflow();
+		const auto& manager = WindowManager::get();
+		ASSERT_TRUE(manager->hasOpenPopup(host->window.get()));
+
+		moveTo(55.F);
+		host->frames(6u);
+		const auto item = findText(host->window, "Reset X");
+		ASSERT_NE(item, nullptr);
+		pressAt(*host, middleOf(item));
+		host->frames(6u);
+
+		EXPECT_EQ(positionX()->value(), 0.0);
+		EXPECT_FALSE(isShown(row));
+		EXPECT_EQ(total(), "");
+	}
+
+	TEST_F(PropertySearch, SteadySearchAllocatesNothing) {
+		#if !defined(HG_ALLOC_GATE)
+		GTEST_SKIP() << "needs HG_ALLOC_GATE";
+		#endif
+		search("scale");
+		ASSERT_EQ(total(), "2 hits");
+		for (auto i = 0; i < 4; ++i) {
+			host->tick(std::chrono::milliseconds { 250 });
+		}
+
+		const auto before = allocations();
+		for (auto i = 0; i < 20; ++i) {
+			host->tick(std::chrono::milliseconds { 250 });
+		}
+
+		EXPECT_EQ(allocations() - before, 0u);
 	}
 
 	TEST_F(PropertySearch, EverythingReturns) {

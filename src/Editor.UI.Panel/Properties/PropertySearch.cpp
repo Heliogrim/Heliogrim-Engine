@@ -21,13 +21,21 @@ namespace {
 	/* The row of a child, which a context menu may wrap. */
 	[[nodiscard]] ptr<uikit::FieldRow> rowOf(ref<Widget> child_) noexcept;
 
-	/* Shows the rows which have the text and marks it; true if one is shown. An empty text shows all,
-	 * showAll_ shows every row. */
+	/* The header is the first child of a fold. */
+	[[nodiscard]] bool isHeaderFocused(ref<const Collapse> fold_);
+
+	/* Empty without a hit. */
+	[[nodiscard]] string hitsText(const u32 hits_);
+
+	/* Shows the rows which have the text or are in use, marks the text and adds the rows which have it to hits_; true
+	 * if one is shown. An empty text shows all and counts none. showAll_ shows every row. */
 	bool filterRows(
 		ref<uikit::FilterColumn> column_,
 		const StringView text_,
 		ref<const sptr<Collapse>> advanced_,
 		ref<const sptr<uikit::FilterColumn>> advancedContent_,
+		ref<u32> hits_,
+		ref<u32> advancedHits_,
 		const bool showAll_
 	);
 }
@@ -63,7 +71,8 @@ void PropertySearch::filter() {
 		return;
 	}
 
-	_sections->forEach([this, &list](ref<LiveSection> live_) {
+	auto total = 0u;
+	_sections->forEach([this, &list, &total](ref<LiveSection> live_) {
 		const auto section = live_.section.lock();
 		if (section == nullptr || section->parent() != list) {
 			return;
@@ -74,11 +83,31 @@ void PropertySearch::filter() {
 		/* Marked for any text, an empty one clears the mark. */
 		const auto titleHit = header != nullptr && header->titleText()->highlight(_text);
 		auto shown = _text.empty() || titleHit;
+		auto hits = titleHit ? 1u : 0u;
+		auto advancedHits = 0u;
 		if (content != nullptr) {
-			shown |= filterRows(*content, _text, live_.advanced.lock(), live_.advancedContent.lock(), titleHit);
+			const auto advanced = live_.advanced.lock();
+			const auto advancedContent = live_.advancedContent.lock();
+			shown |= filterRows(*content, _text, advanced, advancedContent, hits, advancedHits, titleHit);
 		}
-		list->setShown(section, shown);
+		list->setShown(section, shown || isHeaderFocused(*section));
+
+		total += hits;
+		live_.advancedHits = advancedHits;
+		if (live_.hits != hits) {
+			live_.hits = hits;
+			if (header != nullptr) {
+				header->setTrailing(hitsText(hits));
+			}
+		}
 	});
+
+	if (_total != total) {
+		_total = total;
+		if (const auto field = _field.lock()) {
+			field->setTrailing(hitsText(total));
+		}
+	}
 }
 
 void PropertySearch::tick() {
@@ -138,6 +167,7 @@ void hg::editor::ui::attachSearch(
 	ref<const sptr<uikit::SearchField>> field_
 ) {
 	search_->_area = area_.weak_from_this();
+	search_->_field = field_;
 	search_->_list = Cast<uikit::FilterColumn>((*body_->children())[0]);
 
 	auto binding = make_sptr<PropertySearch::Binding>(area_, search_);
@@ -167,11 +197,25 @@ namespace {
 		return Cast<uikit::FieldRow>(std::addressof(child_));
 	}
 
+	bool isHeaderFocused(ref<const Collapse> fold_) {
+		return isFocusInside(*(*fold_.children())[0]);
+	}
+
+	string hitsText(const u32 hits_) {
+		if (hits_ == 0u) {
+			return {};
+		}
+
+		return std::format("{} hit{}", hits_, hits_ == 1u ? "" : "s");
+	}
+
 	bool filterRows(
 		ref<uikit::FilterColumn> column_,
 		const StringView text_,
 		ref<const sptr<Collapse>> advanced_,
 		ref<const sptr<uikit::FilterColumn>> advancedContent_,
+		ref<u32> hits_,
+		ref<u32> advancedHits_,
 		const bool showAll_
 	) {
 		auto any = false;
@@ -179,15 +223,21 @@ namespace {
 			auto shown = text_.empty() || showAll_;
 			if (child == advanced_) {
 				if (advancedContent_ != nullptr) {
-					shown |= filterRows(*advancedContent_, text_, nullptr, nullptr, showAll_);
+					auto hits = 0u;
+					shown |= filterRows(*advancedContent_, text_, nullptr, nullptr, hits, advancedHits_, showAll_);
+					hits_ += hits;
+					advancedHits_ += hits;
 				}
+				shown |= isHeaderFocused(*advanced_);
 
 			} else if (auto* const row = rowOf(*child)) {
 				/* Marked even when shown anyway, an empty text clears the mark. */
-				shown = row->highlight(text_) || shown;
+				const auto hit = row->highlight(text_) && not text_.empty();
+				hits_ += hit ? 1u : 0u;
+				shown = hit || row->isInUse() || shown;
 
 			} else if (auto* const rows = Cast<uikit::FilterColumn>(child.get())) {
-				shown |= filterRows(*rows, text_, nullptr, nullptr, showAll_);
+				shown |= filterRows(*rows, text_, nullptr, nullptr, hits_, advancedHits_, showAll_);
 			}
 			column_.setShown(child, shown);
 			any |= shown;
