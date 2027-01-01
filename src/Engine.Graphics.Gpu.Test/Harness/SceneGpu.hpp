@@ -287,6 +287,7 @@ namespace hg::test::gpu {
 				inputs.lightInfo.lightCount = 1uL;
 
 				inputs.sunShadow = graphics::computeDirectionalCascades(camera.view, camera.projection, light_);
+				inputs.sunShadow.lightSlot = 0uL;
 
 				const auto buffer = [](ref<const HostBuffer> host_, const u64 size_) {
 					return ImportedResource { DeviceResource { .image = vk::Image {}, .buffer = vk::Buffer { host_.buffer.buffer }, .size = size_ }, contentSerial() };
