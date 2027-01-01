@@ -58,6 +58,12 @@ namespace hg::engine::reflow::uikit {
 		void settleEdit() override;
 
 	public:
+		bool highlightValue(const StringView part_) override;
+
+		// An open list holds the focus in its popup
+		[[nodiscard]] bool isInUse() const noexcept override;
+
+	public:
 		void onStyleStatesChanged() override;
 
 	public:

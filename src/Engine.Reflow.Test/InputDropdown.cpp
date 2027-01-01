@@ -18,6 +18,7 @@
 
 #include "RouterFixture.hpp"
 #include "TestWindowManager.hpp"
+#include "WidgetTestKit.hpp"
 
 import Engine.Assets.Type;
 import Engine.Common;
@@ -230,22 +231,6 @@ namespace hg::test {
 
 		[[nodiscard]] string shown() const {
 			return string { dropdown->getContent()->valueText()->getText() };
-		}
-
-		[[nodiscard]] static sptr<uikit::Text> textIn(ref<const sptr<Widget>> from_, const StringView text_) {
-			if (const auto text = Cast<uikit::Text>(from_); text != nullptr && text->getText() == text_) {
-				return text;
-			}
-
-			if (const auto children = from_->children(); children != nullptr) {
-				for (const auto& child : *children) {
-					if (auto hit = textIn(child, text_)) {
-						return hit;
-					}
-				}
-			}
-
-			return nullptr;
 		}
 
 		// Replaces the mounted content by the widget under a provider with just this theme
@@ -951,5 +936,33 @@ namespace hg::test {
 
 		EXPECT_EQ(dropdown->value(), 2u);
 		EXPECT_EQ(changes, 1u);
+	}
+
+	TEST_F(InputDropdown, HighlightFindsTheShownLabel) {
+		dropdown->setValue(1u);
+		ASSERT_EQ(shown(), "lumen");
+
+		EXPECT_TRUE(dropdown->highlightValue("lum"));
+		EXPECT_EQ(dropdown->getContent()->valueText()->highlighted(), "lum");
+
+		// A label of the list which is not shown
+		EXPECT_FALSE(dropdown->highlightValue("candela"));
+	}
+
+	TEST_F(InputDropdown, OpenMenuIsInUse) {
+		EXPECT_FALSE(dropdown->isInUse());
+
+		focusDropdown();
+		press(dropdownKeys::enter);
+		ASSERT_TRUE(isOpen());
+
+		EXPECT_TRUE(dropdown->isInUse());
+		// A bound value still arrives
+		EXPECT_FALSE(dropdown->isEditing());
+
+		press(dropdownKeys::escape);
+		ASSERT_FALSE(isOpen());
+
+		EXPECT_FALSE(dropdown->isInUse());
 	}
 }

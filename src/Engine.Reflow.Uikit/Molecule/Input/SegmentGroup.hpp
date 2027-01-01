@@ -11,6 +11,7 @@ import std;
 
 namespace hg::engine::reflow::uikit {
 	class Surface;
+	class Text;
 
 	/**
 	 * Row of mutually exclusive labelled items; the group is the one tab stop, Left and Right move the selection by one.
@@ -34,6 +35,7 @@ namespace hg::engine::reflow::uikit {
 	private:
 		Vector<SharedPtr<Stack>> _items;
 		Vector<SharedPtr<Surface>> _marks;
+		Vector<SharedPtr<Text>> _texts;
 		Opt<u32> _selected;
 		Opt<u32> _hovered;
 
@@ -50,6 +52,9 @@ namespace hg::engine::reflow::uikit {
 
 		/** Silent; draws a line under each of these items, an index past the end is ignored. */
 		void mark(ref<const Vector<u32>> indices_);
+
+		/** Marks only the selected item and clears the others. */
+		bool highlight(const StringView part_);
 
 		void setEnabled(const bool enabled_);
 

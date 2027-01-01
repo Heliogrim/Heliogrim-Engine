@@ -24,6 +24,10 @@ void uikit::InputSegment::setMixedValues(Vector<u32> values_) {
 	setMixed(true);
 }
 
+bool uikit::InputSegment::highlightValue(const StringView part_) {
+	return getContent()->highlight(part_);
+}
+
 void uikit::InputSegment::present() {
 	if (not _mixed) {
 		_mixedValues.clear();

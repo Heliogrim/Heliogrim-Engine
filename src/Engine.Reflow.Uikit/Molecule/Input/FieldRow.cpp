@@ -44,6 +44,23 @@ void uikit::FieldRow::tick() {
 	refresh();
 }
 
+bool uikit::FieldRow::highlight(const StringView part_) {
+	auto found = _name->highlight(part_);
+	for (const auto& entry : _inputs) {
+		if (const auto input = entry.lock(); input != nullptr) {
+			found = input->highlightValue(part_) || found;
+		}
+	}
+	return found;
+}
+
+bool uikit::FieldRow::isInUse() const {
+	return isFocusInside(*this) || std::ranges::any_of(_inputs, [](const auto& entry_) {
+		const auto input = entry_.lock();
+		return input != nullptr && input->isInUse();
+	});
+}
+
 void uikit::FieldRow::build(
 	const StringView label_,
 	ref<const Vector<SharedPtr<InputBase>>> inputs_,
@@ -62,13 +79,14 @@ void uikit::FieldRow::build(
 		_label = makeFieldLabel(label_, inputs_, shared_from_this());
 		_label->set<attr::BoxLayout::widthGrow>(1.F);
 		labelCell->addChild(_label);
+		_name = _label->labelText();
 
 	} else {
-		auto text = make_sptr<Text>(ReflowClassList { UikitComponentNames::fieldLabelText }, nullptr);
-		text->setText(String { label_ });
-		text->stateHost = text;
-		text->set<attr::BoxLayout::widthGrow>(1.F);
-		labelCell->addChild(::hg::move(text));
+		_name = make_sptr<Text>(ReflowClassList { UikitComponentNames::fieldLabelText }, nullptr);
+		_name->setText(String { label_ });
+		_name->stateHost = _name;
+		_name->set<attr::BoxLayout::widthGrow>(1.F);
+		labelCell->addChild(_name);
 	}
 
 	// The theme sizes a Stack by its component name, a layout not

@@ -71,6 +71,16 @@ void uikit::SegmentGroup::mark(ref<const Vector<u32>> indices_) {
 	}
 }
 
+bool uikit::SegmentGroup::highlight(const StringView part_) {
+	/* After a choice the old segment stays marked until the next poll. */
+	auto found = false;
+	for (auto index = 0u; index < _texts.size(); ++index) {
+		const auto selected = _selected.has_value() && _selected.value() == index;
+		found = _texts[index]->highlight(selected ? part_ : StringView {}) || found;
+	}
+	return found;
+}
+
 void uikit::SegmentGroup::setEnabled(const bool enabled_) {
 	setStyleState(InteractiveStateFlagBits::eDisable, not enabled_);
 
@@ -209,7 +219,8 @@ void uikit::SegmentGroup::build(Vector<String> labels_, const u32 selected_) {
 		text->setText(::hg::move(label));
 		text->stateHost = item;
 		text->set<attr::BoxLayout::widthGrow>(1.F);
-		item->addChild(::hg::move(text));
+		item->addChild(text);
+		_texts.emplace_back(::hg::move(text));
 
 		// a layer of its own, so the line sits at the bottom centre without moving the text
 		auto foot = make_sptr<VerticalLayout>();

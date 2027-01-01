@@ -1034,11 +1034,11 @@ namespace hg::test {
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
 
-		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 51 field rows,
+		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 55 field rows,
 		 * the link button, 4 fold headers, add and remove of the dependent list and 3 icon buttons
 		 * 3 clickable chips and, in each of the 2 overflow rows, 6 chips and "+N", 2 chevrons of the component tree. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 121uz);
-		EXPECT_EQ(count<uikit::SegmentGroup>(all), 10uz);
+		EXPECT_EQ(count<uikit::ActionButton>(all), 125uz);
+		EXPECT_EQ(count<uikit::SegmentGroup>(all), 11uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
 		EXPECT_EQ(countSurfaces(all, { Names::chip }), 2uz);
@@ -1092,10 +1092,10 @@ namespace hg::test {
 		}
 
 		/* 4 states, invalid, clamped and the scrub, then 5 number rows, 5 unit fields, the rejected entry,
-		 * 29 vector axes and the mass. */
-		EXPECT_EQ(count<uikit::InputFloat>(all), 48uz);
-		EXPECT_EQ(count<uikit::InputText>(all), 11uz);
-		EXPECT_EQ(count<uikit::FieldLabel>(all), 51uz);
+		 * 29 vector axes and the mass, and the number and the vector of the searched rows. */
+		EXPECT_EQ(count<uikit::InputFloat>(all), 52uz);
+		EXPECT_EQ(count<uikit::InputText>(all), 12uz);
+		EXPECT_EQ(count<uikit::FieldLabel>(all), 55uz);
 
 		const auto fieldRows = rowsOf<uikit::InputFloat>(all);
 		ASSERT_EQ(fieldRows.size(), 1uz);
@@ -1251,8 +1251,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 117 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 117uz + 35uz + 14uz + 2uz + 5uz + 3uz);
+		/* 121 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 121uz + 35uz + 14uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {
@@ -1265,9 +1265,9 @@ namespace hg::test {
 		collect(gallery, all);
 
 		/* 8 form rows, 7 mixed, 7 without value, 14 disabled or read-only and the rejected entry,
-		 * then 5 rows in the folds and 10 of the vector and dependent sections. */
-		EXPECT_EQ(count<uikit::FieldRow>(all), 52uz);
-		EXPECT_EQ(count<uikit::InputSegment>(all), 7uz);
+		 * then 5 rows in the folds, 4 searched ones and 10 of the vector and dependent sections. */
+		EXPECT_EQ(count<uikit::FieldRow>(all), 56uz);
+		EXPECT_EQ(count<uikit::InputSegment>(all), 8uz);
 		EXPECT_EQ(count<uikit::InputCheckbox>(all), 5uz);
 		EXPECT_EQ(count<uikit::InputSwitch>(all), 6uz);
 		EXPECT_EQ(count<uikit::InputDropdown>(all), 10uz);
@@ -1279,7 +1279,7 @@ namespace hg::test {
 			std::back_inserter(rows),
 			[](const auto& w_) { return Cast<uikit::FieldRow>(w_) != nullptr; }
 		);
-		ASSERT_EQ(rows.size(), 52uz);
+		ASSERT_EQ(rows.size(), 56uz);
 
 		// Only the number starts off its default, so only its label is marked
 		const auto form = allOf<uikit::FieldRow>(sectionOf(all, "Form rows"));
@@ -1364,14 +1364,14 @@ namespace hg::test {
 		}
 		EXPECT_EQ(lockedInputs, 16uz);
 
-		const auto rejected = inputOf(rows[36]);
+		const auto rejected = inputOf(rows[40]);
 		ASSERT_NE(rejected, nullptr);
 		EXPECT_FALSE(rejected->message().empty());
 		EXPECT_FLOAT_EQ(Cast<uikit::InputFloat>(rejected)->value(), 2.F);
 
 		// 6 px between the field border and the message, a row without a message stays 34 px high
 		auto parts = Vector<sptr<Widget>> {};
-		collect(rows[36], parts);
+		collect(rows[40], parts);
 		const auto message = std::ranges::find_if(parts, [&](const auto& widget_) {
 			const auto text = Cast<uikit::Text>(widget_);
 			return text != nullptr && text->getText() == rejected->message();
@@ -1384,8 +1384,8 @@ namespace hg::test {
 		const auto borderBottom = field.layoutOffset.y + field.layoutSize.y - editor::ui::editorTokens.size.fieldRingSpace;
 		const auto firstLine = line.layoutOffset.y + line.layoutSize.y - editor::ui::editorTokens.size.fieldTextDescent;
 		EXPECT_FLOAT_EQ(firstLine - borderBottom, 6.F);
-		EXPECT_FLOAT_EQ(rows[36]->getLayoutState().layoutSize.y, 34.F + line.layoutSize.y);
-		EXPECT_FLOAT_EQ(rows[0]->getLayoutState().layoutSize.y, 34.F);
+		EXPECT_FLOAT_EQ(rows[40]->getLayoutState().layoutSize.y, 34.F + line.layoutSize.y);
+		EXPECT_FLOAT_EQ(form[0]->getLayoutState().layoutSize.y, 34.F);
 	}
 
 	TEST_F(KitLayout, GalleryAreaOpensTheExampleContextMenu) {

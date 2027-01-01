@@ -107,6 +107,14 @@ void uikit::InputDropdown::settleEdit() {
 	closeMenu();
 }
 
+bool uikit::InputDropdown::highlightValue(const StringView part_) {
+	return getContent()->valueText()->highlight(part_);
+}
+
+bool uikit::InputDropdown::isInUse() const noexcept {
+	return isEditing() || _menu.has_value();
+}
+
 void uikit::InputDropdown::onStyleStatesChanged() {
 	InputChoice::onStyleStatesChanged();
 

@@ -562,6 +562,31 @@ namespace {
 			"A long value that is cut before its last word, Material"sv,
 			"material"sv
 		);
+
+		// Rows a search for "a" found: in the name, the selected item and a value that is cut
+		auto number = makeInputFloat("m");
+		number->setValue(0.45);
+
+		auto scale = makeVector(3u, "m", math::dvec3 { 1. }, math::dvec3 { 1. });
+
+		auto segment = makeInputSegment(Vector<String> { "Static", "Dynamic" });
+		segment->setValue(0u);
+
+		// A text field shows a set value from its first tick on, a reset at once, and only a shown value is marked
+		auto text = makeInputText();
+		text->setDefaultValue(SomeVal<String>(String { "A long value that is cut before its last word, Material" }));
+		text->reset();
+
+		for (const auto& [name, input] : std::initializer_list<std::pair<StringView, sptr<InputBase>>> {
+			{ "Mass", number },
+			{ "Scale", scale },
+			{ "Mobility", segment },
+			{ "Material", text }
+		}) {
+			auto found = makeFormRow(name, Vector<sptr<InputBase>> { input }, nullptr);
+			found->highlight("a");
+			section_.addChild(::hg::move(found));
+		}
 	}
 
 	void openSampleTree(
