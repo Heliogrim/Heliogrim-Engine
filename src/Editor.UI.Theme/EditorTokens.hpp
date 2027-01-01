@@ -25,6 +25,17 @@ namespace hg::editor::ui {
 		return engine::color { color_.x, color_.y, color_.z, color_.w * disabledOpacity };
 	}
 
+	// color_ painted over an opaque base_, so nothing below shows through
+	[[nodiscard]] constexpr engine::color blended(const engine::color color_, const engine::color base_) noexcept {
+		const auto alpha = color_.w / 255.F;
+		return engine::color {
+			base_.x + (color_.x - base_.x) * alpha,
+			base_.y + (color_.y - base_.y) * alpha,
+			base_.z + (color_.z - base_.z) * alpha,
+			255.F
+		};
+	}
+
 	struct CoalRamp {
 		engine::color n0, n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12;
 	};
@@ -48,6 +59,8 @@ namespace hg::editor::ui {
 		f32 tickGlyph = 1.F;
 		f32 toggleTrack = 8.F;
 		f32 toggleKnob = 6.F;
+		f32 sliderBar = 2.F;
+		f32 sliderHandle = 6.F;
 		f32 tabSlot = 4.F;
 		f32 kbd = 4.F;
 		f32 badge = 4.F;
@@ -147,6 +160,9 @@ namespace hg::editor::ui {
 		f32 toggleKnob = 12.F;
 		f32 togglePad = 2.F;
 		f32 toggleHalo = 3.F;
+		f32 sliderBar = 4.F;
+		f32 sliderHandle = 12.F;
+		f32 sliderHandleRing = 3.F;
 		// Whole pixels around the well, so the host reserves the focus ring the row would clip.
 		f32 fieldRingSpace = 3.F;
 		f32 sectionMargin = 6.F;

@@ -129,6 +129,8 @@ namespace {
 
 	void addVectorRows(VerticalLayout& section_);
 
+	void addSliders(ref<VerticalLayout> section_);
+
 	[[nodiscard]] sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_);
 
 	void addDependentRows(VerticalLayout& section_);
@@ -226,6 +228,10 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<const sptr<TooltipService>> too
 	auto vectorRows = makeGallerySection("Vector rows");
 	addVectorRows(*vectorRows);
 	column->addChild(::hg::move(vectorRows));
+
+	auto sliders = makeGallerySection("Sliders");
+	addSliders(*sliders);
+	column->addChild(::hg::move(sliders));
 
 	auto componentTree = makeGallerySection("Component tree");
 	addComponentTree(*componentTree);
@@ -1045,6 +1051,72 @@ namespace {
 
 		const auto colour = makeVector(3u, {}, one, { 1., 0.5, 0.25 }, nullptr, "RGB");
 		add("Letters: the tabs of a colour read R, G and B.", "Colour", colour);
+	}
+
+	void addSliders(ref<VerticalLayout> section_) {
+		constexpr auto endless = static_cast<f64>(std::numeric_limits<f32>::max());
+
+		struct Scale {
+			SliderScale scale;
+			math::dvec2 limits;
+			Opt<math::dvec2> span;
+			f64 value;
+		};
+
+		const auto scales = std::array {
+			Scale { SliderScale::eLinear, { 1., 179. }, None, 60. },
+			Scale { SliderScale::eLog, { 0.1, 320. }, None, 10. },
+			Scale { SliderScale::eLog, { 0., endless }, Some(math::dvec2 { 0.1, 320. }), 500. }
+		};
+
+		const auto make = [](ref<const Scale> scale_) {
+			auto slider = makeSlider(scale_.scale);
+			// Ahead of the limits, an endless limit needs the span
+			if (scale_.span.has_value()) {
+				slider->setSpan(*scale_.span);
+			}
+			slider->getDataAttributes().update<attr::InputData::limits>(scale_.limits);
+			slider->setValue(scale_.value);
+			slider->track()->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, galleryFieldWidth });
+			slider->track()->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, galleryFieldWidth });
+			return slider;
+		};
+
+		// Two rows per scale, six of them are wider than the gallery
+		for (const auto& scale : scales) {
+			auto row = makeRow();
+
+			constexpr auto states = std::array {
+				GalleryState::eIdle, GalleryState::eHover, GalleryState::eFocus, GalleryState::eDisabled
+			};
+			for (const auto state : states) {
+				auto slider = make(scale);
+				// Hover and focus show on the handle, disabled comes down from the slider
+				if (state == GalleryState::eHover) {
+					slider->track()->handle(0u)->setStyleState(InteractiveStateFlagBits::eHover, true);
+
+				} else if (state == GalleryState::eFocus) {
+					slider->track()->handle(0u)->setStyleState(InteractiveStateFlagBits::eFocus, true);
+
+				} else {
+					applyState(*slider, state);
+				}
+				row->addChild(::hg::move(slider));
+			}
+			section_.addChild(::hg::move(row));
+
+			auto lockedRow = makeRow();
+
+			auto mixed = make(scale);
+			mixed->setMixed(true);
+			lockedRow->addChild(::hg::move(mixed));
+
+			auto readOnly = make(scale);
+			readOnly->setReadOnly(true);
+			lockedRow->addChild(::hg::move(readOnly));
+
+			section_.addChild(::hg::move(lockedRow));
+		}
 	}
 
 	sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_) {

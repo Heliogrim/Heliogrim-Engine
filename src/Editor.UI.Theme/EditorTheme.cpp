@@ -514,6 +514,52 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		theme.addComponentStyle(Names::toggleKnob, ::hg::move(knob));
 
 		addSpace(theme, clear, Names::togglePad, sz.togglePad, None);
+
+		// The ring of a handle is paint outside its box, the side padding keeps it inside the track
+		auto sliderTrack = ComponentStyle {};
+		fixedSize(sliderTrack, None, sz.control);
+		sliderTrack.box.with<attr::BoxLayout::widthGrow>(1.F);
+		sliderTrack.box.with<attr::BoxLayout::padding>(Padding { sz.sliderHandleRing, 0.F, sz.sliderHandleRing, 0.F });
+		theme.addComponentStyle(Names::sliderTrack, ::hg::move(sliderTrack));
+
+		const auto addSliderBar = [&](const StringView name_, const engine::color color_) {
+			auto bar = surface(color_, t.radius.sliderBar);
+			fixedSize(bar, None, sz.sliderBar);
+			bar.states.emplace_back(layer(StyleStates { eDisable }, dimmed(color_)));
+			theme.addComponentStyle(name_, ::hg::move(bar));
+		};
+		addSliderBar(Names::sliderBar, n.n6);
+		addSliderBar(Names::sliderFill, t.frost.v700);
+
+		const auto addSliderHandle = [&](
+			const StringView name_,
+			ComponentStyle handle_,
+			const engine::color disabledFill_,
+			const Opt<engine::color> disabledBorder_
+		) {
+			fixedSize(handle_, sz.sliderHandle, sz.sliderHandle);
+			handle_.paint.with<attr::PaintStyle::ringColor>(n.n3);
+			handle_.paint.with<attr::PaintStyle::ringWidth>(sz.sliderHandleRing);
+			auto focus = layer(StyleStates { eFocus }, None, None, t.frost.v500);
+			focus.paint.with<attr::PaintStyle::ringWidth>(sz.sliderHandleRing);
+			handle_.states.emplace_back(::hg::move(focus));
+			// Disable outranks focus, so a locked handle keeps its n3 ring
+			auto locked = layer(StyleStates { eDisable }, disabledFill_, disabledBorder_, n.n3);
+			locked.paint.with<attr::PaintStyle::ringWidth>(sz.sliderHandleRing);
+			handle_.states.emplace_back(::hg::move(locked));
+			theme.addComponentStyle(name_, ::hg::move(handle_));
+		};
+
+		auto handle = surface(n.n12, t.radius.sliderHandle);
+		handle.states.emplace_back(layer(StyleStates { eHover }, n.n11));
+		// Fill and border opaque, or the bar shows through a locked handle
+		addSliderHandle(Names::sliderHandle, ::hg::move(handle), blended(dimmed(n.n12), n.n3), None);
+		addSliderHandle(
+			Names::sliderHandleMixed,
+			surface(n.n3, t.radius.sliderHandle, n.n12),
+			n.n3,
+			blended(dimmed(n.n12), n.n3)
+		);
 	}
 
 	theme.addComponentStyle(EditorUiComponentNames::panelPlaceholder, surface(n.n3, 0.F));

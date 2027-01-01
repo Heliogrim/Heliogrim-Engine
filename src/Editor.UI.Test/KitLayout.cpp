@@ -1021,6 +1021,82 @@ namespace hg::test {
 		EXPECT_EQ(count<editor::ui::ClickChip>(all), 3uz + 2uz * 7uz + 5uz + 5uz + 9uz);
 	}
 
+	TEST_F(KitLayout, GallerySliderStatesKeepTheirRects) {
+		const auto& t = editor::ui::editorTokens;
+		ctx.localSize = math::vec2 { 800.F, 600.F };
+
+		const auto service = make_sptr<uikit::TooltipService>();
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		mount(gallery);
+
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+
+		// Box rules resolve without states, so no state layer can fail this: it guards the calls that set
+		// hover, focus, disabled, mixed and read-only against changing the size or place of the handle.
+		// Six states for each of the three scales, in the order of the gallery
+		const auto sliders = allOf<uikit::Slider>(sectionOf(all, "Sliders"));
+		ASSERT_EQ(sliders.size(), 18uz);
+
+		for (auto i = 0uz; i < sliders.size(); i += 6uz) {
+			const auto holds = [&](const auto slot_, const InteractiveStateFlagBits state_) {
+				return static_cast<bool>(sliders[i + slot_]->track()->handle(0u)->styleStates() & state_);
+			};
+
+			EXPECT_TRUE(holds(1uz, InteractiveStateFlagBits::eHover)) << i;
+			EXPECT_TRUE(holds(2uz, InteractiveStateFlagBits::eFocus)) << i;
+			EXPECT_TRUE(holds(3uz, InteractiveStateFlagBits::eDisable)) << i;
+		}
+
+		auto offsets = Vector<math::vec2> {};
+		for (const auto& slider : sliders) {
+			const auto& first = sliders[offsets.size() / 6uz * 6uz];
+			const auto handle = slider->track()->handle(0u);
+
+			EXPECT_FLOAT_EQ(slider->getLayoutState().layoutSize.x, first->getLayoutState().layoutSize.x);
+			EXPECT_FLOAT_EQ(handle->getLayoutState().layoutSize.x, t.size.sliderHandle);
+			EXPECT_FLOAT_EQ(handle->getLayoutState().layoutSize.y, t.size.sliderHandle);
+			offsets.emplace_back(handle->getLayoutState().layoutOffset - slider->getLayoutState().layoutOffset);
+		}
+
+		// Absolute offsets, so the differences carry rounding
+		for (auto i = 0uz; i < offsets.size(); ++i) {
+			EXPECT_NEAR(offsets[i].x, offsets[i / 6uz * 6uz].x, 0.01F) << i;
+			EXPECT_NEAR(offsets[i].y, offsets[i / 6uz * 6uz].y, 0.01F) << i;
+		}
+	}
+
+	TEST_F(KitLayout, SliderRingIsNotCut) {
+		constexpr auto ends = std::array { 0., 1. };
+		ctx.localSize = math::vec2 { 160.F, 40.F };
+
+		for (const auto end : ends) {
+			const auto slider = uikit::makeSlider(uikit::SliderScale::eLinear);
+			slider->setValue(end);
+			// The provider has to live on, or the focus below resolves against no theme
+			const auto provider = mount(slider);
+
+			const auto track = slider->track();
+			const auto& outer = track->getLayoutState();
+			const auto handle = track->handle(0u);
+			handle->setStyleState(InteractiveStateFlagBits::eFocus, true);
+			const auto ring = handle->getStyleAttributes().valueOf<attr::PaintStyle::ringWidth>();
+			const auto& inner = handle->getLayoutState();
+
+			EXPECT_GT(ring, 0.F) << end;
+			EXPECT_GE(inner.layoutOffset.x - ring, outer.layoutOffset.x) << end;
+			EXPECT_GE(inner.layoutOffset.y - ring, outer.layoutOffset.y) << end;
+			EXPECT_LE(
+				inner.layoutOffset.x + inner.layoutSize.x + ring,
+				outer.layoutOffset.x + outer.layoutSize.x
+			) << end;
+			EXPECT_LE(
+				inner.layoutOffset.y + inner.layoutSize.y + ring,
+				outer.layoutOffset.y + outer.layoutSize.y
+			) << end;
+		}
+	}
+
 	TEST_F(KitLayout, GalleryBuildsEveryPrimitive) {
 		using enum InteractiveStateFlagBits;
 		using Names = uikit::UikitComponentNames;
@@ -1041,6 +1117,7 @@ namespace hg::test {
 		EXPECT_EQ(count<uikit::SegmentGroup>(all), 11uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
+		EXPECT_EQ(count<uikit::Slider>(all), 18uz);
 		EXPECT_EQ(countSurfaces(all, { Names::chip }), 2uz);
 		EXPECT_EQ(countSurfaces(all, { Names::badge, Names::badgeBad, Names::badgeWarn, Names::badgeOk, Names::badgeInfo }), 5uz);
 		EXPECT_EQ(countSurfaces(all, { Names::dot, Names::dotOk, Names::dotWarn, Names::dotBad, Names::dotInfo }), 5uz);
