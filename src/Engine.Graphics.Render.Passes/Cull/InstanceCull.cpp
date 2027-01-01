@@ -140,7 +140,7 @@ fn main() {
 
 					centre = cameraRelative(cell, (low + high) * 0.5, reference, f32vec3(0.0), 256.0);
 					extent = (high - low) * 0.5;
-					error = max(max(abs(low), abs(high)), abs(centre)) * 0.0000019073486328125;
+					error = max(abs(low), abs(high), abs(centre)) * 0.0000019073486328125;
 				}
 
 				let mask = 0u;
@@ -277,7 +277,7 @@ fn cullInstance(slot: u32, indirect: bool, leafMask: u32) {
 
 	let centre = cameraRelative(cell, (low + high) * 0.5, reference, f32vec3(0.0), 256.0);
 	let extent = (high - low) * 0.5;
-	let error = max(max(abs(low), abs(high)), abs(centre)) * 0.0000019073486328125;
+	let error = max(abs(low), abs(high), abs(centre)) * 0.0000019073486328125;
 	let radius = length(extent);
 
 	let cls = (geoClasses.values[geometry / 4u] >> ((geometry % 4u) * 8u)) & 255u;
