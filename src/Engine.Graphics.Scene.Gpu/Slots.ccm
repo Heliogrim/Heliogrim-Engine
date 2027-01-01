@@ -41,6 +41,16 @@ export namespace hg::engine::graphics::scene {
 		return hash ^ (hash >> 13u);
 	}
 
+	/** Raster bins of a material slot, without the front face. */
+	struct SlotBins {
+		u16 visBin = 0;
+		u16 shadowBin = 0;
+
+		[[nodiscard]] bool operator==(ref<const SlotBins>) const noexcept = default;
+	};
+
+	static_assert(sizeof(SlotBins) == 4uz);
+
 	/** Slots of one bin, spare ones at the end. */
 	struct SlotRange {
 		u32 bin = 0;
@@ -49,6 +59,20 @@ export namespace hg::engine::graphics::scene {
 		u32 capacity = 0;
 
 		[[nodiscard]] bool operator==(ref<const SlotRange>) const noexcept = default;
+	};
+
+	/** What the GPU may read of the slot tables. */
+	struct SlotLayout {
+		Vector<SlotRange> ranges;
+		u32 indexCapacity = 0;
+		// Material slots with bins, all above have bin 0.
+		u32 binCount = 0;
+
+		[[nodiscard]] u32 slotCount() const noexcept {
+			return ranges.empty() ? 0u : ranges.back().first + ranges.back().capacity;
+		}
+
+		[[nodiscard]] bool operator==(ref<const SlotLayout>) const noexcept = default;
 	};
 
 	/**

@@ -128,6 +128,15 @@ struct GpuSceneTables::State {
 	TableMirror<SceneCounts> counts;
 	TableMirror<CullClass> cullClasses;
 
+	DrawSlots drawSlots;
+	TableMirror<DrawSlot> slotTable;
+	TableMirror<SlotIndexEntry> slotIndex;
+	TableMirror<SlotBins> slotBins;
+	// Material slots a key was made for, as large as `slotBins`; and the end of those named above it.
+	Vector<bool> namedSlots;
+	u32 namedEnd = 0u;
+	bool recollect = false;
+
 	// Frame only.
 	std::array<TableBuffer, sceneTableCount> buffers;
 	// shortcut: keeps its largest size, 151 MB for 2,097,152 moves; shrink it when a profile shows the need.
@@ -334,6 +343,7 @@ struct GpuSceneTables::State {
 			return;
 		}
 
+		addKeys(*geometry_);
 		for (const auto index : uncounted) {
 			auto& slot = slots[index];
 			auto draws = DrawCounts {};
@@ -349,6 +359,74 @@ struct GpuSceneTables::State {
 			slot.uncounted = false;
 		}
 		uncounted.clear();
+	}
+
+	/** Caller holds mtx. Keys of the instances in `uncounted`, or of all after a bin in use changed. */
+	void addKeys(ref<GeometryTables> geometry_) {
+		// Stays set after a throw.
+		const auto all = std::exchange(recollect, true);
+		auto keys = Vector<DrawSlot> {};
+		if (all) {
+			drawSlots.clear();
+			namedSlots.assign(namedSlots.size(), false);
+			namedEnd = 0u;
+			for (auto i = 0u; i < slots.size(); ++i) {
+				keysOf(i, geometry_, keys);
+			}
+
+		} else {
+			for (const auto index : uncounted) {
+				keysOf(index, geometry_, keys);
+			}
+		}
+
+		const auto added = drawSlots.add(keys);
+		const auto table = drawSlots.slots();
+		const auto index = drawSlots.index();
+		if (added.layout) {
+			slotTable.grow(static_cast<u32>(table.size()));
+			slotIndex.grow(static_cast<u32>(index.size()));
+			for (auto i = 0u; i < table.size(); ++i) {
+				slotTable.write(i, table[i]);
+			}
+			for (auto i = 0u; i < index.size(); ++i) {
+				slotIndex.write(i, index[i]);
+			}
+
+		} else {
+			for (const auto i : added.slots) {
+				slotTable.write(i, table[i]);
+			}
+			for (const auto i : added.entries) {
+				slotIndex.write(i, index[i]);
+			}
+		}
+		recollect = false;
+	}
+
+	void keysOf(const u32 index_, ref<GeometryTables> geometry_, ref<Vector<DrawSlot>> keys_) {
+		const auto entry = slots[index_].live ? drawnEntry(index_, geometry_) : Opt<GeometryEntry> {};
+		if (not entry.has_value()) {
+			return;
+		}
+
+		const auto record = refs.read(index_);
+		const auto flipped = (record.flags & static_cast<u32>(InstanceFlag::eMirrored)) != 0u;
+		for (auto i = 0u; i < entry->sectionCount; ++i) {
+			const auto materialSlot = record.materialBase + i;
+			auto bins = SlotBins {};
+			if (materialSlot < namedSlots.size()) {
+				bins = slotBins.read(materialSlot);
+				namedSlots[materialSlot] = true;
+
+			} else {
+				namedEnd = std::max(namedEnd, materialSlot + 1u);
+			}
+
+			const auto section = entry->payload[0] + i;
+			keys_.emplace_back(section, slotBinOf(bins.visBin, flipped, false));
+			keys_.emplace_back(section, slotBinOf(bins.shadowBin, flipped, true));
+		}
 	}
 
 	/** Caller holds mtx, after `takeInstances`. A block with a deferred instance is named again until that one landed. */
@@ -388,6 +466,9 @@ struct GpuSceneTables::State {
 		const auto count = static_cast<u32>(escaped.size());
 		nodes_.unbounded += count;
 		nodes_.unboundedDraws = unboundedDraws;
+		nodes_.slots.ranges.assign_range(drawSlots.ranges());
+		nodes_.slots.indexCapacity = static_cast<u32>(drawSlots.index().size());
+		nodes_.slots.binCount = slotBins.size();
 		for (auto first = 0u; first < count; first += maxBlockSize) {
 			nodes_.escaped.push_back(escapedNode(first, std::min(count - first, maxBlockSize)));
 		}
@@ -733,6 +814,23 @@ bool GpuSceneTables::setCullClass(const u32 index_, ref<const CullClass> class_)
 	return true;
 }
 
+void GpuSceneTables::setSlotBins(const u32 materialSlot_, const SlotBins bins_) {
+	auto& state = *_state;
+	withLock(
+		state.mtx,
+		[&] {
+			for (auto i = state.namedSlots.size(); i <= materialSlot_; ++i) {
+				state.namedSlots.push_back(i < state.namedEnd);
+			}
+			state.slotBins.grow(materialSlot_ + 1u);
+			if (state.slotBins.read(materialSlot_) != bins_) {
+				state.slotBins.write(materialSlot_, bins_);
+				state.recollect = state.recollect || state.namedSlots[materialSlot_];
+			}
+		}
+	);
+}
+
 SceneUploads GpuSceneTables::takeUploads() {
 	return takeUploads(
 		[&device = _state->device](const u64 size_, ref<const TableShape> shape_) {
@@ -782,6 +880,7 @@ SceneUploads GpuSceneTables::take(TableAllocate allocate_, nmpt<GeometryTables> 
 				required[at(SceneTable::eEscapedInstances)] = state.escapedList.size();
 				required[at(SceneTable::eSceneCounts)] = 1uLL;
 				required[at(SceneTable::eCullClasses)] = cullClassCapacity;
+				required[at(SceneTable::eSlotBins)] = state.slotBins.size();
 
 				takeRunsInto(uploads.tables[at(SceneTable::eInstanceBlocks)], state.blocks);
 				takeRunsInto(uploads.tables[at(SceneTable::eEscapedInstances)], state.escapedList);
@@ -789,8 +888,13 @@ SceneUploads GpuSceneTables::take(TableAllocate allocate_, nmpt<GeometryTables> 
 				takeRunsInto(uploads.tables[at(SceneTable::eCullClasses)], state.cullClasses);
 				state.takeInstances(uploads);
 				state.countDraws(uploads, geometry_);
+				required[at(SceneTable::eDrawSlots)] = state.slotTable.size();
+				required[at(SceneTable::eSlotIndex)] = state.slotIndex.size();
 				state.classesChanged = state.classesChanged || not uploads.tables[at(SceneTable::eCullClasses)].regions.empty();
 				if (geometry_ != nullptr) {
+					takeRunsInto(uploads.tables[at(SceneTable::eDrawSlots)], state.slotTable);
+					takeRunsInto(uploads.tables[at(SceneTable::eSlotIndex)], state.slotIndex);
+					takeRunsInto(uploads.tables[at(SceneTable::eSlotBins)], state.slotBins);
 					state.takeBounds(uploads, *geometry_);
 					state.listNodes(uploads.nodes);
 				}
@@ -926,6 +1030,9 @@ namespace {
 		requeueRuns(state_.escapedList, tables[at(SceneTable::eEscapedInstances)]);
 		requeueRuns(state_.counts, tables[at(SceneTable::eSceneCounts)]);
 		requeueRuns(state_.cullClasses, tables[at(SceneTable::eCullClasses)]);
+		requeueRuns(state_.slotTable, tables[at(SceneTable::eDrawSlots)]);
+		requeueRuns(state_.slotIndex, tables[at(SceneTable::eSlotIndex)]);
+		requeueRuns(state_.slotBins, tables[at(SceneTable::eSlotBins)]);
 
 		withLock(
 			state_.mtx,
@@ -1104,6 +1211,12 @@ namespace {
 		shapes[at(SceneTable::eSceneCounts)] = TableShape { .name = "scene counts", .stride = sizeof(SceneCounts) };
 		shapes[at(SceneTable::eCullClasses)] =
 			TableShape { .name = "scene cull classes", .stride = sizeof(CullClass), .initial = cullClassCapacity };
+		shapes[at(SceneTable::eDrawSlots)] =
+			TableShape { .name = "draw slots", .stride = sizeof(DrawSlot), .factor = budget_.growthFactor };
+		shapes[at(SceneTable::eSlotIndex)] =
+			TableShape { .name = "slot index", .stride = sizeof(SlotIndexEntry), .factor = budget_.growthFactor };
+		shapes[at(SceneTable::eSlotBins)] =
+			TableShape { .name = "slot bins", .stride = sizeof(SlotBins), .factor = budget_.growthFactor };
 		return shapes;
 	}
 

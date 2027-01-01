@@ -9,6 +9,7 @@ import std;
 import :BlockAllocator;
 import :Nodes;
 import :Records;
+import :Slots;
 
 export namespace hg::engine::graphics::scene {
 	enum class SceneTable : u32 {
@@ -19,10 +20,13 @@ export namespace hg::engine::graphics::scene {
 		eInstanceBlocks,
 		eEscapedInstances,
 		eSceneCounts,
-		eCullClasses
+		eCullClasses,
+		eDrawSlots,
+		eSlotIndex,
+		eSlotBins
 	};
 
-	constexpr auto sceneTableCount = 8u;
+	constexpr auto sceneTableCount = 11u;
 
 	/** Upload bytes of one new instance. */
 	constexpr auto spawnUploadBytes = 2uLL * sizeof(InstanceTransform) + sizeof(u32) + sizeof(InstanceRefs);
@@ -117,6 +121,9 @@ export namespace hg::engine::graphics::scene {
 		/** False for class 0, which is never culled, and above 255. */
 		bool setCullClass(const u32 index_, ref<const CullClass> class_);
 
+		/** Set the bins before instances name the material slot; a later change collects all draw slots again. */
+		void setSlotBins(const u32 materialSlot_, const SlotBins bins_);
+
 	public:
 		/**
 		 * Drains the dirty runs, the tables indexed by `SceneTable`. Answer each take with one `accept` or `requeue`.
@@ -131,7 +138,10 @@ export namespace hg::engine::graphics::scene {
 		 */
 		[[nodiscard]] SceneUploads takeUploads(TableAllocate allocate_);
 
-		/** These name the changed blocks in `SceneUploads::bounds` as well; the other takes keep them for later. */
+		/**
+		 * These name the changed blocks in `SceneUploads::bounds` and send the tables of the draw slots as well;
+		 * the other takes keep both for later.
+		 */
 		[[nodiscard]] SceneUploads takeUploads(ref<GeometryTables> geometry_);
 
 		[[nodiscard]] SceneUploads takeUploads(TableAllocate allocate_, ref<GeometryTables> geometry_);

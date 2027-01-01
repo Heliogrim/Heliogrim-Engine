@@ -7,6 +7,7 @@ import glm;
 import std;
 
 import :Records;
+import :Slots;
 import :Views;
 
 export namespace hg::engine::graphics::scene {
@@ -60,6 +61,8 @@ export namespace hg::engine::graphics::scene {
 		// Instances in nodes without bounds.
 		u32 unbounded = 0;
 		DrawCounts unboundedDraws {};
+
+		SlotLayout slots {};
 	};
 
 	/**
