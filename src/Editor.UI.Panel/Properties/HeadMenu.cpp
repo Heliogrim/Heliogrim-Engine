@@ -116,7 +116,10 @@ namespace {
 		const auto text = std::format(
 			"Every property of \"{}\" that has a default returns to it{}. This cannot be undone.",
 			std::string_view { name },
-			sections->hasTransform() ? ", including its transform" : ""
+			sections->isSearching()
+				? sections->hasTransform() ? ", including its transform and those the search hides" :
+					", including those the search hides"
+				: sections->hasTransform() ? ", including its transform" : ""
 		);
 		auto spec = uikit::confirmDialog("Reset all?", StringView { text }, "Reset all", true);
 		spec.defaultButton = spec.cancelButton;
