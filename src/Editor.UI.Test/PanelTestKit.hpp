@@ -150,6 +150,29 @@ namespace hg::test {
 		manager->unregisterWindow(host_.window.get());
 	}
 
+	/* The widget and all above it are visible. */
+	[[nodiscard]] inline bool isShown(ref<const sptr<engine::reflow::Widget>> widget_) {
+		for (auto widget = widget_; widget != nullptr; widget = widget->parent()) {
+			if (not widget->state().isVisible()) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/* Focuses the search field below root_, which is empty, and types into it. */
+	inline void typeSearch(
+		ref<FieldHost> host_,
+		ref<const sptr<engine::reflow::Widget>> root_,
+		const StringView text_
+	) {
+		const auto fields = allOf<engine::reflow::uikit::SearchField>(root_);
+		ASSERT_EQ(fields.size(), 1uz);
+		const auto& manager = engine::reflow::WindowManager::get();
+		manager->focus(host_.window, fields.front());
+		::hg::discard = manager->route(host_.window, engine::input::event::TextInputEvent { String { text_ }, false });
+	}
+
 	[[nodiscard]] inline std::string titleOf(ref<const sptr<engine::reflow::Widget>> section_) {
 		const auto header = Cast<eui::FoldHeader>(childOf(section_, 0));
 		return std::string { header->titleText()->getText() };

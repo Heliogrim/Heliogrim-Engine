@@ -1,0 +1,61 @@
+#pragma once
+#include "SectionRegistry.hpp"
+
+#if not defined(HG_MODULE_INTERFACE_UNIT)
+import Engine.Common;
+import Engine.Reflow;
+import Engine.Reflow.Uikit;
+import std;
+#endif
+
+namespace hg::editor::ui {
+	/* Filters the live sections by a text. Shared by the widgets of the view, which it holds weakly. */
+	class PropertySearch {
+	private:
+		friend void attachSearch(
+			ref<const sptr<PropertySearch>> search_,
+			ref<engine::reflow::uikit::VScrollBox> area_,
+			ref<const sptr<engine::reflow::uikit::FilterColumn>> body_,
+			ref<const sptr<engine::reflow::uikit::SearchField>> field_
+		);
+
+	private:
+		class Binding;
+
+	public:
+		explicit PropertySearch(sptr<SectionRegistry> sections_);
+
+	private:
+		sptr<SectionRegistry> _sections;
+		wptr<engine::reflow::Widget> _area;
+		/* The sections. */
+		wptr<engine::reflow::uikit::FilterColumn> _list;
+		wptr<Binding> _binding;
+
+		string _text;
+		/* The ticks in a row that still filter. */
+		u32 _runs = 0u;
+
+	private:
+		void filter();
+
+		void tick();
+
+	public:
+		/* Drops blanks at both ends; the same text does nothing. */
+		void setText(const StringView text_);
+
+		/* Other rows or values: filter on the next ticks. */
+		void refresh();
+
+		[[nodiscard]] bool isActive() const noexcept;
+	};
+
+	/* Wires the field and a binding "search" on area_. body_ holds the list of sections and the message. */
+	extern void attachSearch(
+		ref<const sptr<PropertySearch>> search_,
+		ref<engine::reflow::uikit::VScrollBox> area_,
+		ref<const sptr<engine::reflow::uikit::FilterColumn>> body_,
+		ref<const sptr<engine::reflow::uikit::SearchField>> field_
+	);
+}
