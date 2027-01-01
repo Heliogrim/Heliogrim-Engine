@@ -2,6 +2,8 @@
 
 #include <Engine.Common/__macro.hpp>
 
+#include "Viewport/ViewSelector.hpp"
+
 import Editor.Core;
 import Editor.UI;
 import Engine.Common;
@@ -21,21 +23,6 @@ EditorSceneViewportPanel::EditorSceneViewportPanel() :
 	VerticalLayout() {}
 
 static void configureCtrls(cref<sptr<uikit::HorizontalLayout>> parent_) {
-
-	auto viewText = make_sptr<uikit::Text>();
-	viewText->setText("View");
-	auto viewButton = uikit::makeButton(uikit::TextButtonCreateOptions { .component = uikit::UikitComponentNames::ghostButton, .text = ::hg::move(viewText) });
-	::hg::discard = viewButton->onClick(
-		[]([[maybe_unused]] const auto&) {
-			IM_CORE_INFO("View Button Clicked.");
-			return EventResponse::eHandled;
-		}
-	);
-
-	parent_->addChild(::hg::move(viewButton));
-
-	/**/
-
 	auto selectText = make_sptr<uikit::Text>();
 	selectText->setText("Select");
 	auto selectButton = uikit::makeButton(uikit::TextButtonCreateOptions { .component = uikit::UikitComponentNames::ghostButton, .text = ::hg::move(selectText) });
@@ -77,7 +64,7 @@ static void configureCtrls(cref<sptr<uikit::HorizontalLayout>> parent_) {
 	parent_->addChild(::hg::move(objectButton));
 }
 
-static void configureViewport(cref<sptr<uikit::HorizontalLayout>> parent_) {
+static sptr<EditorSceneViewport> configureViewport(ref<const sptr<uikit::HorizontalLayout>> parent_) {
 	auto viewport = make_sptr<EditorSceneViewport>();
 	// TODO: Handle Viewport UI Scaling
 	//viewport->attr.width.setValue({ ReflowUnitType::eRelative, 1.F });
@@ -135,9 +122,11 @@ static void configureViewport(cref<sptr<uikit::HorizontalLayout>> parent_) {
 
 		statsWrapper->addChild(sceneFrames);
 	}
+
+	return viewport;
 }
 
-sptr<EditorSceneViewportPanel> EditorSceneViewportPanel::make() {
+sptr<EditorSceneViewportPanel> EditorSceneViewportPanel::make(EditorSceneViewportPanelOptions options_) {
 
 	auto panel { std::shared_ptr<EditorSceneViewportPanel>(new EditorSceneViewportPanel()) };
 
@@ -152,8 +141,9 @@ sptr<EditorSceneViewportPanel> EditorSceneViewportPanel::make() {
 
 	/**/
 
+	auto viewport = configureViewport(wrapper);
+	ctrls->addChild(makeViewSelector(options_.editorUiModel, ::hg::move(options_.claim), ::hg::move(viewport)));
 	configureCtrls(ctrls);
-	configureViewport(wrapper);
 
 	/**/
 

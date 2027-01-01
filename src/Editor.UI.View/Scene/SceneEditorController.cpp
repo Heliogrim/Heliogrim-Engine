@@ -32,10 +32,10 @@ void SceneEditorController::setup(ref<const sptr<engine::reflow::uikit::TooltipS
 		claim = [manager](const std::uintptr_t key_, FnRef<void()> read_) { return manager->tryRead(key_, read_); };
 	}
 
-	sceneHierarchy = makeSceneHierarchy({ .editorUiModel = _editorModel, .claim = ::hg::move(claim) });
+	sceneHierarchy = makeSceneHierarchy({ .editorUiModel = _editorModel, .claim = claim });
 	cellView = makeCellView({ .editorUiModel = _editorModel });
 
 	/**/
 
-	_view = makeSceneEditorView();
+	_view = makeSceneEditorView({ .editorUiModel = _editorModel, .claim = ::hg::move(claim) });
 }
