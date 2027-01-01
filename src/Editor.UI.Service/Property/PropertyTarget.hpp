@@ -13,12 +13,24 @@ import std;
 namespace hg::editor::ui::service {
 	class PropertyTarget {
 	public:
+		/* Writes a field back to its default, true if it wrote. A captured target would be a cycle. */
+		using reset_fn = std::function<bool(ref<const PropertyTarget>)>;
+
+	public:
 		explicit PropertyTarget(engine::reflow::Source<engine::acs::ComponentKey> key_);
 
 	private:
 		engine::reflow::Source<engine::acs::ComponentKey> _key;
+		/* Shared by the copies, a target is copied into its reads. */
+		sptr<Vector<reset_fn>> _resets;
 
 	public:
+		void addReset(reset_fn reset_);
+
+		/* Returns the number of fields written. */
+		/* Settle open edits first, else a later commit writes over the default. */
+		u32 resetAll() const;
+
 		/* Every edit of a section goes through here. madeFor_ is the subject the user saw; false, and no write, if it is gone or no longer the target. */
 		template <class Subject_, class Fn_>
 		bool edit(ref<const engine::acs::ComponentKey> madeFor_, Fn_&& write_) const {

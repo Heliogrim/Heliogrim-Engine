@@ -1,6 +1,7 @@
 #include "SectionRegistry.hpp"
 
 import Editor.UI;
+import Editor.UI.Service;
 import std;
 
 using namespace hg::editor::ui;
@@ -24,6 +25,22 @@ void SectionRegistry::setAllCollapsed(const bool collapsed_) {
 			_folds.set(advancedKeyOf(*live.key), collapsed_);
 		}
 	}
+}
+
+u32 SectionRegistry::resetAll() {
+	auto written = 0u;
+	for (const auto& live : _sections) {
+		if (not live.section.expired() && live.target != nullptr) {
+			written += live.target->resetAll();
+		}
+	}
+	return written;
+}
+
+bool SectionRegistry::hasTransform() const {
+	return std::ranges::any_of(_sections, [](ref<const LiveSection> live_) {
+		return not live_.section.expired() && service::isTransformSection(live_.key->property->section);
+	});
 }
 
 ref<FoldStates> SectionRegistry::folds() noexcept {

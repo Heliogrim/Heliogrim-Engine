@@ -5,12 +5,24 @@
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.ACS;
 import Engine.Common;
+import Engine.Reflect;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 import std;
 #endif
 
 namespace hg::editor::ui::service {
+	/* NaN equals NaN, otherwise an untouched NaN is written every time. */
+	template <class Value_>
+	[[nodiscard]] bool sameValue(ref<const Value_> left_, ref<const Value_> right_) {
+		if constexpr (std::floating_point<Value_>) {
+			if (std::isnan(left_) && std::isnan(right_)) {
+				return true;
+			}
+		}
+		return left_ == right_;
+	}
+
 	/* The default is what the reader shows for a new component, an actor has none. */
 	template <class Subject_, class Input_, class Read_>
 	void setDefaultFrom(ref<Input_> input_, ref<Read_> read_) {
@@ -22,6 +34,39 @@ namespace hg::editor::ui::service {
 	}
 
 	/*
+	 * The reset of a field: apply_(ref<Subject_>, current, fallback, ref<Input_>) writes what differs
+	 * from the default and returns whether it wrote.
+	 */
+	template <class Subject_, class Input_, class Read_, class Apply_>
+	void addFieldReset(ref<Input_> input_, ref<PropertyTarget> target_, Read_ read_, Apply_ apply_) {
+		target_.addReset(
+			[weak = input_.weak_from_this(), reader = std::move(read_), apply = std::move(apply_)](
+				ref<const PropertyTarget> resetTarget_
+			) mutable {
+				using value_type = typename Input_::input_type;
+				const auto input = Cast<Input_>(weak.lock());
+				/* Not isEditable(), that also stands for a missing value, which a closed fold keeps. */
+				if (input == nullptr || input->isReadOnly() || input->defaultValue() == None) {
+					return false;
+				}
+
+				auto written = false;
+				::hg::discard = resetTarget_.template edit<Subject_>(
+					resetTarget_.key(),
+					[&](ref<Subject_> subject_) {
+						const auto current = Opt<value_type> { std::invoke(reader, std::as_const(subject_)) };
+						if (current != None) {
+							/* The default is asked now, callers clear it after binding. */
+							written = std::invoke(apply, subject_, *current, *input->defaultValue(), *input);
+						}
+					}
+				);
+				return written;
+			}
+		);
+	}
+
+	/*
 	 * write_(ref<Subject_>, value); the value type is the slot type of the input.
 	 * A writer of a number field may take a third argument, true for a value which was set, not stepped or dragged.
 	 */
@@ -30,6 +75,32 @@ namespace hg::editor::ui::service {
 		/* Key of the last read, the subject the shown value belongs to: an edited field defers its read. */
 		auto shown = make_sptr<engine::acs::ComponentKey>();
 		setDefaultFrom<Subject_>(input_, read_);
+
+		/* Added here, not by a read: a field in a closed fold never runs its binding. */
+		addFieldReset<Subject_>(
+			input_,
+			*target_,
+			read_,
+			[writer = write_](
+				ref<Subject_> subject_,
+				ref<const typename Input_::input_type> current_,
+				ref<const typename Input_::input_type> fallback_,
+				ref<Input_>
+			) mutable {
+				if (sameValue<typename Input_::input_type>(current_, fallback_)) {
+					return false;
+				}
+
+				using value_type = typename Input_::input_type;
+				if constexpr (std::is_invocable_v<Write_&, ref<Subject_>, ref<const value_type>, bool>) {
+					std::invoke(writer, subject_, fallback_, true);
+
+				} else {
+					std::invoke(writer, subject_, fallback_);
+				}
+				return true;
+			}
+		);
 
 		engine::reflow::bindSlot<engine::reflow::attr::InputData::value>(
 			input_,
@@ -96,6 +167,34 @@ namespace hg::editor::ui::service {
 		auto shown = make_sptr<Shown>();
 		setDefaultFrom<Subject_>(input_, read_);
 
+		addFieldReset<Subject_>(
+			input_,
+			*target_,
+			read_,
+			[writer = writeAxis_](
+				ref<Subject_> subject_,
+				ref<const engine::reflow::uikit::InputVec::value_type> current_,
+				ref<const engine::reflow::uikit::InputVec::value_type> fallback_,
+				ref<engine::reflow::uikit::InputVec> vector_
+			) mutable {
+				auto written = false;
+				for (auto i = 0u; i < vector_.axisCount(); ++i) {
+					if (sameValue<f64>(current_[i], fallback_[i])) {
+						continue;
+					}
+
+					if constexpr (std::is_invocable_v<Write_&, ref<Subject_>, u32, f64, bool>) {
+						std::invoke(writer, subject_, i, fallback_[i], true);
+
+					} else {
+						std::invoke(writer, subject_, i, fallback_[i]);
+					}
+					written = true;
+				}
+				return written;
+			}
+		);
+
 		/* The input owns the binding and the listener, so it is captured unowned. */
 		auto* const input = std::addressof(input_);
 		engine::reflow::bindSlot<engine::reflow::attr::InputData::value>(
@@ -144,10 +243,7 @@ namespace hg::editor::ui::service {
 					shown->key,
 					[&](ref<Subject_> subject_) {
 						for (auto i = 0u; i < input->axisCount(); ++i) {
-							/* NaN equals NaN, otherwise an untouched NaN axis is written every time. */
-							const auto bothNan = std::isnan(next[i]) && std::isnan(shown->base[i]);
-							const auto same = next[i] == shown->base[i] || bothNan;
-							if (same) {
+							if (sameValue<f64>(next[i], shown->base[i])) {
 								continue;
 							}
 

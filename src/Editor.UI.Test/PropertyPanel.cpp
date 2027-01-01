@@ -746,6 +746,213 @@ namespace hg::test {
 		EXPECT_EQ(head(), (Head { "Lamp", "Actor" }));
 	}
 
+	class PropertyResets :
+		public CameraFields {
+	protected:
+		/* A field over a value of the test, outside the panel. */
+		VolatileActor<> owner = spawnActor<HierarchyComponent, CameraComponent>();
+		Signal<acs::ComponentKey> key {
+			eui::service::keyOf(static_cast<ptr<CameraComponent>>(componentsOf(owner)[1]))
+		};
+		const sptr<eui::service::PropertyTarget> target = make_sptr<eui::service::PropertyTarget>(key.source());
+		sptr<uikit::InputFloat> input = uikit::makeInputFloat();
+		Opt<f64> value = 1.;
+		u32 writes = 0u;
+
+		void bindValue() {
+			eui::service::bindField<CameraComponent>(
+				*input,
+				target,
+				[this](ref<const CameraComponent>) { return value; },
+				[this](ref<CameraComponent>, const f64 next_) {
+					value = next_;
+					++writes;
+				}
+			);
+		}
+
+		[[nodiscard]] u32 resetAll() const {
+			return controller->getView().sections->resetAll();
+		}
+	};
+
+	/* The Advanced fold is closed, its fields never ran. */
+	TEST_F(PropertyResets, ReachesAFieldThatNeverRan) {
+		const auto actor = spawnActor<HierarchyComponent, CameraComponent>();
+		const auto camera = static_cast<ptr<CameraComponent>>(componentsOf(actor)[1]);
+		const auto locked = camera->isAspectLocked();
+		select(actor);
+		camera->lockAspectRatio(not locked);
+
+		EXPECT_EQ(resetAll(), 1u);
+		EXPECT_EQ(camera->isAspectLocked(), locked);
+	}
+
+	TEST_F(PropertyResets, VectorIsOneWrite) {
+		const auto actor = spawnActor<HierarchyComponent>();
+		const auto component = componentsOf(actor)[0];
+		auto next = component->getLocalTransform();
+		next.scale().setX(2.F);
+		next.scale().setY(3.F);
+		component->setLocalTransform(next);
+		select(actor);
+
+		EXPECT_EQ(resetAll(), 1u);
+		EXPECT_EQ(component->getLocalTransform().scale().x, 1.F);
+		EXPECT_EQ(component->getLocalTransform().scale().y, 1.F);
+		EXPECT_EQ(component->getLocalTransform().scale().z, 1.F);
+	}
+
+	/* Every edit asks for the key, so as many reads for one axis as for three is one edit. */
+	TEST_F(PropertyResets, VectorIsOneEdit) {
+		struct CountedKey final :
+			public engine::reflow::SourceNode<acs::ComponentKey> {
+			acs::ComponentKey key;
+			u32 reads = 0u;
+
+			bool read(ref<acs::ComponentKey> into_) override {
+				++reads;
+				into_ = key;
+				return true;
+			}
+
+			Opt<engine::reflow::PollRate> rate(const engine::reflow::PollRate) const noexcept override {
+				return None;
+			}
+
+			void subscribe(ref<const sptr<engine::reflow::BindingBase>>) override {}
+		};
+
+		const auto node = make_sptr<CountedKey>();
+		node->key = eui::service::keyOf(static_cast<ptr<CameraComponent>>(componentsOf(owner)[1]));
+		const auto counted = make_sptr<eui::service::PropertyTarget>(
+			engine::reflow::Source<acs::ComponentKey> { node }
+		);
+		auto current = math::dvec3 { 1. };
+		const auto vector = uikit::makeInputVec(3u, "m", nullptr);
+		eui::service::bindVector<CameraComponent>(
+			*vector,
+			counted,
+			[&current](ref<const CameraComponent>) { return current; },
+			[this](ref<CameraComponent>, u32, f64) { ++writes; }
+		);
+
+		const auto readsOfAReset = [&] {
+			node->reads = 0u;
+			EXPECT_EQ(counted->resetAll(), 1u);
+			return node->reads;
+		};
+		current = math::dvec3 { 2., 1., 1. };
+		const auto one = readsOfAReset();
+		EXPECT_EQ(writes, 1u);
+
+		current = math::dvec3 { 2., 3., 4. };
+		EXPECT_EQ(readsOfAReset(), one);
+		EXPECT_EQ(writes, 4u);
+	}
+
+	TEST_F(PropertyResets, SkipsReadOnlyAndNoDefault) {
+		const auto actor = spawnActor<HierarchyComponent, CameraComponent, PointLightComponent>();
+		const auto camera = static_cast<ptr<CameraComponent>>(componentsOf(actor)[1]);
+		const auto light = static_cast<ptr<PointLightComponent>>(componentsOf(actor)[2]);
+		camera->setAspectRatio(2.5F);
+		light->setDistanceLimit(7.F);
+		select(actor);
+
+		EXPECT_EQ(resetAll(), 0u);
+		EXPECT_EQ(camera->getAspectRatio(), 2.5F);
+		EXPECT_EQ(light->getDistanceLimit(), 7.F);
+	}
+
+	TEST_F(PropertyResets, DefaultsWriteNothing) {
+		const auto actor = spawnActor<HierarchyComponent, CameraComponent, PointLightComponent>();
+		select(actor);
+		EXPECT_EQ(resetAll(), 0u);
+
+		value = std::numeric_limits<f64>::quiet_NaN();
+		bindValue();
+		const auto vector = uikit::makeInputVec(3u, "m", nullptr);
+		eui::service::bindVector<CameraComponent>(
+			*vector,
+			target,
+			[](ref<const CameraComponent>) { return math::dvec3 { std::numeric_limits<f64>::quiet_NaN() }; },
+			[this](ref<CameraComponent>, u32, f64) { ++writes; }
+		);
+
+		EXPECT_EQ(target->resetAll(), 0u);
+		EXPECT_EQ(writes, 0u);
+	}
+
+	TEST_F(PropertyResets, DestroyedRowIsSkipped) {
+		bindValue();
+		value = 3.;
+		const auto weak = wptr<uikit::InputFloat> { input };
+		input.reset();
+		ASSERT_TRUE(weak.expired());
+
+		EXPECT_EQ(target->resetAll(), 0u);
+		EXPECT_EQ(writes, 0u);
+	}
+
+	TEST_F(PropertyResets, OldMissingValueDoesNotSkip) {
+		bindValue();
+		value = None;
+		host->show(input);
+		host->tick();
+		ASSERT_FALSE(input->isEditable());
+
+		value = 3.;
+
+		EXPECT_EQ(target->resetAll(), 1u);
+		ASSERT_TRUE(value != None);
+		EXPECT_EQ(*value, 1.);
+	}
+
+	TEST_F(PropertyResets, SkipsAFieldMadeReadOnlyAfterTheBinding) {
+		bindValue();
+		value = 3.;
+		input->setReadOnly(true);
+
+		EXPECT_EQ(target->resetAll(), 0u);
+		EXPECT_EQ(writes, 0u);
+	}
+
+	TEST_F(PropertyResets, TakesTheDefaultOfTheTimeOfTheReset) {
+		bindValue();
+		input->setDefaultValue(5.);
+
+		EXPECT_EQ(target->resetAll(), 1u);
+		ASSERT_TRUE(value != None);
+		EXPECT_EQ(*value, 5.);
+	}
+
+	TEST_F(PropertyResets, KnowsWhetherATransformIsShown) {
+		const auto& registry = controller->getView().sections;
+		EXPECT_FALSE(registry->hasTransform());
+
+		select(spawnActor<HierarchyComponent>());
+		EXPECT_TRUE(registry->hasTransform());
+	}
+
+	/* Every actor of the registered properties shows a transform, so this panel has one of its own. */
+	TEST_F(PropertyResets, ASectionWhichIsNoTransformDoesNotCount) {
+		properties = make_sptr<eui::service::PropertyService>();
+		properties->registerProperty({
+			.debugName = "camera",
+			.section = "Camera",
+			.selector = CameraComponent::typeId,
+			.view = &emptyView
+		});
+		host.reset();
+		controller = eui::makeProperty({ .editorUiModel = model, .service = properties });
+		host.emplace();
+		host->show(controller->getView().main);
+
+		select(spawnActor<HierarchyComponent, CameraComponent>());
+		ASSERT_EQ(sections().size(), 1u);
+		EXPECT_FALSE(controller->getView().sections->hasTransform());
+	}
+
 	class PropertyLock :
 		public PropertyPanel {
 	protected:
