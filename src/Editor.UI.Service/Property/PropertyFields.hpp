@@ -70,9 +70,22 @@ namespace hg::editor::ui::service {
 	/*
 	 * write_(ref<Subject_>, value); the value type is the slot type of the input.
 	 * A writer of a number field may take a third argument, true for a value which was set, not stepped or dragged.
+	 * same_(current, default) is what the reset compares with.
 	 */
-	template <class Subject_, class Input_, class Read_, class Write_>
-	void bindField(ref<Input_> input_, ref<const sptr<PropertyTarget>> target_, Read_ read_, Write_ write_) {
+	template <
+		class Subject_,
+		class Input_,
+		class Read_,
+		class Write_,
+		class Same_ = decltype(&sameValue<typename Input_::input_type>)
+	>
+	void bindField(
+		ref<Input_> input_,
+		ref<const sptr<PropertyTarget>> target_,
+		Read_ read_,
+		Write_ write_,
+		Same_ same_ = &sameValue<typename Input_::input_type>
+	) {
 		/* Key of the last read, the subject the shown value belongs to: an edited field defers its read. */
 		auto shown = make_sptr<engine::acs::ComponentKey>();
 		setDefaultFrom<Subject_>(input_, read_);
@@ -82,13 +95,13 @@ namespace hg::editor::ui::service {
 			input_,
 			*target_,
 			read_,
-			[writer = write_](
+			[writer = write_, same = std::move(same_)](
 				ref<Subject_> subject_,
 				ref<const typename Input_::input_type> current_,
 				ref<const typename Input_::input_type> fallback_,
 				ref<Input_>
 			) mutable {
-				if (sameValue<typename Input_::input_type>(current_, fallback_)) {
+				if (std::invoke(same, current_, fallback_)) {
 					return false;
 				}
 

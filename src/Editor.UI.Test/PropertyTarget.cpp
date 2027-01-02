@@ -12,6 +12,7 @@
 
 #include "FieldHost.hpp"
 #include "PanelTestKit.hpp"
+#include "PropertyFixture.hpp"
 
 import Editor.UI;
 import Editor.UI.Service;
@@ -145,19 +146,6 @@ namespace hg::test {
 			light_.setDistanceLimit(static_cast<f32>(value_));
 		};
 	}
-
-	class PropertyTarget : public ::testing::Test {
-	protected:
-		inline static uptr<HeliogrimApi::test_engine::SpawnEngine> _engine;
-
-		static void SetUpTestSuite() {
-			_engine = make_uptr<HeliogrimApi::test_engine::SpawnEngine>();
-		}
-
-		static void TearDownTestSuite() {
-			_engine.reset();
-		}
-	};
 
 	TEST_F(PropertyTarget, ResolvesActorAndComponent) {
 		auto& registry = *ActorModule::get()->getRegistry();
@@ -1154,23 +1142,6 @@ namespace hg::test {
 		EXPECT_EQ(luminance->axis(0u)->value(), 2.5);
 		EXPECT_FALSE(luminance->axis(0u)->styleStates() & InteractiveStateFlagBits::eInvalid);
 	}
-
-	class LightFields :
-		public PropertyTarget {
-	public:
-		/* The handle has no extent without a theme */
-		static void showThemed(FieldHost& host_, ref<const sptr<engine::reflow::Widget>> view_) {
-			auto themes = Vector<theming::Theme> {};
-			themes.emplace_back(hg::editor::ui::makeEditorTheme({}));
-			host_.window->setProviderThemes(::hg::move(themes));
-			host_.show(view_);
-			host_.reflow();
-		}
-
-		static void button(ref<const FieldHost> host_, const math::ivec2 at_, const bool down_) {
-			WindowManager::get()->route(host_.window, engine::input::event::MouseButtonEvent { at_, 1u, down_, 0u });
-		}
-	};
 
 	TEST_F(LightFields, DirectionIsShownInDegrees) {
 		auto pair = spawnPair<DirectionalLightComponent>();

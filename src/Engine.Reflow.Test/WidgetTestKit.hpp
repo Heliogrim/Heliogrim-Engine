@@ -23,6 +23,18 @@ namespace hg::test {
 		#endif
 	}
 
+	[[nodiscard]] inline engine::reflow::theming::ComponentStyle sized(const f32 width_, const f32 height_) {
+
+		using namespace engine::reflow;
+
+		auto style = theming::ComponentStyle {};
+		style.box.with<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, width_ });
+		style.box.with<attr::BoxLayout::maxWidth>(ReflowUnit { ReflowUnitType::eAbsolute, width_ });
+		style.box.with<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, height_ });
+		style.box.with<attr::BoxLayout::maxHeight>(ReflowUnit { ReflowUnitType::eAbsolute, height_ });
+		return style;
+	}
+
 	[[nodiscard]] inline math::vec2 centreOf(ref<const sptr<engine::reflow::Widget>> widget_) {
 		const auto& state = widget_->getLayoutState();
 		return state.layoutOffset + state.layoutSize * 0.5F;

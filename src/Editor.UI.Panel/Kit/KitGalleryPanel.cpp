@@ -138,15 +138,17 @@ namespace {
 		wptr<TooltipService> tooltips_
 	);
 
+	void addDirections(ref<VerticalLayout> section_);
+
 	void addGradientRows(ref<VerticalLayout> section_);
 
 	void addSwatchRows(ref<VerticalLayout> section_);
 
 	void addColorPickers(ref<VerticalLayout> section_, ref<const sptr<TooltipService>> tooltips_);
 
-	[[nodiscard]] sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_);
-
 	[[nodiscard]] sptr<VerticalLayout> makeCascadeRows(wptr<TooltipService> tooltips_);
+
+	[[nodiscard]] sptr<Collapse> makeShadowAdvanced();
 
 	void addDependentRows(VerticalLayout& section_, wptr<TooltipService> tooltips_);
 
@@ -247,6 +249,10 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<const sptr<TooltipService>> too
 	auto sliders = makeGallerySection("Sliders");
 	addSliders(*sliders, tooltips_);
 	column->addChild(::hg::move(sliders));
+
+	auto directions = makeGallerySection("Direction");
+	addDirections(*directions);
+	column->addChild(::hg::move(directions));
 
 	auto gradients = makeGallerySection("Gradients");
 	addGradientRows(*gradients);
@@ -1356,6 +1362,13 @@ namespace {
 		rejected->setValue(2.);
 		addRefused("Range 1 to 4", rejected, *rejected->number(), "9");
 
+		auto sourceAngle = makeSliderField("\u00B0");
+		sourceAngle->setLimits(0., 90.);
+		sourceAngle->setSpan({ 0., 2.4 });
+		sourceAngle->setDefaultValue(SomeVal<f64>(0.53));
+		sourceAngle->setValue(0.53);
+		section_.addChild(makeFluidRow("Source angle", sourceAngle));
+
 		// Ranges with a number for each end, on the default limits too
 		const auto makeRange = [] {
 			auto field = makeRangeField();
@@ -1400,21 +1413,6 @@ namespace {
 		addLocked(makeSplit);
 	}
 
-	sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_) {
-		auto rows = make_sptr<VerticalLayout>();
-		rows->set<attr::BoxLayout::widthGrow>(1.F);
-		rows->set<attr::FlexLayout::rowGap>(galleryGap);
-
-		for (const auto& [label, value] : rows_) {
-			auto number = makeInputFloat();
-			number->setDefaultValue(SomeVal<f64>(value));
-			number->setValue(value);
-			rows->addChild(makeFluidRow(label, number));
-		}
-
-		return rows;
-	}
-
 	sptr<CascadeSplit> makeGallerySplit(const f32 near_, const f32 far_, wptr<TooltipService> tooltips_) {
 
 		auto split = makeCascadeSplit(near_, far_, 4u);
@@ -1429,63 +1427,145 @@ namespace {
 		return split;
 	}
 
+	void addDirections(ref<VerticalLayout> section_) {
+		const auto make = [](const f64 azimuth_, const f64 elevation_) {
+			auto field = makeDirectionField();
+			field->setDefaultValue(SomeVal<math::dvec2>(math::dvec2 { 0., 90. }));
+			field->setValue({ azimuth_, elevation_ });
+			return field;
+		};
+		const auto add = [&section_](const StringView label_, const sptr<DirectionField>& field_) {
+			section_.addChild(makeFormRow(label_, { field_ }, field_));
+		};
+
+		add("Idle", make(142., 38.));
+
+		// Hover and focus show on the globe
+		auto hover = make(142., 38.);
+		hover->globe()->setStyleState(InteractiveStateFlagBits::eHover, true);
+		add("Hover", hover);
+
+		auto focus = make(142., 38.);
+		focus->globe()->setStyleState(InteractiveStateFlagBits::eFocus, true);
+		add("Focus", focus);
+
+		add("Back side", make(0., 75.1));
+		add("Straight above", make(0., 90.));
+
+		// For the gallery only so far, the panel shows one actor at a time
+		auto mixed = make(142., 38.);
+		mixed->setMixed(0u, true);
+		add("Mixed", mixed);
+
+		// Typed and committed, as a user does it
+		auto rejected = make(142., 38.);
+		rejected->number(1u)->setEditText("120");
+		rejected->number(1u)->updateValueAndValidity(true, true);
+		add("Invalid", rejected);
+
+		auto disabled = make(142., 38.);
+		applyRowState(*disabled, RowState::eDisabled);
+		add("Disabled", disabled);
+
+		auto readOnly = make(142., 38.);
+		applyRowState(*readOnly, RowState::eReadOnly);
+		add("Read-only", readOnly);
+	}
+
 	sptr<VerticalLayout> makeCascadeRows(wptr<TooltipService> tooltips_) {
 
-		constexpr auto nearPlane = 0.5F;
+		constexpr auto nearPlane = 0.1F;
 		constexpr auto farPlane = 320.F;
 
 		auto split = makeGallerySplit(nearPlane, farPlane, tooltips_);
 		split->setDefaultValue(SomeVal<CascadeSplitValue>(split->value()));
 
-		// The limits keep both inside what the setters of the split accept
+		auto distance = makeRangeField("m", SliderScale::eLog);
+		distance->setSpan({ nearPlane, farPlane });
+		distance->setLimits(0.1, 1000.);
+		distance->setDefaultValue(SomeVal<math::dvec2>(math::dvec2 { nearPlane, farPlane }));
+		distance->setValue({ nearPlane, farPlane });
+		distance->onInputChange(
+			[weak = wptr<CascadeSplit> { split }, self = distance.get()](const auto& event_) {
+				const auto target = weak.lock();
+				if (target && event_.phase == InputChangePhase::eCommit) {
+					const auto low = static_cast<f32>(self->value().x);
+					const auto high = static_cast<f32>(self->value().y);
+					// The split panics on an empty range, and two distances may be one f32
+					if (low < high) {
+						target->setRange(low, high);
+					}
+				}
+				return EventResponse::eHandled;
+			}
+		);
+
+		// One cascade has no border, the split takes 2 to 4
+		const auto shownCount = make_sptr<Signal<u32>>(4u);
 		auto cascades = makeInputFloat();
-		cascades->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 2., 4. });
+		cascades->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 1., 4. });
 		cascades->getDataAttributes().update<attr::InputData::step>(1.);
 		cascades->setDefaultValue(SomeVal<f64>(4.));
 		cascades->setValue(4.);
 		cascades->onInputChange(
-
-			[weak = wptr<CascadeSplit> { split }, self = cascades.get()](const auto& event_) {
+			[shownCount, weak = wptr<CascadeSplit> { split }, self = cascades.get()](const auto& event_) {
 				if (const auto target = weak.lock(); target && event_.phase == InputChangePhase::eCommit) {
 					const auto count = std::round(self->value());
 					self->setValue(count);
-					target->setCount(static_cast<u32>(count));
+					if (count > 1.) {
+						target->setCount(static_cast<u32>(count));
+					}
+					shownCount->set(static_cast<u32>(count));
 				}
 				return EventResponse::eHandled;
 			}
-
 		);
 
-		auto distance = makeInputFloat();
-		distance->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 10., 1000. });
-		distance->setDefaultValue(SomeVal<f64>(farPlane));
-		distance->setValue(farPlane);
-		distance->onInputChange(
-
-			[weak = wptr<CascadeSplit> { split }, self = distance.get()](const auto& event_) {
-				if (const auto target = weak.lock(); target && event_.phase == InputChangePhase::eCommit) {
-					target->setRange(nearPlane, static_cast<f32>(self->value()));
-				}
-				return EventResponse::eHandled;
-			}
-
+		auto splitRow = makeShow(
+			shownCount->source() | map([](ref<const u32> count_) { return count_ > 1u; }),
+			[split] { return makeFluidRow("Cascade split", split); }
 		);
+		splitRow->set<attr::BoxLayout::widthGrow>(1.F);
 
 		auto rows = make_sptr<VerticalLayout>();
 		rows->set<attr::BoxLayout::widthGrow>(1.F);
 		rows->set<attr::FlexLayout::rowGap>(galleryGap);
-		rows->addChild(makeFluidRow("Cascades", cascades));
 		rows->addChild(makeFluidRow("Distance", distance));
-		rows->addChild(makeFluidRow("Cascade split", split));
+		rows->addChild(makeFluidRow("Cascades", cascades));
+		rows->addChild(::hg::move(splitRow));
+		rows->addChild(makeShadowAdvanced());
 		return rows;
+	}
+
+	sptr<Collapse> makeShadowAdvanced() {
+		auto bias = makeInputFloat();
+		bias->setDefaultValue(SomeVal<f64>(0.5));
+		bias->setValue(0.5);
+
+		auto filter = makeInputSegment(Vector<String> { "Hard", "Soft" });
+		filter->setDefaultValue(SomeVal<u32>(1u));
+		filter->setValue(1u);
+
+		auto contact = makeInputSwitch();
+		contact->setDefaultValue(SomeVal<bool>(false));
+		contact->setValue(false);
+
+		auto body = make_sptr<VerticalLayout>();
+		body->set<attr::BoxLayout::widthGrow>(1.F);
+		body->set<attr::FlexLayout::rowGap>(galleryGap);
+		body->addChild(makeFluidRow("Bias", bias));
+		body->addChild(makeFluidRow("Filter", filter));
+		body->addChild(makeFluidRow("Contact shadows", contact));
+
+		auto advanced = makeAdvancedFold(3u, "bias, filter, contact shadows");
+		advanced->setContent(::hg::move(body));
+		return advanced;
 	}
 
 	void addDependentRows(VerticalLayout& section_, wptr<TooltipService> tooltips_) {
 
 		// A section hugs its content, so its rows had no room to grow into
 		section_.set<attr::BoxLayout::widthGrow>(1.F);
-
-		section_.addChild(makeHint("Pick a method: only its rows show. Each keeps what you typed."));
 
 		const auto method = make_sptr<Signal<u32>>(0u);
 		auto segment = makeInputSegment(Vector<String> { "Cascaded", "Virtual (VSM)" });
@@ -1499,6 +1579,7 @@ namespace {
 			}
 		);
 		section_.addChild(makeFluidRow("Method", segment));
+		section_.addChild(makeHint("Rows below depend on the method; Virtual (VSM) shows its own set."));
 
 		const auto addShown = [&](sptr<VerticalLayout> host_) {
 			host_->set<attr::BoxLayout::widthGrow>(1.F);
@@ -1514,15 +1595,18 @@ namespace {
 			makeShow(
 				method->source() | map([](ref<const u32> method_) { return method_ == 1u; }),
 				[] {
-					constexpr auto rows = std::array {
-						std::pair { "Page size"sv, 128. },
-						std::pair { "Page budget"sv, 2048. },
-						std::pair { "Resolution bias"sv, 0. }
-					};
-					return makeNumberRows(rows);
+					auto rows = make_sptr<VerticalLayout>();
+					rows->set<attr::BoxLayout::widthGrow>(1.F);
+					rows->addChild(makeHint("Not designed yet."));
+					return rows;
 				}
 			)
 		);
+
+		auto shadows = makeInputSegment(Vector<String> { "Off", "Static", "Dynamic" });
+		shadows->setDefaultValue(SomeVal<u32>(2u));
+		shadows->setValue(2u);
+		section_.addChild(makeFluidRow("Shadows", shadows));
 
 		/**/
 

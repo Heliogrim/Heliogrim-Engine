@@ -547,7 +547,7 @@ namespace hg::test {
 			RouterFixture::SetUp();
 
 			auto theme = sliderTheme();
-			theme.addComponentStyle(UikitComponentNames::sliderNumber, sized(60.F, 28.F));
+			theme.addComponentStyle(UikitComponentNames::rangeNumber, sized(60.F, 28.F));
 			mountThemed(field, ::hg::move(theme));
 
 			wire();

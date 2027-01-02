@@ -537,6 +537,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		// The ring space of the number's field comes on top of its width and out of the gap
 		addSpace(theme, clear, Names::sliderGap, sz.sliderGap - sz.fieldRingSpace, None);
 		addSpace(theme, clear, Names::sliderNumber, sz.sliderNumberWidth + 2.F * sz.fieldRingSpace, None);
+		addSpace(theme, clear, Names::rangeNumber, sz.rangeNumberWidth + 2.F * sz.fieldRingSpace, None);
 		addBar(Names::sliderBar, n.n6, t.radius.sliderBar, sz.sliderBar);
 		addBar(Names::sliderFill, t.frost.v700, t.radius.sliderBar, sz.sliderBar);
 
@@ -816,6 +817,74 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		endWord.states.emplace_back(textLayer(StyleStates { eHover }, n.n11));
 		endWord.states.emplace_back(textLayer(StyleStates { eDisable }, dimmed(n.n9)));
 		theme.addComponentStyle(Names::cascadeEndText, ::hg::move(endWord));
+	}
+
+	/* The globe of a direction */
+	{
+		using Names = uikit::UikitComponentNames;
+		using enum InteractiveStateFlagBits;
+		const auto& sz = t.size;
+
+		auto globe = ComponentStyle {};
+		fixedSize(globe, sz.globe, sz.globe);
+		theme.addComponentStyle(Names::directionGlobe, ::hg::move(globe));
+
+		auto face = surface(n.n2, sz.globeFace * 0.5F, n.n7);
+		fixedSize(face, sz.globeFace, sz.globeFace);
+		face.states.emplace_back(layer(StyleStates { eHover }, None, n.n9));
+		auto focus = layer(StyleStates { eFocus }, None, None, t.frost.v500);
+		focus.paint.with<attr::PaintStyle::ringWidth>(sz.sliderHandleRing);
+		face.states.emplace_back(::hg::move(focus));
+		auto locked = layer(StyleStates { eDisable }, None, blended(dimmed(n.n7), n.n2));
+		locked.paint.with<attr::PaintStyle::ringWidth>(0.F);
+		face.states.emplace_back(::hg::move(locked));
+		theme.addComponentStyle(Names::directionGlobeFace, ::hg::move(face));
+
+		// Never drawn themselves: the globe takes the colour and the width of its lines from their border
+		const auto addLine = [&](const StringView name_, const engine::color color_, const f32 width_) {
+			auto line = ComponentStyle {};
+			line.paint.with<attr::PaintStyle::borderColor>(color_);
+			line.paint.with<attr::PaintStyle::borderWidth>(width_);
+			line.states.emplace_back(layer(StyleStates { eDisable }, None, blended(dimmed(color_), n.n2)));
+			theme.addComponentStyle(name_, ::hg::move(line));
+		};
+
+		// Opaque, else the needle and the dot are brighter where they overlap
+		const auto front = t.semantic.warning;
+		const auto back = blended(dimmed(front), n.n2);
+		addLine(Names::directionGlobeGrid, n.n6, sz.globeLine);
+		addLine(Names::directionGlobeNeedle, front, sz.globeNeedle);
+		addLine(Names::directionGlobeNeedleBack, back, sz.globeNeedle);
+
+		const auto addDot = [&](const StringView name_, ComponentStyle dot_, StateLayer locked_) {
+			fixedSize(dot_, sz.globeDot, sz.globeDot);
+			dot_.states.emplace_back(::hg::move(locked_));
+			theme.addComponentStyle(name_, ::hg::move(dot_));
+		};
+		const auto addFilledDot = [&](const StringView name_, const engine::color color_) {
+			addDot(
+				name_,
+				surface(color_, sz.globeDot * 0.5F),
+				layer(StyleStates { eDisable }, blended(dimmed(color_), n.n2))
+			);
+		};
+		addFilledDot(Names::directionGlobeDot, front);
+		addFilledDot(Names::directionGlobeDotBack, back);
+		addDot(
+			Names::directionGlobeDotMixed,
+			surface(clear, sz.globeDot * 0.5F, n.n12),
+			layer(StyleStates { eDisable }, None, blended(dimmed(n.n12), n.n2))
+		);
+
+		theme.addComponentStyle(
+			Names::directionGlobeLabel,
+			text(font_, sz.globeLabelText, TextAlign::eMiddleCenter, n.n8)
+		);
+		// The ring space of the numbers comes out of the gap
+		addSpace(theme, clear, Names::directionGap, sz.globeGap - sz.fieldRingSpace, None);
+		auto numberLabel = text(font_, t.type.small, TextAlign::eMiddleLeft, n.n9);
+		numberLabel.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n9)));
+		theme.addComponentStyle(Names::directionNumberLabel, ::hg::move(numberLabel));
 	}
 
 	theme.addComponentStyle(EditorUiComponentNames::panelPlaceholder, surface(n.n3, 0.F));
