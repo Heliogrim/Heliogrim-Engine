@@ -33,5 +33,8 @@ namespace hg::engine::accel {
 			ref<const PipelineArtifact> artifact_,
 			ptr<CreationFeedback> feedback_
 		) const = 0;
+
+		/** Why the device cannot run the artifact, or none. */
+		[[nodiscard]] virtual Opt<String> unsupported(ref<const PipelineArtifact> artifact_) const;
 	};
 }

@@ -60,6 +60,8 @@ namespace hg::engine::accel {
 			ptr<CreationFeedback> feedback_
 		) const override;
 
+		[[nodiscard]] Opt<String> unsupported(ref<const PipelineArtifact> artifact_) const override;
+
 	public:
 		/** Pure comparison of the layout's descriptor counts (runtime arrays count as their bound) against the limits. */
 		[[nodiscard]] static bool fitsDescriptorLimits(ref<const vk::PhysicalDeviceLimits> limits_, ref<const struct BindLayout> layout_) noexcept;
