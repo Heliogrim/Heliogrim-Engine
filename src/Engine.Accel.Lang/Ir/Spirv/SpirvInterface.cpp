@@ -939,6 +939,9 @@ namespace hg::engine::accel::lang::ir::spirv {
 			case EntryKind::eCompute: {
 				model = spv::ExecutionModel::GLCompute;
 				mode(spv::ExecutionMode::LocalSize, Ops { attributes.localSize[0], attributes.localSize[1], attributes.localSize[2] });
+				if (maximalReconvergence) {
+					mode(spv::ExecutionMode::MaximallyReconvergesKHR);
+				}
 				break;
 			}
 		}

@@ -72,14 +72,6 @@ namespace AccelLang {
 			const auto code = std::regex_replace(String { text_ }, std::regex { R"([ \t]*OpLine[^\n]*\n)" }, "");
 			return std::regex_search(code, std::regex { pattern_ });
 		}
-
-		[[nodiscard]] std::ptrdiff_t countOf(StringView text_, StringView needle_) {
-			auto count = std::ptrdiff_t {};
-			for (auto at = text_.find(needle_); at != StringView::npos; at = text_.find(needle_, at + needle_.size())) {
-				++count;
-			}
-			return count;
-		}
 	}
 
 	TEST(RegionTest, LowerRewritesIndex) {
@@ -204,8 +196,8 @@ namespace AccelLang {
 		ASSERT_TRUE(mod.has_value()) << mod.error().front().message();
 		const auto glsl = emitLowered(*mod);
 		ASSERT_FALSE(glsl.starts_with("error:")) << glsl;
-		EXPECT_EQ(countOf(glsl, "OpStore %r_off "), 1);
-		EXPECT_EQ(countOf(glsl, "OpStore %r_len "), 1);
+		EXPECT_EQ(countOf(glsl, "OpStore %r_off "), 1uz);
+		EXPECT_EQ(countOf(glsl, "OpStore %r_len "), 1uz);
 		EXPECT_LT(glsl.find("OpStore %r_len "), glsl.find("OpLoopMerge"));
 	}
 
@@ -228,7 +220,7 @@ namespace AccelLang {
 		EXPECT_FALSE(std::ranges::any_of(lowered->functions, [](const auto& fn_) { return fn_.name == "w"; }));
 		const auto glsl = emitSpirv(*lowered);
 		ASSERT_FALSE(glsl.starts_with("error:")) << glsl;
-		EXPECT_EQ(countOf(glsl, " = OpFunction "), 3);
+		EXPECT_EQ(countOf(glsl, " = OpFunction "), 3uz);
 		EXPECT_TRUE(
 			hasSequence(glsl,
 				R"(OpFunctionCall %void (%\d+) %uint_0 %uint_8 %uint_0\s+%\d+ = OpFunctionCall %void \1 %uint_8 %uint_16 %uint_1\s+%\d+ = OpFunctionCall %void (?!\1 )%\d+ %uint_0 %uint_4 %uint_2)"
@@ -241,7 +233,7 @@ namespace AccelLang {
 		ASSERT_TRUE(mod.has_value()) << mod.error().front().message();
 		const auto glsl = emitLowered(*mod);
 		ASSERT_FALSE(glsl.starts_with("error:")) << glsl;
-		EXPECT_EQ(countOf(glsl, " = OpIMul "), 1);
+		EXPECT_EQ(countOf(glsl, " = OpIMul "), 1uz);
 		EXPECT_TRUE(
 			hasSequence(glsl, R"((%\d+) = OpIMul %uint %\d+ %uint_4\s+%\d+ = OpFunctionCall %void %\d+ \1 %uint_64 %uint_0)")
 		) << glsl;
@@ -255,7 +247,7 @@ namespace AccelLang {
 		ASSERT_TRUE(mod.has_value()) << mod.error().front().message();
 		const auto glsl = emitLowered(*mod);
 		ASSERT_FALSE(glsl.starts_with("error:")) << glsl;
-		EXPECT_EQ(countOf(glsl, " = OpFunction "), 3);
+		EXPECT_EQ(countOf(glsl, " = OpFunction "), 3uz);
 		EXPECT_FALSE(glsl.contains("\"inner\"") || glsl.contains("\"outer\"")) << glsl;
 		EXPECT_TRUE(hasSequence(glsl, R"(= OpFunctionCall %void %\d+ %uint_0 %uint_8\s)")) << glsl;
 		EXPECT_TRUE(
@@ -404,7 +396,7 @@ namespace AccelLang {
 		ASSERT_TRUE(m.has_value());
 		const auto glsl = emitLowered(*m);
 		ASSERT_FALSE(glsl.starts_with("error:")) << glsl;
-		EXPECT_EQ(countOf(glsl, " = OpFunction "), 3);
+		EXPECT_EQ(countOf(glsl, " = OpFunction "), 3uz);
 		EXPECT_TRUE(hasSequence(glsl, R"(= OpFunctionCall %void %h %uint_3)")) << glsl;
 		EXPECT_TRUE(hasSequence(glsl, R"((%\d+) = OpAccessChain %_ptr_Workgroup_uint %scratch %\d+\s+OpStore \1 %uint_9)")) << glsl;
 	}
