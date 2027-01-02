@@ -518,6 +518,28 @@ namespace hg::test {
 		EXPECT_EQ(picked(xAt(0.3) + 4).value(), 1u);
 	}
 
+	TEST_F(SliderTrack, HeldBeforeItMoves) {
+		slider();
+		EXPECT_FALSE(track->isHeld());
+
+		pressAt(xAt(0.));
+		EXPECT_TRUE(track->isHeld());
+		EXPECT_FALSE(track->isDragging());
+
+		releaseAt(xAt(0.));
+		EXPECT_FALSE(track->isHeld());
+		EXPECT_FALSE(track->isDragging());
+
+		pressAt(xAt(0.));
+		track->cancelDrag();
+		EXPECT_FALSE(track->isHeld());
+		releaseAt(xAt(0.));
+
+		pressAt(xAt(0.));
+		router.blur(window);
+		EXPECT_FALSE(track->isHeld());
+	}
+
 	TEST_F(SliderTrack, MixedSwapsTheHandleStyle) {
 		slider();
 		const auto handle = track->handle(0u);

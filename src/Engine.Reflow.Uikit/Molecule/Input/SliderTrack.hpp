@@ -1,7 +1,7 @@
 #pragma once
 
+#include "SliderGesture.hpp"
 #include "SliderTrackNames.hpp"
-#include "TextEditInput.hpp"
 #include "../Layout/Stack.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
@@ -30,13 +30,8 @@ namespace hg::engine::reflow::uikit {
 	private:
 		struct Drag {
 			u32 handle = 0u;
-			f32 pressX = 0.F;
-			// Set once the threshold is passed
-			bool active = false;
-			// Set with the first eLive, only then the end of the gesture is sent
-			bool live = false;
-			f64 start = 0.;
-			ScrubAnchor anchor {};
+			// Along x, y stays 0
+			SliderGesture gesture {};
 		};
 
 	public:
@@ -87,6 +82,12 @@ namespace hg::engine::reflow::uikit {
 
 		/** No press, no focus and no keys, without the look of a disabled widget. */
 		void setLocked(const bool locked_);
+
+		/**
+		 * A press is open, also before the threshold. A track removed in the middle of a press stays held until
+		 * cancelDrag() or a loss of focus.
+		 */
+		[[nodiscard]] bool isHeld() const noexcept;
 
 		[[nodiscard]] bool isDragging() const noexcept;
 
