@@ -47,6 +47,37 @@ namespace hg::test {
 			return resolvedPaint(component_, states_).valueOf<attr::PaintStyle::tint>();
 		}
 
+		// Disables and enables a shown slider, every surface of its track has to follow
+		void expectTrackFollows(const auto slider_) {
+			auto themes = Vector<theming::Theme> {};
+			themes.emplace_back(editor::ui::makeEditorTheme({}));
+
+			auto provider = make_sptr<uikit::ThemeProvider>();
+			provider->setChild(slider_);
+			provider->setProviderThemes(::hg::move(themes));
+			provider->cascadeContextChange(false);
+
+			const auto disabledStates = StyleStates { InteractiveStateFlagBits::eDisable };
+			for (const auto disabled : { true, false }) {
+				slider_->setStyleState(InteractiveStateFlagBits::eDisable, disabled);
+
+				auto surfaces = 0u;
+				auto index = 0u;
+				for (const auto& child : *slider_->track()->children()) {
+					SCOPED_TRACE(::testing::Message() << "child " << index++ << (disabled ? " disabled" : " enabled"));
+					const auto surface = Cast<uikit::Surface>(child);
+					if (surface == nullptr) {
+						continue;
+					}
+
+					++surfaces;
+					const auto expected = resolvedTint(surface->component, disabled ? disabledStates : StyleStates {});
+					EXPECT_EQ(surface->getStyleAttributes().template valueOf<attr::PaintStyle::tint>(), expected);
+				}
+				EXPECT_GE(surfaces, 2u);
+			}
+		}
+
 		[[nodiscard]] auto resolvedText(const StringView component_, const StyleStates states_) {
 			auto host = make_sptr<uikit::Surface>();
 			for (const auto bit : {
@@ -675,6 +706,14 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(mixed.maxWidth.value, plain.maxWidth.value);
 		EXPECT_FLOAT_EQ(mixed.minHeight.value, plain.minHeight.value);
 		EXPECT_FLOAT_EQ(mixed.maxHeight.value, plain.maxHeight.value);
+	}
+
+	TEST(EditorTheme, ADisabledSliderDimsItsWholeTrack) {
+		expectTrackFollows(uikit::makeSlider());
+	}
+
+	TEST(EditorTheme, ADisabledCascadeSplitDimsItsWholeTrack) {
+		expectTrackFollows(uikit::makeCascadeSplit(0.1F, 100.F, 4u));
 	}
 
 	TEST(EditorTheme, SliderStatesResolveTheirPaint) {

@@ -139,6 +139,11 @@ void uikit::SliderTrack::onStyleStatesChanged() {
 	for (const auto& handle : _handles) {
 		handle->setStyleState(InteractiveStateFlagBits::eDisable, disabled);
 	}
+	// The bar and the fills draw by these states, and a Stack does not tell its children
+	_bar->onStyleStatesChanged();
+	for (const auto& fill : _fillSurfaces) {
+		fill->onStyleStatesChanged();
+	}
 
 	// Last, the handler of the eCancel may drop the widget
 	if (disabled) {
