@@ -190,6 +190,9 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto colorSwatchRecent = "color-swatch-recent"sv;
 		constexpr static auto colorSwatchEmpty = "color-swatch-empty"sv;
 
+		constexpr static auto colorPicker = "color-picker"sv;
+		constexpr static auto colorPickerPage = "color-picker-page"sv;
+
 		constexpr static auto cascadeTrack = "cascade-track"sv;
 		constexpr static auto cascadeAxis = "cascade-axis"sv;
 		constexpr static auto cascadeSegment = "cascade-segment"sv;
