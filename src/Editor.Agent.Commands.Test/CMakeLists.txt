@@ -52,3 +52,6 @@ make_test_project(
 		${PROJECT_NAME}::Engine.Storage
 		${PROJECT_NAME}::Heliogrim
 )
+
+# the committed command sheet and skill, compared against the registry
+target_compile_definitions(${PROJECT_NAME}-Editor.Agent.Commands.Test PRIVATE HG_AGENT_SHEET_DIR="${CMAKE_SOURCE_DIR}/tools/agent")
