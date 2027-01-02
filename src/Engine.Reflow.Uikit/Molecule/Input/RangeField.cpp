@@ -223,7 +223,7 @@ SharedPtr<RangeField> uikit::makeRangeField(const StringView unit_, const Slider
 		row->addChild(gap);
 		gap->setParent(row);
 
-		auto slot = make_sptr<uikit::Stack>(ReflowClassList { UikitComponentNames::sliderNumber });
+		auto slot = make_sptr<uikit::Stack>(ReflowClassList { UikitComponentNames::rangeNumber });
 		row->addChild(slot);
 		slot->setParent(row);
 

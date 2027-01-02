@@ -537,6 +537,7 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		// The ring space of the number's field comes on top of its width and out of the gap
 		addSpace(theme, clear, Names::sliderGap, sz.sliderGap - sz.fieldRingSpace, None);
 		addSpace(theme, clear, Names::sliderNumber, sz.sliderNumberWidth + 2.F * sz.fieldRingSpace, None);
+		addSpace(theme, clear, Names::rangeNumber, sz.rangeNumberWidth + 2.F * sz.fieldRingSpace, None);
 		addBar(Names::sliderBar, n.n6, t.radius.sliderBar, sz.sliderBar);
 		addBar(Names::sliderFill, t.frost.v700, t.radius.sliderBar, sz.sliderBar);
 

@@ -82,6 +82,16 @@ namespace hg::test {
 				return result;
 			}
 
+			// A column of the side panel's width, the whole gallery is wider by its form rows
+			[[nodiscard]] static sptr<uikit::VerticalLayout> sidePanel(ref<const sptr<Widget>> content_) {
+				auto host = make_sptr<uikit::VerticalLayout>();
+				host->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 300.F });
+				host->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, 300.F });
+				host->addChild(content_);
+				content_->setParent(host);
+				return host;
+			}
+
 			// The content in a window with a router, so hover and click take the path they take in the editor
 			struct Mounted {
 				// Declared first, the window points at it
@@ -1140,7 +1150,7 @@ namespace hg::test {
 				collect(field->number(i)->getContent(), parts);
 				const auto& surface = parts[1]->getLayoutState();
 
-				EXPECT_FLOAT_EQ(surface.layoutSize.x, 64.F);
+				EXPECT_FLOAT_EQ(surface.layoutSize.x, 54.F);
 				// The two numbers are 11 apart, the gap takes off the ring space of one of them only
 				EXPECT_NEAR(surface.layoutOffset.x - end, i == 0u ? 8.F : 11.F, 0.01F);
 				end = surface.layoutOffset.x + surface.layoutSize.x;
@@ -1162,6 +1172,38 @@ namespace hg::test {
 		EXPECT_FALSE(static_cast<bool>(focused->handle(1u)->styleStates() & InteractiveStateFlagBits::eFocus));
 		EXPECT_NEAR(fields[7]->slider()->track()->position(1u), 0.5, 0.001);
 		EXPECT_EQ(fields[7]->number(1u)->unitText()->getText(), "m");
+	}
+
+	TEST_F(KitLayout, ARangeRowFitsTheSidePanel) {
+		// arrange
+		const auto service = make_sptr<uikit::TooltipService>();
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto found = sectionOf(all, "Sliders");
+		ASSERT_FALSE(found.empty());
+		auto parts = Vector<sptr<Widget>> {};
+		collect(found.front(), parts);
+
+		// act
+		// Each row alone, its neighbours in the gallery stretch it to their own width
+		auto mounted = Vector<uptr<Mounted>> {};
+		auto rows = Vector<sptr<uikit::FieldRow>> {};
+		for (const auto& row : allOf<uikit::FieldRow>(parts)) {
+			auto inside = Vector<sptr<Widget>> {};
+			collect(row, inside);
+			if (not allOf<uikit::RangeField>(inside).empty()) {
+				rows.emplace_back(row);
+				mounted.emplace_back(mountWindow(sidePanel(row)));
+			}
+		}
+
+		// assert
+		ASSERT_FALSE(rows.empty());
+		for (const auto& row : rows) {
+			EXPECT_GT(row->getLayoutState().layoutSize.x, 0.F);
+			EXPECT_LE(row->getLayoutState().layoutSize.x, 300.F);
+		}
 	}
 
 	TEST_F(KitLayout, SliderRingIsNotCut) {
@@ -3224,15 +3266,6 @@ namespace hg::test {
 		const auto section = found.front();
 
 		// act
-		// A column of the side panel's width, the whole gallery is wider by its form rows
-		const auto sidePanel = [](ref<const sptr<Widget>> content_) {
-			auto host = make_sptr<uikit::VerticalLayout>();
-			host->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 300.F });
-			host->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, 300.F });
-			host->addChild(content_);
-			content_->setParent(host);
-			return host;
-		};
 		const auto provider = mount(sidePanel(section));
 		ReflowEngine::tick(state, provider, clone(ctx));
 		auto parts = Vector<sptr<Widget>> {};

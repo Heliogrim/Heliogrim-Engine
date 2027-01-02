@@ -176,6 +176,7 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto sliderHandleMixed = "slider-handle-mixed"sv;
 		constexpr static auto sliderGap = "slider-gap"sv;
 		constexpr static auto sliderNumber = "slider-number"sv;
+		constexpr static auto rangeNumber = "range-number"sv;
 
 		constexpr static auto colorArea = "color-area"sv;
 		constexpr static auto colorAreaHue = "color-area-hue"sv;

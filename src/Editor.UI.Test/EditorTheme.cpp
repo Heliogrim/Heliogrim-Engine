@@ -670,6 +670,7 @@ namespace hg::test {
 				uikit::UikitComponentNames::sliderHandleMixed,
 				uikit::UikitComponentNames::sliderGap,
 				uikit::UikitComponentNames::sliderNumber,
+				uikit::UikitComponentNames::rangeNumber,
 				uikit::UikitComponentNames::cascadeTrack,
 				uikit::UikitComponentNames::cascadeAxis,
 				uikit::UikitComponentNames::cascadeSegment,
