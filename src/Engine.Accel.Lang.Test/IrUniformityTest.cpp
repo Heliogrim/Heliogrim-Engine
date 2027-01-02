@@ -390,6 +390,32 @@ namespace AccelLang {
 		EXPECT_EQ(keyOfFirst(diagsOf(sampled("u32(fwidth(p.x))"))), "missing-nonuniform");
 	}
 
+	TEST(UniformityTest, ScopesMirrorTheUniformFlags) {
+		const auto m = parseOk(
+			"fn a() {}\nfn b() {}\nfn main() {\n"
+			"\tif (workgroup_id.x == 0u) { a(); }\n\tif (local_invocation_id.x == 0u) { b(); }\n}\n",
+			EntryKind::eCompute
+		);
+		const auto u = analyzeUniformity(m);
+		ASSERT_EQ(u.stmtScope.size(), m.stmts.size());
+		ASSERT_EQ(u.exprScope.size(), m.exprs.size());
+		auto calls = 0uz;
+		for (auto i = 0uz; i < m.stmts.size(); ++i) {
+			EXPECT_EQ(u.uniformStmt[i], u.stmtScope[i] == UniformScope::eWorkgroup) << i;
+
+			const auto& s = m.stmts[i];
+			if (s.kind == StmtKind::eExpr) {
+				const auto expected = m.exprs[s.lhs.index].name == "a" ? UniformScope::eWorkgroup : UniformScope::eLane;
+				EXPECT_EQ(u.stmtScope[i], expected) << m.exprs[s.lhs.index].name;
+				++calls;
+			}
+		}
+		EXPECT_EQ(calls, 2uz);
+		for (auto i = 0uz; i < m.exprs.size(); ++i) {
+			EXPECT_EQ(u.uniformExpr[i], u.exprScope[i] == UniformScope::eWorkgroup) << i;
+		}
+	}
+
 	/* multiview gives no dynamic-uniformity guarantee within an invocation group */
 	TEST(UniformityTest, ViewIndexIndexIsLaneDependent) {
 		EXPECT_EQ(keyOfFirst(diagsOf(sampled("u32(view_index)"))), "missing-nonuniform");

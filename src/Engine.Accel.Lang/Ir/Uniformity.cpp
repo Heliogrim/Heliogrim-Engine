@@ -51,8 +51,14 @@ ir::SourceLoc ir::exprRange(ref<const Module> mod_, const ExprRef ref_, const So
 }
 
 namespace {
+	/* the condition behind non-uniform control; the outermost one of the weakest scope wins */
+	struct Cause {
+		ir::UniformScope scope = ir::UniformScope::eWorkgroup;
+		ir::SourceLoc at {};
+	};
+
 	struct FunctionWalker {
-		/* the lane-dependent leaf the current `eval` found, consumed by `exprUniform` */
+		/* the lane-dependent leaf the current `eval` found, consumed by `exprScope` */
 		struct Leaf {
 			ir::LaneSource kind = ir::LaneSource::eNone;
 			ir::ExprRef expr {};
@@ -63,48 +69,53 @@ namespace {
 		ir::Uniformity& out;
 
 		/* shortcut: locals keyed by name without scope shadowing; a shadowing redeclaration merges with the outer one (conservative) */
-		std::map<String, bool> divergent {};
+		DenseMap<String, ir::UniformScope> divergent {};
 		std::set<String> params {};
 		/* `&mut` alias name -> root local */
 		std::map<String, String> alias {};
 		bool changed = false;
 		bool direct = false;
 		/* sticky taint of a divergent break/continue in the current loop / return in the function */
-		bool loopTaint = false;
-		bool fnTaint = false;
-		/* the condition behind each taint */
-		ir::SourceLoc loopCause {};
-		ir::SourceLoc fnCause {};
+		Cause loopTaint {};
+		Cause fnTaint {};
 		Leaf leaf {};
 
-		void mark(const String& name_, bool lane_) {
+		/* a raise keeps the old cause unless the scope really got weaker */
+		static void raise(ref<Cause> into_, ref<const Cause> from_) {
+			if (from_.scope > into_.scope) {
+				into_ = from_;
+			}
+		}
+
+		void mark(const String& name_, const ir::UniformScope scope_) {
 			auto& slot = divergent[name_];
-			if (lane_ && not slot) {
-				slot = true;
+			if (scope_ > slot) {
+				slot = scope_;
 				changed = true;
 			}
 		}
 
-		[[nodiscard]] bool lane(const ir::LaneSource kind_, const ir::ExprRef at_) {
+		[[nodiscard]] ir::UniformScope lane(const ir::LaneSource kind_, const ir::ExprRef at_) {
 			leaf = { kind_, at_ };
-			return false;
+			return ir::UniformScope::eLane;
 		}
 
-		/* records the verdict per expression, AND-ed over every pass and call site that evaluates it */
-		[[nodiscard]] bool exprUniform(ir::ExprRef ref_) {
+		/* records the scope per expression, joined over every pass and call site that evaluates it */
+		[[nodiscard]] ir::UniformScope exprScope(ir::ExprRef ref_) {
 			if (ref_.index >= mod.exprs.size()) {
-				return true;
+				return ir::UniformScope::eWorkgroup;
 			}
 
 			leaf = {};
-			const auto verdict = eval(ref_);
-			if (not verdict && out.uniformExpr[ref_.index]) {
+			const auto scope = eval(ref_);
+			if (scope > out.exprScope[ref_.index]) {
+				out.exprScope[ref_.index] = scope;
 				out.uniformExpr[ref_.index] = false;
 				auto source = leaf;
 				if (source.kind == ir::LaneSource::eNone) {
-					/* first lane-dependent operand, depth-first */
+					/* first operand of that scope, depth-first */
 					for (const auto op : mod.exprs[ref_.index].operands) {
-						if (op.index < mod.exprs.size() && not out.uniformExpr[op.index]) {
+						if (op.index < mod.exprs.size() && out.exprScope[op.index] == scope) {
 							source = { out.laneKind[op.index], out.laneLeaf[op.index] };
 							break;
 						}
@@ -117,7 +128,7 @@ namespace {
 				}
 			}
 			leaf = {};
-			return verdict;
+			return scope;
 		}
 
 		/* #8: pure maths and queries keep their operands' uniformity; everything else (derivatives, sampling, reads, atomics) does not */
@@ -152,28 +163,29 @@ namespace {
 			return false;
 		}
 
-		[[nodiscard]] bool eval(ir::ExprRef ref_) {
+		[[nodiscard]] ir::UniformScope eval(ir::ExprRef ref_) {
 			const auto& e = mod.exprs[ref_.index];
-			bool uniform = true;
+			auto joined = ir::UniformScope::eWorkgroup;
 			for (const auto op : e.operands) {
-				uniform = exprUniform(op) && uniform;
+				joined = std::max(joined, exprScope(op));
 			}
 
 			switch (e.kind) {
 				case ir::ExprKind::eLiteral: {
-					return true;
+					return ir::UniformScope::eWorkgroup;
 				}
 				case ir::ExprKind::eNameRef: {
 					if (e.local) {
 						const auto it = divergent.find(e.name);
-						if (it != divergent.end() && not it->second) {
-							return true;
+						const auto scope = it != divergent.end() ? it->second : ir::UniformScope::eLane;
+						if (scope != ir::UniformScope::eWorkgroup) {
+							const auto isParam = params.contains(e.name);
+							leaf = { isParam ? ir::LaneSource::eParameter : ir::LaneSource::eLocal, ref_ };
 						}
-
-						return lane(params.contains(e.name) ? ir::LaneSource::eParameter : ir::LaneSource::eLocal, ref_);
+						return scope;
 					}
 					if (e.constant.index < mod.constants.size()) {
-						return true;
+						return ir::UniformScope::eWorkgroup;
 					}
 
 					auto index = e.binding.index;
@@ -187,14 +199,16 @@ namespace {
 					/* storage reads are uniform when their index operands are (checked by the eIndex operands) */
 					const auto& binding = mod.bindings[index];
 					switch (binding.bindClass) {
-						case ir::BindClass::eUniformBuffer: return true;
+						case ir::BindClass::eUniformBuffer: return ir::UniformScope::eWorkgroup;
 						/* #7: a writable storage buffer can change under the invocations */
 						case ir::BindClass::eStorageBuffer: {
-							return binding.access == ir::Access::eRead || lane(ir::LaneSource::eStorageRead, ref_);
+							return binding.access == ir::Access::eRead
+								? ir::UniformScope::eWorkgroup
+								: lane(ir::LaneSource::eStorageRead, ref_);
 						}
 						case ir::BindClass::eTexture: return lane(ir::LaneSource::eResource, ref_);
 						case ir::BindClass::eSampler: return lane(ir::LaneSource::eResource, ref_);
-						case ir::BindClass::ePushConstant: return true;
+						case ir::BindClass::ePushConstant: return ir::UniformScope::eWorkgroup;
 						case ir::BindClass::eStorageImage: return lane(ir::LaneSource::eResource, ref_);
 						case ir::BindClass::eAccelerationStructure: return lane(ir::LaneSource::eResource, ref_);
 						case ir::BindClass::eWorkgroup: return lane(ir::LaneSource::eWorkgroup, ref_);
@@ -206,38 +220,45 @@ namespace {
 					/* the `&mut` out argument of a builtin is filled with a lane-dependent result */
 					for (auto i = 0uz; i < e.operands.size(); ++i) {
 						if (ir::builtinWritesArg(e.name, i)) {
-							assignTo(e.operands[i], true);
+							assignTo(e.operands[i], ir::UniformScope::eLane);
 						}
 					}
 					const auto* variable = ir::findBuiltinVariable(e.name);
 					if (variable != nullptr) {
-						return variable->uniform ? uniform : lane(ir::LaneSource::eBuiltinVariable, ref_);
+						if (variable->scope != ir::UniformScope::eWorkgroup && variable->scope >= joined) {
+							leaf = { ir::LaneSource::eBuiltinVariable, ref_ };
+						}
+						return std::max(joined, variable->scope);
 					}
-					return pureBuiltin(e.name) ? uniform : lane(ir::LaneSource::eBuiltinCall, ref_);
+					return pureBuiltin(e.name) ? joined : lane(ir::LaneSource::eBuiltinCall, ref_);
 				}
 				case ir::ExprKind::eCall: {
 					/* shortcut: user call results are lane-dependent; upgrade with a return-uniformity pass */
 					return lane(ir::LaneSource::eUserCall, ref_);
 				}
 				default: {
-					/* field, index, unary, binary, construct, ternary: uniform iff all operands are */
-					return uniform;
+					/* field, index, unary, binary, construct, ternary: the join of the operands */
+					return joined;
 				}
 			}
 		}
 
-		/* `cond_`: the outermost lane-dependent condition around the statement, None under uniform control */
-		[[nodiscard]] bool divergentNow(ref<const Opt<ir::SourceLoc>> cond_) const noexcept {
-			return cond_.has_value() || loopTaint || fnTaint;
+		/* `cond_`: condition around the statement; of condition, loop, return the first of the weakest scope wins */
+		[[nodiscard]] Cause control(ref<const Cause> cond_) const noexcept {
+			auto now = cond_;
+			raise(now, loopTaint);
+			raise(now, fnTaint);
+			return now;
 		}
 
-		[[nodiscard]] ir::SourceLoc causeNow(ref<const Opt<ir::SourceLoc>> cond_) const noexcept {
-			return cond_.has_value() ? *cond_ : loopTaint ? loopCause : fnCause;
-		}
-
-		/* keeps an inherited cause: the outermost divergent condition wins */
-		[[nodiscard]] Opt<ir::SourceLoc> nest(ref<const Opt<ir::SourceLoc>> cond_, const bool lane_, const ir::SourceLoc at_) const {
-			return cond_.has_value() || not lane_ ? cond_ : SomeVal<ir::SourceLoc>(at_);
+		[[nodiscard]] static Cause nest(
+			ref<const Cause> cond_,
+			const ir::UniformScope scope_,
+			const ir::SourceLoc at_
+		) {
+			auto inner = cond_;
+			raise(inner, Cause { scope_, at_ });
+			return inner;
 		}
 
 		[[nodiscard]] ir::SourceLoc locOf(const ir::ExprRef ref_, ref<const ir::Stmt> owner_) const {
@@ -261,10 +282,10 @@ namespace {
 			return {};
 		}
 
-		void assignTo(ir::ExprRef place_, bool lane_) {
+		void assignTo(ir::ExprRef place_, const ir::UniformScope scope_) {
 			const auto root = rootOf(place_);
 			if (not root.empty()) {
-				mark(root, lane_);
+				mark(root, scope_);
 			}
 			/* the written name itself too (an alias), so reads through it see the write */
 			while (place_.index < mod.exprs.size()) {
@@ -274,32 +295,34 @@ namespace {
 					continue;
 				}
 				if (e.kind == ir::ExprKind::eNameRef && e.local) {
-					mark(e.name, lane_);
+					mark(e.name, scope_);
 				}
 				return;
 			}
 		}
 
-		void stmt(ir::StmtRef ref_, ref<const Opt<ir::SourceLoc>> cond_) {
+		void stmt(ir::StmtRef ref_, ref<const Cause> cond_) {
 			if (ref_.index >= mod.stmts.size()) {
 				return;
 			}
 
 			const auto& s = mod.stmts[ref_.index];
-			out.uniformStmt[ref_.index] = not divergentNow(cond_);
-			if (divergentNow(cond_)) {
-				out.divergedBy[ref_.index] = causeNow(cond_);
+			const auto now = control(cond_);
+			out.stmtScope[ref_.index] = now.scope;
+			out.uniformStmt[ref_.index] = now.scope == ir::UniformScope::eWorkgroup;
+			if (now.scope != ir::UniformScope::eWorkgroup) {
+				out.divergedBy[ref_.index] = now.at;
 			}
 
 			switch (s.kind) {
 				case ir::StmtKind::eDeclareLocal: {
 					/* evaluate first: builtin detection must run under divergent control too */
-					const auto initLane = s.lhs.index < mod.exprs.size() && not exprUniform(s.lhs);
-					mark(s.name, divergentNow(cond_) || initLane);
+					const auto init = exprScope(s.lhs);
+					mark(s.name, std::max(now.scope, init));
 					break;
 				}
 				case ir::StmtKind::eDeclareRef: {
-					mark(s.name, not exprUniform(s.lhs));
+					mark(s.name, exprScope(s.lhs));
 					const auto root = rootOf(s.lhs);
 					if (not root.empty()) {
 						alias[s.name] = root;
@@ -307,33 +330,28 @@ namespace {
 					break;
 				}
 				case ir::StmtKind::eAssign: {
-					const auto lane = not exprUniform(s.rhs) || divergentNow(cond_);
-					assignTo(s.lhs, lane);
-					(void)exprUniform(s.lhs);
+					const auto value = exprScope(s.rhs);
+					assignTo(s.lhs, std::max(value, now.scope));
+					(void)exprScope(s.lhs);
 					break;
 				}
 				case ir::StmtKind::eExpr: {
-					(void)exprUniform(s.lhs);
+					(void)exprScope(s.lhs);
 					break;
 				}
 				case ir::StmtKind::eReturn: {
-					(void)exprUniform(s.lhs);
-					if (not fnTaint && divergentNow(cond_)) {
-						fnTaint = true;
-						fnCause = causeNow(cond_);
-					}
+					(void)exprScope(s.lhs);
+					raise(fnTaint, now);
 					break;
 				}
 				case ir::StmtKind::eBreak:
 				case ir::StmtKind::eContinue: {
-					if (not loopTaint && divergentNow(cond_)) {
-						loopTaint = true;
-						loopCause = causeNow(cond_);
-					}
+					raise(loopTaint, now);
 					break;
 				}
 				case ir::StmtKind::eIf: {
-					const auto inner = nest(cond_, not exprUniform(s.lhs), locOf(s.lhs, s));
+					const auto scope = exprScope(s.lhs);
+					const auto inner = nest(cond_, scope, locOf(s.lhs, s));
 					for (const auto child : s.children) {
 						stmt(child, inner);
 					}
@@ -353,21 +371,23 @@ namespace {
 			}
 		}
 
-		void loop(ref<const ir::Stmt> s_, ref<const Opt<ir::SourceLoc>> cond_) {
+		void loop(ref<const ir::Stmt> s_, ref<const Cause> cond_) {
 			const auto outer = loopTaint;
-			const auto outerCause = loopCause;
-			const auto fnBefore = fnTaint;
+			const auto fnBefore = fnTaint.scope;
 			const auto isFor = s_.kind == ir::StmtKind::eFor && s_.children.size() == 3uz;
 			if (isFor) {
 				stmt(s_.children[0], cond_);
 			}
 
-			/* a divergent break/continue taints the whole loop (condition and later iterations): rerun once with the taint set */
+			/* a divergent break/continue taints the whole loop (condition, later iterations): rerun while it rises */
 			auto taint = outer;
-			for (auto pass = 0; pass < 2; ++pass) {
+			for (;;) {
 				loopTaint = taint;
-				const auto lane = not exprUniform(s_.lhs) || (s_.lhs.index >= mod.exprs.size() && s_.kind == ir::StmtKind::eFor);
-				const auto inner = nest(cond_, lane, locOf(s_.lhs, s_));
+				auto scope = exprScope(s_.lhs);
+				if (s_.lhs.index >= mod.exprs.size() && s_.kind == ir::StmtKind::eFor) {
+					scope = ir::UniformScope::eLane;
+				}
+				const auto inner = nest(cond_, scope, locOf(s_.lhs, s_));
 				if (isFor) {
 					stmt(s_.children[1], inner);
 					stmt(s_.children[2], inner);
@@ -375,17 +395,16 @@ namespace {
 					stmt(s_.children.front(), inner);
 				}
 				/* a divergent return in the body leaves the loop for some lanes only: same as a divergent break */
-				if ((loopTaint && not taint) || (pass == 0 && fnTaint && not fnBefore)) {
-					if (not loopTaint) {
-						loopCause = fnCause;
-					}
-					taint = true;
-					continue;
+				if (fnTaint.scope > fnBefore) {
+					raise(loopTaint, fnTaint);
 				}
-				break;
+				if (loopTaint.scope <= taint.scope) {
+					break;
+				}
+
+				taint = loopTaint;
 			}
 			loopTaint = outer;
-			loopCause = outerCause;
 		}
 	};
 }
@@ -399,6 +418,8 @@ ir::Uniformity ir::analyzeUniformity(ref<const Module> mod_, FnRef<bool(StringVi
 	result.laneSource.assign(mod_.exprs.size(), SourceLoc {});
 	result.laneKind.assign(mod_.exprs.size(), LaneSource::eNone);
 	result.laneLeaf.assign(mod_.exprs.size(), ExprRef {});
+	result.stmtScope.assign(mod_.stmts.size(), UniformScope::eWorkgroup);
+	result.exprScope.assign(mod_.exprs.size(), UniformScope::eWorkgroup);
 
 	for (auto f = 0uz; f < mod_.functions.size(); ++f) {
 		const auto& fn = mod_.functions[f];
@@ -408,13 +429,13 @@ ir::Uniformity ir::analyzeUniformity(ref<const Module> mod_, FnRef<bool(StringVi
 
 		FunctionWalker walker { mod_, needsUniform_, result };
 		for (const auto& param : fn.params) {
-			walker.mark(param.name, true);
+			walker.mark(param.name, UniformScope::eLane);
 			walker.params.insert(param.name);
 		}
 		do {
 			walker.changed = false;
-			walker.loopTaint = walker.fnTaint = false;
-			walker.stmt(fn.body->root, None);
+			walker.loopTaint = walker.fnTaint = {};
+			walker.stmt(fn.body->root, {});
 		} while (walker.changed);
 		result.requiresUniform[f] = walker.direct;
 	}
