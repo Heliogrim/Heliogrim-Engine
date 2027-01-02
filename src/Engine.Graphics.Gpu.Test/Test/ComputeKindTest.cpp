@@ -97,7 +97,8 @@ namespace hg::test::gpu {
 			}
 		};
 
-		/** Each row: the subgroup id, the invocations of it in the same branch, all of it after the branch, `src[i]`. */
+		/** Each row: the subgroup id, the invocations of it in the same branch, all of it after the branch, `src[i]`.
+		 *  Copied in IrSpirvGateTest.cpp, `SubgroupComputeGate`. */
 		inline constexpr static StringView subgroupBranchSource =
 			"@input (mode = bind, id = \"src\", class = storage, access = read) block src { u32[] values; };\n"
 			"@output (mode = bind, id = \"dst\", class = storage, access = write) block dst { u32[] values; };\n"
@@ -110,6 +111,29 @@ namespace hg::test::gpu {
 			"\tdst.values[at + 1u] = same;\n"
 			"\tdst.values[at + 2u] = subgroup_count(true);\n"
 			"\tdst.values[at + 3u] = src.values[local_invocation_index];\n"
+			"}\n";
+
+		/** Subgroup ranks and sums of the subgroups before give each invocation its own slot and its sum over `src`.
+		 *  Copied in IrSpirvGateTest.cpp, `SubgroupComputeGate`. */
+		inline constexpr static StringView subgroupPrefixSumSource =
+			"@input (mode = bind, id = \"src\", class = storage, access = read) block src { u32[] values; };\n"
+			"@output (mode = bind, id = \"dst\", class = storage, access = write) block dst { u32[] values; };\n"
+			"workgroup counts: u32[256];\n"
+			"workgroup sums: u32[256];\n"
+			"@compute (local_size = [256, 1, 1])\n"
+			"fn main() {\n"
+			"\tlet running = subgroup_count(true);\n"
+			"\tif (subgroup_elect()) { counts[subgroup_id] = running; }\n"
+			"\tbarrier();\n"
+			"\tlet slot = subgroup_exclusive_count(true);\n"
+			"\tfor (let s = 0u; s < subgroup_id; ++s) { slot += counts[s]; }\n"
+			"\tlet value = src.values[slot];\n"
+			"\tlet total = subgroup_add(value);\n"
+			"\tif (subgroup_elect()) { sums[subgroup_id] = total; }\n"
+			"\tbarrier();\n"
+			"\tlet sum = subgroup_inclusive_add(value);\n"
+			"\tfor (let s = 0u; s < subgroup_id; ++s) { sum += sums[s]; }\n"
+			"\tdst.values[slot] = sum;\n"
 			"}\n";
 
 		/** One compute pass of a single group over the imported `src` and `dst`, without push constants. */
@@ -619,6 +643,25 @@ namespace hg::test::gpu {
 		if (not splitBranch) {
 			GTEST_SKIP() << "no subgroup holds both branches, so the counts prove nothing about reconvergence";
 		}
+	}
+
+	TEST_F(ComputeKindGpu, SubgroupPrefixSumMatchesCpu) {
+		if (not runsSubgroupTests(device()->subgroupSupport(), device()->limits())) {
+			GTEST_SKIP() << "the GPU lacks subgroup arithmetic, ballot, maximal reconvergence or groups of 256";
+		}
+
+		const auto out = runSubgroupBlock("subgroup-prefix-sum", subgroupPrefixSumSource, invocations + 1uL);
+		ASSERT_NE(out, nullptr);
+		ASSERT_EQ(out->data.size(), invocations + 1uz);
+
+		auto sum = 0uL;
+		for (u32 i = 0; i < invocations; ++i) {
+			sum += i * 7uL + 1uL;
+			EXPECT_EQ(out->data[i], sum) << "element " << i;
+		}
+
+		EXPECT_EQ(out->data[invocations], sentinel);
+		EXPECT_TRUE(validation().messages().empty());
 	}
 
 	TEST_F(ComputeKindGpu, MixedStageEffectYieldsNoPipelineFromPassContext) {
