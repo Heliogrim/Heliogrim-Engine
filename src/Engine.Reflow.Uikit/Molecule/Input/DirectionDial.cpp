@@ -2,6 +2,7 @@
 
 #include "DirectionMapping.hpp"
 #include "DirectionPoint.hpp"
+#include "InputFloatInternal.hpp"
 #include "../../UikitComponentNames.hpp"
 #include "../../Atom/Text.hpp"
 #include "../../Desc/Surface.hpp"
@@ -66,12 +67,7 @@ void uikit::DirectionDial::build() {
 
 void uikit::DirectionDial::setAngles(ref<const math::dvec2> angles_) {
 
-	// A NaN set again is no change
-	const auto same = [](const f64 left_, const f64 right_) {
-		return left_ == right_ || (std::isnan(left_) && std::isnan(right_));
-	};
-
-	if (same(_angles.x, angles_.x) && same(_angles.y, angles_.y)) {
+	if (sameNumber(_angles.x, angles_.x) && sameNumber(_angles.y, angles_.y)) {
 		return;
 	}
 

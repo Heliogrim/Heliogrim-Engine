@@ -2,6 +2,8 @@
 
 /**/
 
+#include <Engine.Reflow.Uikit/Molecule/Input/InputFloatInternal.hpp>
+
 #include "RouterFixture.hpp"
 
 import Engine.Common;
@@ -145,6 +147,16 @@ namespace hg::test {
 
 	using InputFloat = InputNumberFixture<uikit::InputFloat>;
 	using InputIntegral = InputNumberFixture<uikit::InputIntegral>;
+
+	TEST(InputFloatNumber, SameNumberCountsNanAsEqual) {
+		constexpr auto nan = std::numeric_limits<f64>::quiet_NaN();
+		EXPECT_TRUE(uikit::sameNumber(1.5, 1.5));
+		EXPECT_FALSE(uikit::sameNumber(1.5, 2.5));
+		EXPECT_TRUE(uikit::sameNumber(nan, nan));
+		EXPECT_FALSE(uikit::sameNumber(nan, 1.5));
+		EXPECT_FALSE(uikit::sameNumber(1.5, nan));
+		EXPECT_TRUE(uikit::sameNumber(0., -0.));
+	}
 
 	TEST_F(InputFloat, UnparsableCommitIsRejected) {
 

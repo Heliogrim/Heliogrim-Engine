@@ -2,6 +2,7 @@
 
 #include <Engine.Common/Math/MathDefaultDefine.hpp>
 
+#include "InputFloatInternal.hpp"
 #include "TextEditInternal.hpp"
 #include "TextEditSteps.hpp"
 #include "../../UikitComponentNames.hpp"
@@ -18,8 +19,6 @@ using namespace hg::engine::reflow;
 using namespace hg;
 
 namespace {
-	[[nodiscard]] bool same(const f64 left_, const f64 right_) noexcept;
-
 	[[nodiscard]] std::pair<f64, f64> textSpan(const f64 value_, const InputFloatPrecision precision_);
 }
 
@@ -44,14 +43,14 @@ void RangeField::tick() {
 	// As SliderField::tick, a bound value arrives in the slot and a part in use takes it later
 	const auto now = value();
 	const auto shown = _slider->value();
-	if (not _slider->isEditing() && not (same(now.x, shown.x) && same(now.y, shown.y))) {
+	if (not _slider->isEditing() && not (sameNumber(now.x, shown.x) && sameNumber(now.y, shown.y))) {
 		// Past setValue(), which cancels a press on a handle
 		::hg::discard = _slider->getDataAttributes().update<attr::InputData::value>(now);
 		_slider->tick();
 	}
 
 	for (u32 end = 0u; end < 2u; ++end) {
-		if (not _numbers[end]->isEditing() && not same(now[end], _numbers[end]->value())) {
+		if (not _numbers[end]->isEditing() && not sameNumber(now[end], _numbers[end]->value())) {
 			_numbers[end]->setValue(now[end]);
 		}
 	}
@@ -266,11 +265,6 @@ SharedPtr<RangeField> uikit::makeRangeField(const StringView unit_, const Slider
 /**/
 
 namespace {
-	// NaN compares unequal to itself and would count as a change on every tick
-	bool same(const f64 left_, const f64 right_) noexcept {
-		return left_ == right_ || (std::isnan(left_) && std::isnan(right_));
-	}
-
 	// The value and what a number reads back from its texts, which may lie a hair past it: the shown one and, for
 	// a float, the shortest one a user may type
 	std::pair<f64, f64> textSpan(const f64 value_, const InputFloatPrecision precision_) {

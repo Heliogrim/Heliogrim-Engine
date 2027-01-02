@@ -1,6 +1,7 @@
 #include "DirectionField.hpp"
 
 #include "DirectionMapping.hpp"
+#include "InputFloatInternal.hpp"
 #include "TextEditSteps.hpp"
 #include "../../UikitComponentNames.hpp"
 #include "../../Atom/Text.hpp"
@@ -17,9 +18,6 @@ using namespace hg::engine::reflow::uikit;
 using namespace hg;
 
 namespace {
-	// NaN equals NaN, else it is set on each tick
-	[[nodiscard]] bool same(const f64 left_, const f64 right_) noexcept;
-
 	[[nodiscard]] sptr<InputFloat> makeAngleNumber(const StringView label_, const math::dvec2 limits_);
 }
 
@@ -49,7 +47,7 @@ void uikit::DirectionField::tick() {
 	_slider->follow(now);
 
 	for (u32 axis = 0u; axis < 2u; ++axis) {
-		if (not _numbers[axis]->isEditing() && not same(now[axis], _numbers[axis]->value())) {
+		if (not _numbers[axis]->isEditing() && not sameNumber(now[axis], _numbers[axis]->value())) {
 			_numbers[axis]->setValue(now[axis]);
 		}
 	}
@@ -228,10 +226,6 @@ sptr<uikit::DirectionField> uikit::makeDirectionField() {
 /**/
 
 namespace {
-	bool same(const f64 left_, const f64 right_) noexcept {
-		return left_ == right_ || (std::isnan(left_) && std::isnan(right_));
-	}
-
 	sptr<InputFloat> makeAngleNumber(const StringView label_, const math::dvec2 limits_) {
 
 		auto label = make_sptr<uikit::Text>(ReflowClassList { UikitComponentNames::directionNumberLabel }, nullptr);

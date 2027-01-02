@@ -721,6 +721,10 @@ SharedPtr<InputFloat> uikit::makeAxisField(const StringView unit_, SharedPtr<Wid
 	return makeField(unit_, hg::move(leading_), true);
 }
 
+bool uikit::sameNumber(const f64 left_, const f64 right_) noexcept {
+	return left_ == right_ || (std::isnan(left_) && std::isnan(right_));
+}
+
 /**/
 
 namespace {
