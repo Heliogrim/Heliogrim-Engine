@@ -346,9 +346,32 @@ void Device::setup() {
 	//deviceExtensions.push_back(VK_EXT_DEBUG_MARKER_EXTENSION_NAME);
 	#endif
 
-	if (!deviceExtensions.empty()) {
-		dCi.enabledExtensionCount = static_cast<uint32_t>(deviceExtensions.size());
-		dCi.ppEnabledExtensionNames = deviceExtensions.data();
+	// Optional features add to a copy, the global list is what every GPU must have
+	auto extensions = deviceExtensions;
+
+	auto reconvergence = vk::PhysicalDeviceShaderMaximalReconvergenceFeaturesKHR {};
+	const auto listsReconvergence = std::ranges::any_of(
+		physicalDevice.enumerateDeviceExtensionProperties(nullptr),
+		[](ref<const vk::ExtensionProperties> entry_) {
+			return std::string_view { entry_.extensionName.data() } == VK_KHR_SHADER_MAXIMAL_RECONVERGENCE_EXTENSION_NAME;
+		}
+	);
+	if (listsReconvergence) {
+		const auto chain {
+			physicalDevice.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceShaderMaximalReconvergenceFeaturesKHR>()
+		};
+		_subgroupSupport.maximalReconvergence =
+			chain.get<vk::PhysicalDeviceShaderMaximalReconvergenceFeaturesKHR>().shaderMaximalReconvergence;
+	}
+
+	if (_subgroupSupport.maximalReconvergence) {
+		extensions.emplace_back(VK_KHR_SHADER_MAXIMAL_RECONVERGENCE_EXTENSION_NAME);
+		reconvergence.shaderMaximalReconvergence = VK_TRUE;
+	}
+
+	if (!extensions.empty()) {
+		dCi.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
+		dCi.ppEnabledExtensionNames = extensions.data();
 	}
 
 	if (!validationLayers.empty()) {
@@ -358,6 +381,7 @@ void Device::setup() {
 
 	vk::PhysicalDeviceMultiviewFeatures pdmf {};
 	pdmf.multiview = VK_TRUE;
+	pdmf.pNext = _subgroupSupport.maximalReconvergence ? &reconvergence : nullptr;
 
 	// With descriptorIndexing, shaderSampledImageArrayNonUniformIndexing and runtimeDescriptorArray are required by Vulkan; only
 	// shaderStorageImageArrayNonUniformIndexing stays optional, and the engine requires it because the ASL emitter uses it.
