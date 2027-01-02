@@ -200,6 +200,13 @@ namespace hg::editor::ui {
 		f32 cascadeSegment = 12.F;
 		f32 cascadeBorderWidth = 2.F;
 		f32 cascadeBorderHeight = 20.F;
+		// The globe of a direction: its box, the face in it which leaves room for the focus ring, and what is on it
+		f32 globe = 64.F;
+		f32 globeFace = 56.F;
+		f32 globeDot = 8.F;
+		f32 globeNeedle = 2.F;
+		f32 globeLine = 1.F;
+		f32 globeLabelText = 7.F;
 		// The border box of the number beside a slider, and what lies between the two
 		f32 sliderNumberWidth = 64.F;
 		// Narrower, two of them share a row with their slider

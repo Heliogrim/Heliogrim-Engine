@@ -3,6 +3,7 @@
 #include <Engine.Reflow.Uikit/UikitComponentNames.hpp>
 
 #include "RouterFixture.hpp"
+#include "WidgetTestKit.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -31,18 +32,6 @@ namespace ReflowModule {
 		// The track the pointer acts on
 		[[nodiscard]] virtual sptr<engine::reflow::uikit::SliderTrack> sliderTrack() const = 0;
 
-		[[nodiscard]] static engine::reflow::theming::ComponentStyle sized(const f32 width_, const f32 height_) {
-
-			using namespace engine::reflow;
-
-			auto style = theming::ComponentStyle {};
-			style.box.with<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, width_ });
-			style.box.with<attr::BoxLayout::maxWidth>(ReflowUnit { ReflowUnitType::eAbsolute, width_ });
-			style.box.with<attr::BoxLayout::minHeight>(ReflowUnit { ReflowUnitType::eAbsolute, height_ });
-			style.box.with<attr::BoxLayout::maxHeight>(ReflowUnit { ReflowUnitType::eAbsolute, height_ });
-			return style;
-		}
-
 		[[nodiscard]] static engine::reflow::theming::ComponentStyle handleStyle() {
 
 			using namespace engine::reflow;
@@ -62,7 +51,7 @@ namespace ReflowModule {
 			using namespace engine::reflow;
 			using engine::reflow::uikit::UikitComponentNames;
 
-			auto track = sized(width_, 28.F);
+			auto track = ::hg::test::sized(width_, 28.F);
 			track.box.with<attr::BoxLayout::padding>(math::vec4 { padding_, 0.F, padding_, 0.F });
 
 			auto theme = theming::Theme {};

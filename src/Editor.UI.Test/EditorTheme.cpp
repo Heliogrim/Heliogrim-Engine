@@ -1616,4 +1616,70 @@ namespace hg::test {
 			EXPECT_EQ(resolvedTextColor(name, {}), t.coal.n8) << name;
 		}
 	}
+
+	TEST(EditorTheme, DirectionGlobeStates) {
+		using P = attr::PaintStyle;
+		using N = uikit::UikitComponentNames;
+		using enum InteractiveStateFlagBits;
+
+		const auto& t = editor::ui::editorTokens;
+		const auto& n = t.coal;
+		const auto& sz = t.size;
+
+		const auto paint = [](const StringView component_, const StyleStates states_) {
+			return resolvedPaint(component_, states_);
+		};
+		const auto border = [&paint](const StringView component_, const StyleStates states_) {
+			return paint(component_, states_).valueOf<P::borderColor>();
+		};
+
+		const auto face = N::directionGlobeFace;
+		EXPECT_EQ(resolvedTint(face, {}), n.n2);
+		EXPECT_EQ(border(face, {}), n.n7);
+		EXPECT_EQ(border(face, states({ eHover })), n.n9);
+		EXPECT_EQ(paint(face, states({ eFocus })).valueOf<P::ringColor>(), t.frost.v500);
+		EXPECT_FLOAT_EQ(paint(face, states({ eFocus })).valueOf<P::ringWidth>(), sz.sliderHandleRing);
+		EXPECT_FLOAT_EQ(paint(face, states({ eFocus, eDisable })).valueOf<P::ringWidth>(), 0.F);
+		for (const auto state : { states({}), states({ eHover }), states({ eFocus }), states({ eDisable }) }) {
+			EXPECT_FLOAT_EQ(paint(face, state).valueOf<P::borderWidth>(), sz.border);
+			EXPECT_FLOAT_EQ(paint(face, state).valueOf<P::borderRadius>().x, sz.globeFace * 0.5F);
+		}
+
+		EXPECT_EQ(border(N::directionGlobeGrid, {}), n.n6);
+		EXPECT_EQ(border(N::directionGlobeNeedle, {}), t.semantic.warning);
+		EXPECT_EQ(resolvedTint(N::directionGlobeDot, {}), t.semantic.warning);
+		EXPECT_NE(border(N::directionGlobeNeedleBack, {}), t.semantic.warning);
+		EXPECT_EQ(resolvedTint(N::directionGlobeDotBack, {}), border(N::directionGlobeNeedleBack, {}));
+		EXPECT_FLOAT_EQ(resolvedTint(N::directionGlobeDotMixed, {}).a, 0.F);
+		EXPECT_EQ(border(N::directionGlobeDotMixed, {}), n.n12);
+		EXPECT_EQ(resolvedTextColor(N::directionGlobeLabel, {}), n.n8);
+
+		// Back and disabled are colours of their own, not translucent ones
+		EXPECT_FLOAT_EQ(border(N::directionGlobeNeedleBack, {}).a, 255.F);
+		EXPECT_FLOAT_EQ(resolvedTint(N::directionGlobeDotBack, {}).a, 255.F);
+		for (const auto name : { face, N::directionGlobeGrid, N::directionGlobeNeedle,
+			N::directionGlobeNeedleBack, N::directionGlobeDotMixed }) {
+			const auto locked = border(name, states({ eDisable }));
+			EXPECT_NE(locked, border(name, {})) << name;
+			EXPECT_FLOAT_EQ(locked.a, 255.F) << name;
+		}
+		for (const auto name : { N::directionGlobeDot, N::directionGlobeDotBack }) {
+			const auto locked = resolvedTint(name, states({ eDisable }));
+			EXPECT_NE(locked, resolvedTint(name, {})) << name;
+			EXPECT_FLOAT_EQ(locked.a, 255.F) << name;
+		}
+
+		EXPECT_FLOAT_EQ(boxOf(N::directionGlobe).minWidth.value, sz.globe);
+		EXPECT_FLOAT_EQ(boxOf(N::directionGlobe).maxHeight.value, sz.globe);
+		EXPECT_FLOAT_EQ(boxOf(face).minWidth.value, sz.globeFace);
+		for (const auto name : { N::directionGlobeDot, N::directionGlobeDotBack, N::directionGlobeDotMixed }) {
+			EXPECT_FLOAT_EQ(boxOf(name).minWidth.value, sz.globeDot) << name;
+		}
+		EXPECT_FLOAT_EQ(paint(N::directionGlobeGrid, {}).valueOf<P::borderWidth>(), sz.globeLine);
+		EXPECT_FLOAT_EQ(paint(N::directionGlobeNeedle, {}).valueOf<P::borderWidth>(), sz.globeNeedle);
+
+		// The ring of the face and the dot at its edge stay inside the box
+		EXPECT_LE(2.F * (sz.globeFace * 0.5F + sz.sliderHandleRing), sz.globe);
+		EXPECT_LE(sz.globeFace + sz.globeDot, sz.globe);
+	}
 }

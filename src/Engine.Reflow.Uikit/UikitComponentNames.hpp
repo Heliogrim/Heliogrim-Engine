@@ -230,6 +230,16 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto cascadeLabel = "cascade-label"sv;
 		constexpr static auto cascadeEndText = "cascade-end-text"sv;
 
+		constexpr static auto directionGlobe = "direction-globe"sv;
+		constexpr static auto directionGlobeFace = "direction-globe-face"sv;
+		constexpr static auto directionGlobeGrid = "direction-globe-grid"sv;
+		constexpr static auto directionGlobeNeedle = "direction-globe-needle"sv;
+		constexpr static auto directionGlobeNeedleBack = "direction-globe-needle-back"sv;
+		constexpr static auto directionGlobeDot = "direction-globe-dot"sv;
+		constexpr static auto directionGlobeDotBack = "direction-globe-dot-back"sv;
+		constexpr static auto directionGlobeDotMixed = "direction-globe-dot-mixed"sv;
+		constexpr static auto directionGlobeLabel = "direction-globe-label"sv;
+
 		constexpr static auto dialogScrim = "dialog-scrim"sv;
 		constexpr static auto dialogCard = "dialog-card"sv;
 

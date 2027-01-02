@@ -819,6 +819,69 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		theme.addComponentStyle(Names::cascadeEndText, ::hg::move(endWord));
 	}
 
+	/* The globe of a direction */
+	{
+		using Names = uikit::UikitComponentNames;
+		using enum InteractiveStateFlagBits;
+		const auto& sz = t.size;
+
+		auto globe = ComponentStyle {};
+		fixedSize(globe, sz.globe, sz.globe);
+		theme.addComponentStyle(Names::directionGlobe, ::hg::move(globe));
+
+		auto face = surface(n.n2, sz.globeFace * 0.5F, n.n7);
+		fixedSize(face, sz.globeFace, sz.globeFace);
+		face.states.emplace_back(layer(StyleStates { eHover }, None, n.n9));
+		auto focus = layer(StyleStates { eFocus }, None, None, t.frost.v500);
+		focus.paint.with<attr::PaintStyle::ringWidth>(sz.sliderHandleRing);
+		face.states.emplace_back(::hg::move(focus));
+		auto locked = layer(StyleStates { eDisable }, None, blended(dimmed(n.n7), n.n2));
+		locked.paint.with<attr::PaintStyle::ringWidth>(0.F);
+		face.states.emplace_back(::hg::move(locked));
+		theme.addComponentStyle(Names::directionGlobeFace, ::hg::move(face));
+
+		// Never drawn themselves: the globe takes the colour and the width of its lines from their border
+		const auto addLine = [&](const StringView name_, const engine::color color_, const f32 width_) {
+			auto line = ComponentStyle {};
+			line.paint.with<attr::PaintStyle::borderColor>(color_);
+			line.paint.with<attr::PaintStyle::borderWidth>(width_);
+			line.states.emplace_back(layer(StyleStates { eDisable }, None, blended(dimmed(color_), n.n2)));
+			theme.addComponentStyle(name_, ::hg::move(line));
+		};
+
+		// Opaque, else the needle and the dot are brighter where they overlap
+		const auto front = t.semantic.warning;
+		const auto back = blended(dimmed(front), n.n2);
+		addLine(Names::directionGlobeGrid, n.n6, sz.globeLine);
+		addLine(Names::directionGlobeNeedle, front, sz.globeNeedle);
+		addLine(Names::directionGlobeNeedleBack, back, sz.globeNeedle);
+
+		const auto addDot = [&](const StringView name_, ComponentStyle dot_, StateLayer locked_) {
+			fixedSize(dot_, sz.globeDot, sz.globeDot);
+			dot_.states.emplace_back(::hg::move(locked_));
+			theme.addComponentStyle(name_, ::hg::move(dot_));
+		};
+		const auto addFilledDot = [&](const StringView name_, const engine::color color_) {
+			addDot(
+				name_,
+				surface(color_, sz.globeDot * 0.5F),
+				layer(StyleStates { eDisable }, blended(dimmed(color_), n.n2))
+			);
+		};
+		addFilledDot(Names::directionGlobeDot, front);
+		addFilledDot(Names::directionGlobeDotBack, back);
+		addDot(
+			Names::directionGlobeDotMixed,
+			surface(clear, sz.globeDot * 0.5F, n.n12),
+			layer(StyleStates { eDisable }, None, blended(dimmed(n.n12), n.n2))
+		);
+
+		theme.addComponentStyle(
+			Names::directionGlobeLabel,
+			text(font_, sz.globeLabelText, TextAlign::eMiddleCenter, n.n8)
+		);
+	}
+
 	theme.addComponentStyle(EditorUiComponentNames::panelPlaceholder, surface(n.n3, 0.F));
 	theme.addComponentStyle("[Card] > background"sv, surface(n.n3, t.radius.island, n.n5));
 
