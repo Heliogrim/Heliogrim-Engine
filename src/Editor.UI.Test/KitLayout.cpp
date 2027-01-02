@@ -1209,8 +1209,9 @@ namespace hg::test {
 
 		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 73 field rows,
 		 * the link button, 4 fold headers, add and remove of the dependent list and 3 icon buttons
-		 * 3 clickable chips and, in each of the 2 overflow rows, 6 chips and "+N", 2 chevrons of the component tree. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 143uz);
+		 * 3 clickable chips and, in each of the 2 overflow rows, 6 chips and "+N", 2 chevrons of the component tree,
+		 * the 2 words of 4 cascade splits. */
+		EXPECT_EQ(count<uikit::ActionButton>(all), 151uz);
 		EXPECT_EQ(count<uikit::SegmentGroup>(all), 11uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
@@ -1427,8 +1428,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 139 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 139uz + 35uz + 14uz + 2uz + 5uz + 3uz);
+		/* 147 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 147uz + 35uz + 14uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {
@@ -2715,6 +2716,56 @@ namespace hg::test {
 		const auto shown = allOf<uikit::CascadeSplit>(sectionOf(after, "Dependent rows"));
 		ASSERT_EQ(shown.size(), 1uz);
 		EXPECT_EQ(shown[0]->value().borders[1], moved.borders[1]);
+	}
+
+	TEST_F(KitLayout, GalleryCascadeSplitWordsMoveTheBlendAndTheBorders) {
+		// arrange
+		const auto service = make_sptr<uikit::TooltipService>();
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto mounted = mountWindow(gallery);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto splits = allOf<uikit::CascadeSplit>(sectionOf(all, "Dependent rows"));
+		ASSERT_EQ(splits.size(), 1uz);
+		const auto& split = splits[0];
+		const auto start = split->value();
+		const auto sliders = allOf<uikit::CascadeSplit>(sectionOf(all, "Sliders"));
+		ASSERT_FALSE(sliders.empty());
+		mounted->router.addObserver(service.get());
+		auto now = std::chrono::steady_clock::time_point {};
+		const auto expectTooltip = [&](const sptr<uikit::ActionButton>& word_, const StringView text_) {
+			mounted->hover(Mounted::centerOf(word_));
+			service->tick(now);
+			now += std::chrono::milliseconds { 600 };
+			service->tick(now);
+			ASSERT_TRUE(service->isOpen()) << text_;
+			EXPECT_NE(findText(mounted->window->layers().back()->host.lock(), text_), nullptr) << text_;
+		};
+
+		// act, assert
+		for (const auto& shown : { split, sliders[0] }) {
+			expectTooltip(shown->word(false), "Cascades of equal length");
+			expectTooltip(shown->word(true), "Short cascades near the camera, long ones far away");
+		}
+		mounted->router.removeObserver(service.get());
+		service->clear();
+
+		// act
+		mounted->click(Mounted::centerOf(split->word(true)));
+		mounted->tick();
+
+		// assert
+		EXPECT_EQ(split->blend()->value(), 1.);
+		EXPECT_EQ(split->value().lambda, 1.F);
+		EXPECT_LT(split->value().borders[0], start.borders[0]);
+
+		// act
+		mounted->click(Mounted::centerOf(split->word(false)));
+		mounted->tick();
+
+		// assert
+		EXPECT_EQ(split->blend()->value(), 0.);
+		EXPECT_GT(split->value().borders[0], start.borders[0]);
 	}
 
 	TEST_F(KitLayout, GalleryCascadeSplitFollowsItsRows) {

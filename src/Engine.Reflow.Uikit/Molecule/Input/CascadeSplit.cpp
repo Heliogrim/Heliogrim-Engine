@@ -49,6 +49,7 @@ uikit::CascadeSplit::CascadeSplit(
 	),
 	_blend(hg::move(blend_)),
 	_labels(make_sptr<CascadeLabels>(clone(track_))),
+	_words(),
 	_near(near_),
 	_far(far_),
 	_count(count_) {
@@ -57,16 +58,27 @@ uikit::CascadeSplit::CascadeSplit(
 	auto column = make_sptr<VerticalLayout>();
 	// The words at the ends of the blend
 	const auto ends = make_sptr<HorizontalLayout>();
-	const auto word = [&ends](const StringView text_) {
+	const auto word = [this, &ends](const bool log_, const StringView text_) {
+		auto button = make_sptr<ActionButton>();
+		// The blend has Home and End for the same
+		button->takesFocus = false;
+		button->set<attr::BoxLayout::widthShrink>(0.F);
+		button->set<attr::BoxLayout::heightShrink>(0.F);
+
 		auto text = make_sptr<Text>(ReflowClassList { UikitComponentNames::cascadeEndText }, nullptr);
 		text->setText(string { text_ });
-		ends->addChild(text);
+		text->stateHost = button;
+		text->setParent(button);
+		button->addChild(text);
+
+		ends->addChild(button);
+		_words[log_] = ::hg::move(button);
 	};
-	word("Linear"sv);
+	word(false, "Linear"sv);
 	ends->addChild(makeSpacer(UikitComponentNames::sliderGap));
 	ends->addChild(_blend);
 	ends->addChild(makeSpacer(UikitComponentNames::sliderGap));
-	word("Log"sv);
+	word(true, "Log"sv);
 
 	_labels->build();
 	column->addChild(track_);
@@ -164,6 +176,7 @@ void uikit::CascadeSplit::reset() {
 void uikit::CascadeSplit::enable() {
 	_blend->enable();
 	SliderInput::enable();
+	lockWords();
 }
 
 void uikit::CascadeSplit::disable() {
@@ -171,12 +184,14 @@ void uikit::CascadeSplit::disable() {
 	const auto self = shared_from_this();
 	_blend->disable();
 	SliderInput::disable();
+	lockWords();
 }
 
 void uikit::CascadeSplit::setReadOnly(const bool readOnly_) {
 	const auto self = shared_from_this();
 	_blend->setReadOnly(readOnly_);
 	SliderInput::setReadOnly(readOnly_);
+	lockWords();
 }
 
 void uikit::CascadeSplit::onBindingMissing(const StringView slot_, const bool missing_) {
@@ -187,6 +202,7 @@ void uikit::CascadeSplit::onBindingMissing(const StringView slot_, const bool mi
 	}
 
 	SliderInput::onBindingMissing(slot_, missing_);
+	lockWords();
 }
 
 void uikit::CascadeSplit::settleEdit() {
@@ -305,6 +321,23 @@ void uikit::CascadeSplit::commitKey(const u32 border_, const f64 requested_) {
 	send(next, InputChangePhase::eCommit);
 }
 
+void uikit::CascadeSplit::spaceToEnd(const bool log_) {
+
+	settleEdit();
+	if (not isEditable() || not _blend->isEditable()) {
+		return;
+	}
+
+	// Also the end the blend already stands on, a border may have been moved by hand
+	const auto next = spaced(_near, _far, log_ ? 1.F : 0.F, _count);
+	if (next == value() && not isMixed()) {
+		return;
+	}
+
+	setMixed(false);
+	send(next, InputChangePhase::eCommit);
+}
+
 void uikit::CascadeSplit::respace(const f32 near_, const f32 far_, const u32 count_) {
 
 	_near = near_;
@@ -384,6 +417,12 @@ void uikit::CascadeSplit::showLabels() {
 	_labels->show(std::span { metres }.first(_count + 1u));
 }
 
+void uikit::CascadeSplit::lockWords() {
+	for (const auto& word : _words) {
+		word->setEnabled(isEditable());
+	}
+}
+
 SharedPtr<uikit::CascadeSplit> uikit::makeCascadeSplit(const f32 near_, const f32 far_, const u32 count_) {
 
 	checkArguments(near_, far_, count_);
@@ -418,6 +457,12 @@ SharedPtr<uikit::CascadeSplit> uikit::makeCascadeSplit(const f32 near_, const f3
 				child->setParent(row);
 			}
 		}
+	}
+
+	for (const auto log : { false, true }) {
+		result->_words[log]->onClick = CascadeSplit::weakly(result, [log](CascadeSplit& split_) {
+			split_.spaceToEnd(log);
+		});
 	}
 
 	// A press gives its border the focus, so this covers the held one

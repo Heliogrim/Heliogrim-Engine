@@ -876,6 +876,12 @@ namespace hg::test {
 		const auto& t = editor::ui::editorTokens;
 		using N = uikit::UikitComponentNames;
 
+		EXPECT_EQ(resolvedTextColor(N::cascadeEndText, {}), t.coal.n9);
+		EXPECT_EQ(resolvedTextColor(N::cascadeEndText, states({ InteractiveStateFlagBits::eHover })), t.coal.n11);
+		EXPECT_EQ(
+			resolvedTextColor(N::cascadeEndText, states({ InteractiveStateFlagBits::eDisable })),
+			editor::ui::dimmed(t.coal.n9)
+		);
 		EXPECT_EQ(resolvedTextColor(N::kbdText, {}), t.coal.n11);
 		EXPECT_EQ(resolvedTextColor(N::tooltipText, {}), t.coal.n12);
 		EXPECT_EQ(resolvedTextColor(N::chipText, {}), t.coal.n10);

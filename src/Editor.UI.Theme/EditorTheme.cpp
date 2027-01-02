@@ -626,7 +626,10 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		);
 
 		theme.addComponentStyle(Names::cascadeLabel, text(font_, t.type.small, TextAlign::eMiddleLeft, n.n9));
-		theme.addComponentStyle(Names::cascadeEndText, text(font_, t.type.secondary, TextAlign::eMiddleLeft, n.n9));
+		auto endWord = text(font_, t.type.secondary, TextAlign::eMiddleLeft, n.n9);
+		endWord.states.emplace_back(textLayer(StyleStates { eHover }, n.n11));
+		endWord.states.emplace_back(textLayer(StyleStates { eDisable }, dimmed(n.n9)));
+		theme.addComponentStyle(Names::cascadeEndText, ::hg::move(endWord));
 	}
 
 	theme.addComponentStyle(EditorUiComponentNames::panelPlaceholder, surface(n.n3, 0.F));

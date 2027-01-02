@@ -3,6 +3,7 @@
 #include "CascadeLabels.hpp"
 #include "CascadeSplitValue.hpp"
 #include "Slider.hpp"
+#include "../../Exp/ActionButton.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -52,6 +53,8 @@ namespace hg::engine::reflow::uikit {
 	private:
 		SharedPtr<Slider> _blend;
 		SharedPtr<CascadeLabels> _labels;
+		// "Linear" and "Log" at the ends of the blend
+		std::array<SharedPtr<ActionButton>, 2> _words;
 		::hg::f32 _near;
 		::hg::f32 _far;
 		::hg::u32 _count;
@@ -60,6 +63,9 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] SharedPtr<Slider> blend() const noexcept { return _blend; }
 
 		[[nodiscard]] value_type value() const noexcept override;
+
+		/** "Linear", or "Log". A click spaces the borders for that end of the blend. */
+		[[nodiscard]] SharedPtr<ActionButton> word(const bool log_) const noexcept { return _words[log_]; }
 
 		/** 0 is near, the count of cascades is far. */
 		[[nodiscard]] SharedPtr<Text> label(const ::hg::u32 index_) const;
@@ -119,6 +125,9 @@ namespace hg::engine::reflow::uikit {
 		// One gesture with a single eCommit
 		void commitKey(const ::hg::u32 border_, const ::hg::f64 requested_);
 
+		// One eCommit, none if the split already is there
+		void spaceToEnd(const bool log_);
+
 		void respace(const ::hg::f32 near_, const ::hg::f32 far_, const ::hg::u32 count_);
 
 		void write(const value_type next_) override;
@@ -128,6 +137,9 @@ namespace hg::engine::reflow::uikit {
 		void showFills();
 
 		void showLabels();
+
+		// The words are locked as long as the split is
+		void lockWords();
 	};
 
 	/** 2 to 4 cascades between near_ and far_, with 0 < near_ < far_. */

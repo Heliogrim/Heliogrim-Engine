@@ -129,13 +129,20 @@ namespace {
 
 	void addVectorRows(VerticalLayout& section_);
 
-	void addSliders(ref<VerticalLayout> section_);
+	void addSliders(ref<VerticalLayout> section_, wptr<TooltipService> tooltips_);
+
+	// Four cascades, with the tooltips of the two words
+	[[nodiscard]] sptr<CascadeSplit> makeGallerySplit(
+		const f32 near_,
+		const f32 far_,
+		wptr<TooltipService> tooltips_
+	);
 
 	[[nodiscard]] sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_);
 
-	[[nodiscard]] sptr<VerticalLayout> makeCascadeRows();
+	[[nodiscard]] sptr<VerticalLayout> makeCascadeRows(wptr<TooltipService> tooltips_);
 
-	void addDependentRows(VerticalLayout& section_);
+	void addDependentRows(VerticalLayout& section_, wptr<TooltipService> tooltips_);
 
 	void addComponentTree(ref<VerticalLayout> section_);
 
@@ -232,7 +239,7 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<const sptr<TooltipService>> too
 	column->addChild(::hg::move(vectorRows));
 
 	auto sliders = makeGallerySection("Sliders");
-	addSliders(*sliders);
+	addSliders(*sliders, tooltips_);
 	column->addChild(::hg::move(sliders));
 
 	auto componentTree = makeGallerySection("Component tree");
@@ -240,7 +247,7 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<const sptr<TooltipService>> too
 	column->addChild(::hg::move(componentTree));
 
 	auto dependentRows = makeGallerySection("Dependent rows");
-	addDependentRows(*dependentRows);
+	addDependentRows(*dependentRows, tooltips_);
 	column->addChild(::hg::move(dependentRows));
 
 	auto panelHead = makeGallerySection("Panel head");
@@ -1061,7 +1068,7 @@ namespace {
 		add("Letters: the tabs of a colour read R, G and B.", "Colour", colour);
 	}
 
-	void addSliders(ref<VerticalLayout> section_) {
+	void addSliders(ref<VerticalLayout> section_, wptr<TooltipService> tooltips_) {
 		constexpr auto endless = static_cast<f64>(std::numeric_limits<f32>::max());
 
 		struct Scale {
@@ -1207,7 +1214,7 @@ namespace {
 		distanceRange->setValue({ 1., 5.66 });
 		section_.addChild(makeFluidRow("0.1 to 320 m", distanceRange));
 
-		const auto makeSplit = [] { return makeCascadeSplit(0.5F, 320.F, 4u); };
+		const auto makeSplit = [&tooltips_] { return makeGallerySplit(0.5F, 320.F, tooltips_); };
 
 		auto focusedSplit = makeSplit();
 		focusedSplit->track()->handle(0u)->setStyleState(InteractiveStateFlagBits::eFocus, true);
@@ -1235,12 +1242,26 @@ namespace {
 		return rows;
 	}
 
-	sptr<VerticalLayout> makeCascadeRows() {
+	sptr<CascadeSplit> makeGallerySplit(const f32 near_, const f32 far_, wptr<TooltipService> tooltips_) {
+
+		auto split = makeCascadeSplit(near_, far_, 4u);
+		if (const auto tooltips = tooltips_.lock(); tooltips != nullptr) {
+			tooltips->attach(split->word(false), TooltipContent { .text = "Cascades of equal length" });
+			tooltips->attach(
+				split->word(true),
+				TooltipContent { .text = "Short cascades near the camera, long ones far away" }
+			);
+		}
+
+		return split;
+	}
+
+	sptr<VerticalLayout> makeCascadeRows(wptr<TooltipService> tooltips_) {
 
 		constexpr auto nearPlane = 0.5F;
 		constexpr auto farPlane = 320.F;
 
-		auto split = makeCascadeSplit(nearPlane, farPlane, 4u);
+		auto split = makeGallerySplit(nearPlane, farPlane, tooltips_);
 		split->setDefaultValue(SomeVal<CascadeSplitValue>(split->value()));
 
 		// The limits keep both inside what the setters of the split accept
@@ -1286,7 +1307,7 @@ namespace {
 		return rows;
 	}
 
-	void addDependentRows(VerticalLayout& section_) {
+	void addDependentRows(VerticalLayout& section_, wptr<TooltipService> tooltips_) {
 
 		// A section hugs its content, so its rows had no room to grow into
 		section_.set<attr::BoxLayout::widthGrow>(1.F);
@@ -1313,7 +1334,7 @@ namespace {
 		addShown(
 			makeShow(
 				method->source() | map([](ref<const u32> method_) { return method_ == 0u; }),
-				[] { return makeCascadeRows(); }
+				[tooltips_] { return makeCascadeRows(tooltips_); }
 			)
 		);
 		addShown(

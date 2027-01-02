@@ -76,6 +76,9 @@ namespace hg::test {
 
 			void focusBlend();
 
+			/** A click on "Linear", or on "Log". */
+			void clickWord(const bool log_);
+
 			/** Moves a border by offset_ px and releases it. */
 			void pull(const u32 border_, const s32 offset_);
 
@@ -1073,6 +1076,8 @@ namespace hg::test {
 			label.box.with<attr::BoxLayout::maxWidth>(absolute(30.F));
 			theme.addComponentStyle(UikitComponentNames::cascadeLabel, hg::move(label));
 
+			theme.addComponentStyle(UikitComponentNames::cascadeEndText, sized(40.F, 16.F));
+
 			useTheme(::hg::move(theme));
 			mount(provider);
 
@@ -1140,6 +1145,15 @@ namespace hg::test {
 			const auto x = borderX(border_);
 			press(x, borderY());
 			release(x, borderY());
+		}
+
+		void CascadeSplit::clickWord(const bool log_) {
+			const auto& state = split->word(log_)->getLayoutState();
+			const auto x = static_cast<s32>(std::lround(state.layoutOffset.x + state.layoutSize.x / 2.F));
+			const auto y = static_cast<s32>(std::lround(state.layoutOffset.y + state.layoutSize.y / 2.F));
+			press(x, y);
+			release(x, y);
+			tick(window);
 		}
 
 		void CascadeSplit::focusBlend() {
@@ -1243,5 +1257,101 @@ namespace hg::test {
 		press(blendX(0.2), blendY());
 		release(blendX(0.2), blendY());
 		EXPECT_NE(split->value().lambda, before.lambda);
+	}
+
+	TEST_F(CascadeSplit, TheWordsSetTheEndsOfTheBlend) {
+
+		clickWord(false);
+		EXPECT_EQ(split->blend()->value(), 0.0);
+		EXPECT_EQ(split->value().lambda, 0.F);
+		EXPECT_NEAR(split->value().borders[1], formula(0.F).borders[1], 1e-2F);
+		ASSERT_EQ(sent.size(), 1u);
+		EXPECT_EQ(sent.back().phase, InputChangePhase::eCommit);
+		clickWord(false);
+		EXPECT_EQ(sent.size(), 1u);
+
+		clickWord(true);
+		EXPECT_EQ(split->value().lambda, 1.F);
+		EXPECT_NEAR(split->value().borders[1], formula(1.F).borders[1], 1e-2F);
+		ASSERT_EQ(sent.size(), 2u);
+		EXPECT_EQ(sent.back().phase, InputChangePhase::eCommit);
+		clickWord(true);
+		EXPECT_EQ(sent.size(), 2u);
+	}
+
+	TEST_F(CascadeSplit, TheWordsDoNothingWhileLocked) {
+
+		split->disable();
+		EXPECT_FALSE(split->word(false)->isEnabled());
+		clickWord(false);
+		EXPECT_EQ(split->value().lambda, 0.5F);
+
+		split->enable();
+		split->setReadOnly(true);
+		clickWord(false);
+		EXPECT_EQ(split->value().lambda, 0.5F);
+		EXPECT_TRUE(sent.empty());
+
+		split->setReadOnly(false);
+		clickWord(false);
+		EXPECT_EQ(split->value().lambda, 0.F);
+	}
+
+	TEST_F(CascadeSplit, LockedWordsAreLockedAsTheBlend) {
+
+		const auto expectWords = [this](const bool enabled_) {
+			EXPECT_EQ(split->word(false)->isEnabled(), enabled_);
+			EXPECT_EQ(split->word(true)->isEnabled(), enabled_);
+		};
+
+		split->setReadOnly(true);
+		expectWords(false);
+		split->enable();
+		expectWords(false);
+		split->setReadOnly(false);
+		expectWords(true);
+
+		split->onBindingMissing(attr::InputData::value, true);
+		expectWords(false);
+		split->setReadOnly(true);
+		split->onBindingMissing(attr::InputData::value, false);
+		expectWords(false);
+		split->setReadOnly(false);
+		expectWords(true);
+
+		split->disable();
+		split->setReadOnly(false);
+		expectWords(false);
+	}
+
+	TEST_F(CascadeSplit, AWordSpacesTheBordersOfAHandMove) {
+
+		clickWord(true);
+		pull(1u, -20);
+		EXPECT_NE(split->value().borders[1], formula(1.F).borders[1]);
+		sent.clear();
+
+		clickWord(true);
+		EXPECT_NEAR(split->value().borders[1], formula(1.F).borders[1], 1e-2F);
+		ASSERT_EQ(sent.size(), 1u);
+		EXPECT_EQ(sent.back().phase, InputChangePhase::eCommit);
+		clickWord(true);
+		EXPECT_EQ(sent.size(), 1u);
+
+		// Mixed is a change, the same value or not
+		split->setMixed(true);
+		clickWord(true);
+		EXPECT_FALSE(split->isMixed());
+		EXPECT_EQ(sent.size(), 2u);
+	}
+
+	TEST_F(CascadeSplit, AWordEndsTheMixedState) {
+
+		split->setMixed(true);
+		clickWord(true);
+		EXPECT_FALSE(split->isMixed());
+		EXPECT_FALSE(split->blend()->isMixed());
+		EXPECT_EQ(split->value().lambda, 1.F);
+		EXPECT_EQ(count(InputChangePhase::eCommit), 1);
 	}
 }
