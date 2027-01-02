@@ -326,24 +326,18 @@ namespace {
 		}
 
 		/* locals a place may be rooted at: the written name and what it aliases; empty when none */
-		[[nodiscard]] DenseSet<String> rootsOf(ir::ExprRef place_) const {
-			while (place_.index < mod.exprs.size()) {
-				const auto& e = mod.exprs[place_.index];
-				if ((e.kind == ir::ExprKind::eField || e.kind == ir::ExprKind::eIndex || e.kind == ir::ExprKind::eRange) && not e.operands.empty()) {
-					place_ = e.operands.front();
-					continue;
-				}
-				if (e.kind == ir::ExprKind::eNameRef && e.local) {
-					DenseSet<String> roots { e.name };
-					const auto it = alias.find(e.name);
-					if (it != alias.end()) {
-						roots.insert(it->second.begin(), it->second.end());
-					}
-					return roots;
-				}
-				break;
+		[[nodiscard]] DenseSet<String> rootsOf(const ir::ExprRef place_) const {
+			const auto root = ir::localRoot(mod, place_);
+			if (root == nullptr) {
+				return {};
 			}
-			return {};
+
+			DenseSet<String> roots { root->name };
+			const auto it = alias.find(root->name);
+			if (it != alias.end()) {
+				roots.insert(it->second.begin(), it->second.end());
+			}
+			return roots;
 		}
 
 		void assignTo(ir::ExprRef place_, const ir::UniformScope scope_) {

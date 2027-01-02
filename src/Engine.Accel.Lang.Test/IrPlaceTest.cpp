@@ -119,4 +119,21 @@ namespace AccelLang {
 		EXPECT_TRUE(disjointOf("let v = f32vec4(1.0);", "v.x", "v.y"));
 		EXPECT_FALSE(disjointOf("let v = f32vec4(1.0);", "v.xy", "v.y"));
 	}
+
+	TEST(PlaceTest, LocalRootOfAPlace) {
+		const auto source = String { prelude } + "fn main() {\nlet v = f32vec4(1.0);\nlet o: Outer;\n"
+			"{ let p = &mut v; }\n{ let p = &mut o.l; }\n{ let p = &mut o.l[1u].d[0u .. 4u]; }\n"
+			"{ let p = &mut a[0u]; }\n{ let p = &mut buf.data[0u]; }\n}\n";
+		const auto res = parseModule("M", source, EntryKind::eCompute, ModuleResolver { noIncludes });
+		ASSERT_TRUE(res.has_value()) << res.error().front().message();
+
+		Vector<String> roots {};
+		for (const auto& stmt : res->stmts) {
+			if (stmt.kind == StmtKind::eDeclareRef) {
+				const auto* root = localRoot(*res, stmt.lhs);
+				roots.emplace_back(root != nullptr ? root->name : String { "none" });
+			}
+		}
+		EXPECT_EQ(roots, (Vector<String> { "v", "o", "o", "none", "none" }));
+	}
 }
