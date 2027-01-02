@@ -22,7 +22,7 @@ namespace hg::engine::reflow::uikit {
 		public InheritMeta<SliderTrack, Stack> {
 	private:
 		friend class SliderHandle;
-		friend SharedPtr<SliderTrack> makeSliderTrack(ref<const SliderTrackNames>, const u32);
+		friend SharedPtr<SliderTrack> makeSliderTrack(ref<const SliderTrackNames>, const u32, SharedPtr<Surface>);
 
 	public:
 		using this_type = SliderTrack;
@@ -117,7 +117,7 @@ namespace hg::engine::reflow::uikit {
 		EventReply invokeOnMouseMove(ref<const MouseMoveEvent> event_) override;
 
 	private:
-		void build();
+		void build(SharedPtr<Surface> bar_);
 
 		[[nodiscard]] f32 handleWidth() const noexcept;
 
@@ -140,7 +140,12 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] EventReply keyDown(ref<const SliderHandle> handle_, ref<const KeyboardEvent> event_);
 	};
 
-	[[nodiscard]] extern SharedPtr<SliderTrack> makeSliderTrack(ref<const SliderTrackNames> names_, const u32 handles_);
+	/** bar_ takes the place of the own surface of the component names_.bar. */
+	[[nodiscard]] extern SharedPtr<SliderTrack> makeSliderTrack(
+		ref<const SliderTrackNames> names_,
+		const u32 handles_,
+		SharedPtr<Surface> bar_ = nullptr
+	);
 
 	/** A track with one fill and the component styles of the slider inputs. */
 	[[nodiscard]] extern SharedPtr<SliderTrack> makeInputSliderTrack(const u32 handles_);

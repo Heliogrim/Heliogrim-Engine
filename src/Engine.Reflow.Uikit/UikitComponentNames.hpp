@@ -182,6 +182,10 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto colorAreaShade = "color-area-shade"sv;
 		constexpr static auto colorAreaHandle = "color-area-handle"sv;
 
+		constexpr static auto colorBarTrack = "color-bar-track"sv;
+		constexpr static auto colorBar = "color-bar"sv;
+		constexpr static auto colorBarHandle = "color-bar-handle"sv;
+
 		constexpr static auto cascadeTrack = "cascade-track"sv;
 		constexpr static auto cascadeAxis = "cascade-axis"sv;
 		constexpr static auto cascadeSegment = "cascade-segment"sv;

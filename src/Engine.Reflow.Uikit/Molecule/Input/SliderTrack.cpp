@@ -255,9 +255,9 @@ EventReply uikit::SliderTrack::invokeOnMouseMove(ref<const MouseMoveEvent> event
 	return EventResponse::eConsumed;
 }
 
-void uikit::SliderTrack::build() {
+void uikit::SliderTrack::build(SharedPtr<Surface> bar_) {
 
-	_bar = makeStateSurface(_names.bar);
+	_bar = bar_ != nullptr ? ::hg::move(bar_) : makeStateSurface(_names.bar);
 	addChild(_bar);
 
 	for (const auto& name : _names.fills) {
@@ -417,9 +417,13 @@ EventReply uikit::SliderTrack::keyDown(ref<const SliderHandle> handle_, ref<cons
 	return EventReply::consumed();
 }
 
-SharedPtr<uikit::SliderTrack> uikit::makeSliderTrack(ref<const SliderTrackNames> names_, const u32 handles_) {
+SharedPtr<uikit::SliderTrack> uikit::makeSliderTrack(
+	ref<const SliderTrackNames> names_,
+	const u32 handles_,
+	SharedPtr<Surface> bar_
+) {
 	auto track = make_sptr<SliderTrack>(names_, handles_);
-	track->build();
+	track->build(::hg::move(bar_));
 	return track;
 }
 
