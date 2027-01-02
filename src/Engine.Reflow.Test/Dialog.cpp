@@ -6,6 +6,7 @@
 #include <Engine.Reflow.Uikit/Organism/Dialog/Dialog.hpp>
 
 #include "ModalFixture.hpp"
+#include "WidgetTestKit.hpp"
 
 import Engine.Common;
 import Engine.Input;
@@ -18,6 +19,8 @@ using namespace hg;
 
 namespace ReflowModule {
 	namespace {
+		using ::hg::test::centreOf;
+
 		struct DialogFixture :
 			public ModalFixture {
 			Vector<u32> results;
@@ -39,11 +42,6 @@ namespace ReflowModule {
 
 			[[nodiscard]] sptr<Widget> buttonOf(ref<const DialogHandle> handle_, const u32 idx_) const {
 				return find<Widget>(handle_.widget.lock(), "dialog-button-" + std::to_string(idx_));
-			}
-
-			[[nodiscard]] static math::vec2 centreOf(ref<const sptr<Widget>> widget_) {
-				const auto& state = widget_->getLayoutState();
-				return state.layoutOffset + state.layoutSize * 0.5F;
 			}
 		};
 	}

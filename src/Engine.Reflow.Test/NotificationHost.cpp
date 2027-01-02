@@ -12,6 +12,7 @@
 #include <Engine.Reflow.Uikit/Organism/Notification/ToastCard.hpp>
 
 #include "ModalFixture.hpp"
+#include "WidgetTestKit.hpp"
 
 import Engine.Common;
 import Engine.Reflow;
@@ -85,11 +86,6 @@ namespace hg::test {
 
 			[[nodiscard]] sptr<Widget> card(const u64 id_) const {
 				return find<Widget>(host, "toast-" + std::to_string(id_));
-			}
-
-			[[nodiscard]] static math::vec2 centreOf(ref<const sptr<Widget>> widget_) {
-				const auto& state = widget_->getLayoutState();
-				return state.layoutOffset + state.layoutSize * 0.5F;
 			}
 
 			void click(const math::vec2 at_) {
