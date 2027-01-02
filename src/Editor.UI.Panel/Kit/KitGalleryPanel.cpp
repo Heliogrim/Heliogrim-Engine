@@ -138,6 +138,8 @@ namespace {
 		wptr<TooltipService> tooltips_
 	);
 
+	void addDirections(ref<VerticalLayout> section_);
+
 	void addGradientRows(ref<VerticalLayout> section_);
 
 	void addSwatchRows(ref<VerticalLayout> section_);
@@ -247,6 +249,10 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<const sptr<TooltipService>> too
 	auto sliders = makeGallerySection("Sliders");
 	addSliders(*sliders, tooltips_);
 	column->addChild(::hg::move(sliders));
+
+	auto directions = makeGallerySection("Direction");
+	addDirections(*directions);
+	column->addChild(::hg::move(directions));
 
 	auto gradients = makeGallerySection("Gradients");
 	addGradientRows(*gradients);
@@ -1419,6 +1425,51 @@ namespace {
 		}
 
 		return split;
+	}
+
+	void addDirections(ref<VerticalLayout> section_) {
+		const auto make = [](const f64 azimuth_, const f64 elevation_) {
+			auto field = makeDirectionField();
+			field->setDefaultValue(SomeVal<math::dvec2>(math::dvec2 { 0., 90. }));
+			field->setValue({ azimuth_, elevation_ });
+			return field;
+		};
+		const auto add = [&section_](const StringView label_, const sptr<DirectionField>& field_) {
+			section_.addChild(makeFormRow(label_, { field_ }, field_));
+		};
+
+		add("Idle", make(142., 38.));
+
+		// Hover and focus show on the globe
+		auto hover = make(142., 38.);
+		hover->globe()->setStyleState(InteractiveStateFlagBits::eHover, true);
+		add("Hover", hover);
+
+		auto focus = make(142., 38.);
+		focus->globe()->setStyleState(InteractiveStateFlagBits::eFocus, true);
+		add("Focus", focus);
+
+		add("Back side", make(0., 75.1));
+		add("Straight above", make(0., 90.));
+
+		// For the gallery only so far, the panel shows one actor at a time
+		auto mixed = make(142., 38.);
+		mixed->setMixed(0u, true);
+		add("Mixed", mixed);
+
+		// Typed and committed, as a user does it
+		auto rejected = make(142., 38.);
+		rejected->number(1u)->setEditText("120");
+		rejected->number(1u)->updateValueAndValidity(true, true);
+		add("Invalid", rejected);
+
+		auto disabled = make(142., 38.);
+		applyRowState(*disabled, RowState::eDisabled);
+		add("Disabled", disabled);
+
+		auto readOnly = make(142., 38.);
+		applyRowState(*readOnly, RowState::eReadOnly);
+		add("Read-only", readOnly);
 	}
 
 	sptr<VerticalLayout> makeCascadeRows(wptr<TooltipService> tooltips_) {

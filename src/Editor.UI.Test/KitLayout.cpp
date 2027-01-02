@@ -1265,6 +1265,210 @@ namespace hg::test {
 		}
 	}
 
+	TEST_F(KitLayout, DirectionStatesKeepTheirRects) {
+		ctx.localSize = math::vec2 { 800.F, 600.F };
+		const auto service = make_sptr<uikit::TooltipService>();
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto provider = mount(gallery);
+		// The message of the refused entry shows a tick later
+		ReflowEngine::tick(state, provider, clone(ctx));
+
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto rows = allOf<uikit::FieldRow>(sectionOf(all, "Direction"));
+		ASSERT_EQ(rows.size(), 9uz);
+
+		// Place within the row and size of the globe, both numbers and the label
+		const auto rectsOf = [](ref<const sptr<uikit::FieldRow>> row_) {
+			const auto label = row_->label()->labelText()->getText();
+			const auto field = controlOf<uikit::DirectionField>(Vector<sptr<Widget>> { row_ }, label);
+			const auto origin = row_->getLayoutState().layoutOffset;
+			auto result = std::array<math::vec4, 4> {};
+			auto i = 0uz;
+			for (const auto& part : std::array<sptr<Widget>, 4> {
+					field->globe(), field->number(0u), field->number(1u), row_->label()
+				}) {
+				const auto& box = part->getLayoutState();
+				result[i++] = math::vec4 { box.layoutOffset - origin, box.layoutSize };
+			}
+			return result;
+		};
+
+		// Each row shows the state it names
+		const auto fieldOf = [&rows](const auto row_) {
+			const auto label = rows[row_]->label()->labelText()->getText();
+			return controlOf<uikit::DirectionField>(Vector<sptr<Widget>> { rows[row_] }, label);
+		};
+		const auto wearsBack = [](ref<const sptr<uikit::DirectionField>> field_) {
+			auto parts = Vector<sptr<Widget>> {};
+			collect(field_->globe()->dial(), parts);
+			return hg::FindIf(parts, [](const auto& part_) {
+				return isSurfaceOf(part_, uikit::UikitComponentNames::directionGlobeDotBack);
+			}) != parts.end();
+		};
+		EXPECT_TRUE(hasState(fieldOf(1uz)->globe(), InteractiveStateFlagBits::eHover));
+		EXPECT_TRUE(hasState(fieldOf(2uz)->globe(), InteractiveStateFlagBits::eFocus));
+		EXPECT_TRUE(wearsBack(fieldOf(3uz)));
+		EXPECT_FALSE(wearsBack(fieldOf(0uz)));
+		EXPECT_EQ(fieldOf(4uz)->value().x, 0.);
+		EXPECT_EQ(fieldOf(4uz)->value().y, 90.);
+		EXPECT_TRUE(fieldOf(5uz)->number(0u)->isMixed());
+		EXPECT_FALSE(fieldOf(5uz)->number(1u)->isMixed());
+		EXPECT_TRUE(hasState(fieldOf(7uz)->globe(), InteractiveStateFlagBits::eDisable));
+		for (auto axis = 0u; axis < 2u; ++axis) {
+			EXPECT_TRUE(hasState(fieldOf(7uz)->number(axis), InteractiveStateFlagBits::eDisable)) << axis;
+			EXPECT_TRUE(fieldOf(8uz)->number(axis)->isReadOnly()) << axis;
+		}
+
+		const auto idle = rectsOf(rows[0]);
+		for (const auto& rect : idle) {
+			EXPECT_GT(rect.z, 0.F);
+			EXPECT_GT(rect.w, 0.F);
+		}
+		for (auto row = 1uz; row < rows.size(); ++row) {
+			const auto rects = rectsOf(rows[row]);
+			for (auto part = 0uz; part < idle.size(); ++part) {
+				EXPECT_NEAR(rects[part].x, idle[part].x, 0.01F) << row << " " << part;
+				EXPECT_NEAR(rects[part].z, idle[part].z, 0.01F) << row << " " << part;
+				// Without a font the dot of a changed value is higher than the label, so the label keeps its middle
+				if (part == 3uz) {
+					EXPECT_NEAR(rects[part].y + rects[part].w * 0.5F, idle[part].y + idle[part].w * 0.5F, 0.01F) << row;
+					continue;
+				}
+
+				EXPECT_NEAR(rects[part].y, idle[part].y, 0.01F) << row << " " << part;
+				EXPECT_NEAR(rects[part].w, idle[part].w, 0.01F) << row << " " << part;
+			}
+		}
+
+		// The invalid row is higher by its message only
+		const auto height = rows[0]->getLayoutState().layoutSize.y;
+		for (auto row = 1uz; row < rows.size(); ++row) {
+			const auto message = row == 6uz ? rows[row]->messageText()->getLayoutState().layoutSize.y : 0.F;
+			EXPECT_NEAR(rows[row]->getLayoutState().layoutSize.y, height + message, 0.01F) << row;
+		}
+		EXPECT_GT(rows[6]->getLayoutState().layoutSize.y, height);
+	}
+
+	TEST_F(KitLayout, DirectionRingsAreNotCut) {
+		using Names = uikit::UikitComponentNames;
+		ctx.localSize = math::vec2 { 320.F, 200.F };
+
+		// Left, top, right and bottom of what the ring of a part paints
+		const auto ringOf = [](ref<const sptr<Widget>> part_, const f32 ring_) {
+			const auto& box = part_->getLayoutState();
+			return math::vec4 {
+				box.layoutOffset - math::vec2 { ring_, ring_ },
+				box.layoutOffset + box.layoutSize + math::vec2 { ring_, ring_ }
+			};
+		};
+		const auto meet = [](ref<const math::vec4> a_, ref<const math::vec4> b_) {
+			return a_.x <= b_.z && b_.x <= a_.z && a_.y <= b_.w && b_.y <= a_.w;
+		};
+
+		for (auto focused = 0u; focused < 3u; ++focused) {
+			const auto field = uikit::makeDirectionField();
+			const auto row = uikit::makeFieldRow("Direction"sv, field);
+			const auto provider = mount(row);
+
+			const auto face = sptr<Widget> { field->globe()->dial()->face() };
+			const auto wells = std::array<sptr<Widget>, 2> {
+				surfaceOf(field->number(0u), Names::field),
+				surfaceOf(field->number(1u), Names::field)
+			};
+			const auto owner = focused == 0u ? sptr<Widget> { field->globe() } : field->number(focused - 1u);
+			owner->setStyleState(InteractiveStateFlagBits::eFocus, true);
+			ReflowEngine::tick(state, provider, clone(ctx));
+
+			const auto part = focused == 0u ? face : wells[focused - 1u];
+			const auto ring = Cast<uikit::Surface>(part)->getStyleAttributes().valueOf<attr::PaintStyle::ringWidth>();
+			EXPECT_GT(ring, 0.F) << focused;
+
+			const auto painted = ringOf(part, ring);
+			auto clipping = 0u;
+			for (auto parent = part->parent(); parent != nullptr; parent = parent->parent()) {
+				const auto clips = Cast<uikit::HorizontalLayout>(parent) != nullptr
+					|| Cast<uikit::VerticalLayout>(parent) != nullptr;
+				if (not clips) {
+					continue;
+				}
+
+				++clipping;
+
+				const auto outer = ringOf(parent, 0.F);
+				EXPECT_GE(painted.x, outer.x) << focused << parent->getTag();
+				EXPECT_GE(painted.y, outer.y) << focused << parent->getTag();
+				EXPECT_LE(painted.z, outer.z) << focused << parent->getTag();
+				EXPECT_LE(painted.w, outer.w) << focused << parent->getTag();
+			}
+			EXPECT_GT(clipping, 0u) << focused;
+			for (const auto& other : std::array { face, wells[0], wells[1] }) {
+				if (other != part) {
+					EXPECT_FALSE(meet(painted, ringOf(other, 0.F))) << focused << other->getTag();
+				}
+			}
+		}
+	}
+
+	TEST_F(KitLayout, DirectionRowIsCentred) {
+		using Names = uikit::UikitComponentNames;
+		// shortcut: no font here, the width of "Elevation" at 11.5 px is an estimate, measure it once a test has a font
+		constexpr auto elevationTextWidth = 50.F;
+		ctx.localSize = math::vec2 { 320.F, 200.F };
+
+		const auto field = uikit::makeDirectionField();
+		const auto row = uikit::makeFieldRow("Direction"sv, field);
+		const auto provider = mount(row);
+
+		const auto leading = [&field](const u32 axis_) {
+			auto parts = Vector<sptr<Widget>> {};
+			collect(field->number(axis_), parts);
+			const auto texts = allOf<uikit::Text>(parts);
+			const auto found = hg::FindIf(texts, [axis_](const auto& text_) {
+				return text_->getText() == (axis_ == 0u ? "Azimuth" : "Elevation");
+			});
+			return found != texts.end() ? *found : nullptr;
+		};
+		for (auto axis = 0u; axis < 2u; ++axis) {
+			const auto text = leading(axis);
+			ASSERT_NE(text, nullptr);
+			const auto& padding = text->getLayoutAttributes().valueOf<attr::BoxLayout::padding>();
+			text->set<attr::BoxLayout::minWidth>(
+				{ ReflowUnitType::eAbsolute, elevationTextWidth + padding.x + padding.z }
+			);
+		}
+		ReflowEngine::tick(state, provider, clone(ctx));
+
+		const auto middle = [](ref<const Widget> widget_) {
+			const auto& box = widget_.getLayoutState();
+			return box.layoutOffset.y + box.layoutSize.y * 0.5F;
+		};
+		EXPECT_NEAR(middle(*field->globe()), middle(*row->label()), 0.5F);
+		EXPECT_NEAR(middle(*field->number(0u)->parent()), middle(*row->label()), 0.5F);
+
+		for (auto axis = 0u; axis < 2u; ++axis) {
+			const auto text = leading(axis);
+			const auto well = surfaceOf(field->number(axis), Names::field);
+			EXPECT_NEAR(middle(*text), middle(*well), 0.5F) << axis;
+			const auto& padding = text->getLayoutAttributes().valueOf<attr::BoxLayout::padding>();
+			EXPECT_GE(padding.w, editor::ui::editorTokens.size.fieldTextDescent) << axis;
+			EXPECT_GE(text->getLayoutState().layoutSize.y, padding.y + padding.w) << axis;
+		}
+
+		// In a 320 panel the whole names leave too little room for the value, so this is the mockup's width
+		ctx.localSize.x = 400.F;
+		ReflowEngine::tick(state, provider, clone(ctx));
+		for (auto axis = 0u; axis < 2u; ++axis) {
+			const auto parts = fieldParts(field->number(axis));
+			const auto value = std::ranges::find_if(
+				parts.row,
+				[](const auto& part_) { return hasClass(part_, Names::fieldText); }
+			);
+			ASSERT_NE(value, parts.row.end());
+			EXPECT_GE((*value)->getLayoutState().layoutSize.x, 38.F) << axis;
+		}
+	}
+
 	TEST_F(KitLayout, ColourHandleRingsAreNotCut) {
 		using Names = uikit::UikitComponentNames;
 
@@ -1579,11 +1783,11 @@ namespace hg::test {
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
 
-		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 75 field rows,
+		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 84 field rows,
 		 * the link button, 4 fold headers, add and remove of the dependent list and 3 icon buttons
 		 * 3 clickable chips and, in each of the 2 overflow rows, 6 chips and "+N", 2 chevrons of the component tree,
 		 * the 2 words of 4 cascade splits, the eyedropper of 3 color pickers. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 156uz);
+		EXPECT_EQ(count<uikit::ActionButton>(all), 165uz);
 		EXPECT_EQ(count<uikit::SegmentGroup>(all), 15uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
@@ -1641,10 +1845,10 @@ namespace hg::test {
 
 		/* 4 states, invalid, clamped and the scrub, then 5 number rows, 5 unit fields, the rejected entry,
 		 * 29 vector axes and the mass, the number and the vector of the searched rows,
-		 * and the 7 sliders with numbers and 2 for each of the 8 ranges. */
-		EXPECT_EQ(count<uikit::InputFloat>(all), 75uz);
+		 * and the 7 sliders with numbers and 2 for each of the 8 ranges and the 9 directions. */
+		EXPECT_EQ(count<uikit::InputFloat>(all), 93uz);
 		EXPECT_EQ(count<uikit::InputText>(all), 18uz);
-		EXPECT_EQ(count<uikit::FieldLabel>(all), 75uz);
+		EXPECT_EQ(count<uikit::FieldLabel>(all), 84uz);
 
 		const auto fieldRows = rowsOf<uikit::InputFloat>(all);
 		ASSERT_EQ(fieldRows.size(), 1uz);
@@ -1808,8 +2012,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 152 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 152uz + 35uz + 14uz + 2uz + 5uz + 3uz);
+		/* 161 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 161uz + 35uz + 14uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {
@@ -1824,8 +2028,8 @@ namespace hg::test {
 		/* 8 form rows, 7 mixed, 7 without value, 14 disabled or read-only and the rejected entry,
 		 * then 5 rows in the folds, 4 searched ones and 11 of the vector and dependent sections,
 		 * and the 7 sliders with numbers, the 8 ranges and the 4 cascade splits,
-		 * and the 12 gradient and 3 swatch rows. */
-		EXPECT_EQ(count<uikit::FieldRow>(all), 91uz);
+		 * and the 12 gradient and 3 swatch rows and the 9 directions. */
+		EXPECT_EQ(count<uikit::FieldRow>(all), 100uz);
 		EXPECT_EQ(count<uikit::InputSegment>(all), 9uz);
 		EXPECT_EQ(count<uikit::InputCheckbox>(all), 5uz);
 		EXPECT_EQ(count<uikit::InputSwitch>(all), 6uz);
@@ -1838,7 +2042,7 @@ namespace hg::test {
 			std::back_inserter(rows),
 			[](const auto& w_) { return Cast<uikit::FieldRow>(w_) != nullptr; }
 		);
-		ASSERT_EQ(rows.size(), 91uz);
+		ASSERT_EQ(rows.size(), 100uz);
 
 		// Only the number starts off its default, so only its label is marked
 		const auto form = allOf<uikit::FieldRow>(sectionOf(all, "Form rows"));
