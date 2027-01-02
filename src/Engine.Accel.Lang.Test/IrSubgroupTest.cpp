@@ -46,7 +46,16 @@ namespace AccelLang {
 		};
 
 		/* the result field, the execution mode and the extension: all three or none */
-		void expectReconvergence(ref<const SpirvText> out_, bool needed_, StringView source_);
+		void expectReconvergence(ref<const SpirvText> out_, const bool needed_, const StringView source_);
+
+		/* the Build tier text of a module that needs the mode, checked for the mode and for validity */
+		[[nodiscard]] String buildReconverging(const StringView source_);
+
+		/* the label of every block that holds an `instruction_` */
+		[[nodiscard]] Vector<String> blocksOf(const StringView text_, const StringView instruction_);
+
+		/* a conditional branch leads to `block_` and its other arm does not go on into it */
+		[[nodiscard]] bool behindBranch(const StringView text_, const StringView block_);
 	}
 
 	TEST(SubgroupTest, VariablesEmitOnlyTheBasicCapability) {
@@ -250,12 +259,82 @@ namespace AccelLang {
 			"\tbuf.data[i] = sum;",
 			"fn once() -> u32 { return subgroup_count(true); }\n"
 		);
-		const auto mod = parse(source);
-		ASSERT_TRUE(mod.has_value()) << source << mod.error().front().message();
-		const auto out = spirvAt(*mod, Tier::eBuild);
-		ASSERT_TRUE(out.diagnostics.empty()) << source << out.diagnostics.front().message();
-		EXPECT_TRUE(spirv::validate(out.result.words, "M").empty()) << out.text;
-		expectReconvergence(out, true, source);
+		EXPECT_FALSE(buildReconverging(source).empty());
+	}
+
+	TEST(SubgroupTest, BuildRemovesDeadLocalsWithReconvergence) {
+		const auto text = buildReconverging(
+			kernel(
+				"let dead = i;\n"
+				"\tdead = 2u;\n"
+				"\tlet a = i;\n"
+				"\tlet b = a;\n"
+				"\tlet c = twice(b);\n"
+				"\tlet unused = i * 3u;\n"
+				"\tbuf.data[i] = c + subgroup_count(true);\n"
+				"\tif (i == 0u) { buf.data[0] = 1u; }",
+				"fn twice(v: u32) -> u32 { return v + v; }\n"
+			)
+		);
+		EXPECT_EQ(countOf(text, "OpVariable %_ptr_Function"), 0uz) << text;
+		EXPECT_EQ(countOf(text, "OpStore "), 2uz) << text;
+	}
+
+	TEST(SubgroupTest, BuildKeepsGroupOpInBreakBlock) {
+		/* the language takes the condition, the optimizer folds it: the `break` is the only exit */
+		const auto text = buildReconverging(
+			kernel(
+				"let sum = 0u;\n"
+				"\tlet j = 0u;\n"
+				"\twhile (0u < 1u) {\n"
+				"\t\tif (j >= i) {\n"
+				"\t\t\tsum = subgroup_count(true);\n"
+				"\t\t\tbreak;\n"
+				"\t\t}\n"
+				"\t\t++j;\n"
+				"\t}\n"
+				"\tbuf.data[i] = sum;"
+			)
+		);
+		EXPECT_EQ(countOf(text, "OpLoopMerge "), 1uz) << text;
+		EXPECT_EQ(countOf(text, "OpBranchConditional "), 1uz) << text;
+		const auto blocks = blocksOf(text, "OpGroupNonUniformBallotBitCount");
+		ASSERT_EQ(blocks.size(), 1uz) << text;
+		EXPECT_FALSE(text.contains("OpLoopMerge " + blocks.front() + " ")) << blocks.front() << "\n" << text;
+		EXPECT_TRUE(behindBranch(text, blocks.front())) << blocks.front() << "\n" << text;
+	}
+
+	TEST(SubgroupTest, BuildKeepsGroupOpUnderLaneBranch) {
+		const auto text = buildReconverging(
+			kernel(
+				"let a = subgroup_count(true);\n"
+				"\tlet b = 0u;\n"
+				"\tif (i > 3u) { b = subgroup_count(true); }\n"
+				"\tbuf.data[i] = a + b;"
+			)
+		);
+		for (const auto instruction : { "OpGroupNonUniformBallot", "OpGroupNonUniformBallotBitCount" }) {
+			const auto blocks = blocksOf(text, instruction);
+			ASSERT_EQ(blocks.size(), 2uz) << instruction << "\n" << text;
+			EXPECT_FALSE(behindBranch(text, blocks.front())) << blocks.front() << "\n" << text;
+			EXPECT_TRUE(behindBranch(text, blocks.back())) << blocks.back() << "\n" << text;
+		}
+	}
+
+	TEST(SubgroupTest, BuildKeepsGroupOpBehindEarlyReturn) {
+		const auto text = buildReconverging(
+			kernel(
+				"buf.data[i] = count(i > 3u);",
+				"fn count(c: bool) -> u32 {\n"
+				"\tif (c) { return 0u; }\n"
+				"\treturn subgroup_count(true);\n"
+				"}\n"
+			)
+		);
+		EXPECT_EQ(countOf(text, "OpFunctionCall "), 0uz) << text;
+		const auto blocks = blocksOf(text, "OpGroupNonUniformBallotBitCount");
+		ASSERT_EQ(blocks.size(), 1uz) << text;
+		EXPECT_TRUE(behindBranch(text, blocks.front())) << blocks.front() << "\n" << text;
 	}
 }
 
@@ -292,6 +371,53 @@ namespace AccelLang {
 			EXPECT_EQ(out_.result.maximalReconvergence, needed_) << source_;
 			EXPECT_EQ(countOf(out_.text, " MaximallyReconvergesKHR\n"), count) << source_ << out_.text;
 			EXPECT_EQ(countOf(out_.text, "OpExtension \"SPV_KHR_maximal_reconvergence\"\n"), count) << source_ << out_.text;
+		}
+
+		String buildReconverging(const StringView source_) {
+			const auto mod = parse(source_);
+			if (not mod.has_value()) {
+				ADD_FAILURE() << source_ << mod.error().front().message();
+				return {};
+			}
+
+			auto out = spirvAt(*mod, Tier::eBuild);
+			EXPECT_TRUE(out.diagnostics.empty()) << source_ << out.diagnostics.front().message();
+			EXPECT_TRUE(spirv::validate(out.result.words, "M").empty()) << out.text;
+			expectReconvergence(out, true, source_);
+			return std::move(out.text);
+		}
+
+		Vector<String> blocksOf(const StringView text_, const StringView instruction_) {
+			Vector<String> blocks {};
+			const auto needle = " = " + String { instruction_ } + " ";
+			for (auto at = text_.find(needle); at != StringView::npos; at = text_.find(needle, at + 1uz)) {
+				const auto label = text_.rfind(" = OpLabel\n", at);
+				const auto begin = text_.rfind('\n', label) + 1uz;
+				blocks.emplace_back(text_.substr(begin, label - begin));
+			}
+			return blocks;
+		}
+
+		bool behindBranch(const StringView text_, const StringView block_) {
+			constexpr auto branch = StringView { "OpBranchConditional " };
+			for (auto at = text_.find(branch); at != StringView::npos; at = text_.find(branch, at + 1uz)) {
+				/* condition, true label, false label */
+				std::istringstream line { std::string { text_.substr(at, text_.find('\n', at) - at) } };
+				std::string opcode {}, condition {}, onTrue {}, onFalse {};
+				line >> opcode >> condition >> onTrue >> onFalse;
+				if (StringView { onTrue } != block_ && StringView { onFalse } != block_) {
+					continue;
+				}
+
+				const auto other = String { StringView { onTrue } == block_ ? onFalse : onTrue };
+				const auto begin = text_.find(other + " = OpLabel\n");
+				const auto end = text_.find(" = OpLabel\n", begin + other.size() + 1uz);
+				const auto arm = String { text_.substr(begin, end - begin) };
+				if (not arm.contains("OpBranch " + String { block_ } + "\n")) {
+					return true;
+				}
+			}
+			return false;
 		}
 	}
 }
