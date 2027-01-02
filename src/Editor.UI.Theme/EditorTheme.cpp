@@ -514,6 +514,122 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		theme.addComponentStyle(Names::toggleKnob, ::hg::move(knob));
 
 		addSpace(theme, clear, Names::togglePad, sz.togglePad, None);
+
+		// The ring of a handle is paint outside its box, the side padding keeps it inside the track
+		auto sliderTrack = ComponentStyle {};
+		fixedSize(sliderTrack, None, sz.control);
+		sliderTrack.box.with<attr::BoxLayout::widthGrow>(1.F);
+		sliderTrack.box.with<attr::BoxLayout::padding>(Padding { sz.sliderHandleRing, 0.F, sz.sliderHandleRing, 0.F });
+		theme.addComponentStyle(Names::sliderTrack, ::hg::move(sliderTrack));
+
+		// The bar of a slider and the segments of the cascade split
+		const auto addBar = [&](
+			const StringView name_,
+			const engine::color color_,
+			const f32 radius_,
+			const f32 height_
+		) {
+			auto bar = surface(color_, radius_);
+			fixedSize(bar, None, height_);
+			bar.states.emplace_back(layer(StyleStates { eDisable }, dimmed(color_)));
+			theme.addComponentStyle(name_, ::hg::move(bar));
+		};
+		// The ring space of the number's field comes on top of its width and out of the gap
+		addSpace(theme, clear, Names::sliderGap, sz.sliderGap - sz.fieldRingSpace, None);
+		addSpace(theme, clear, Names::sliderNumber, sz.sliderNumberWidth + 2.F * sz.fieldRingSpace, None);
+		addBar(Names::sliderBar, n.n6, t.radius.sliderBar, sz.sliderBar);
+		addBar(Names::sliderFill, t.frost.v700, t.radius.sliderBar, sz.sliderBar);
+
+		const auto addSliderHandle = [&](
+			const StringView name_,
+			ComponentStyle handle_,
+			const engine::color disabledFill_,
+			const Opt<engine::color> disabledBorder_
+		) {
+			fixedSize(handle_, sz.sliderHandle, sz.sliderHandle);
+			handle_.paint.with<attr::PaintStyle::ringColor>(n.n3);
+			handle_.paint.with<attr::PaintStyle::ringWidth>(sz.sliderHandleRing);
+			auto focus = layer(StyleStates { eFocus }, None, None, t.frost.v500);
+			focus.paint.with<attr::PaintStyle::ringWidth>(sz.sliderHandleRing);
+			handle_.states.emplace_back(::hg::move(focus));
+			// Disable outranks focus, so a locked handle keeps its n3 ring
+			auto locked = layer(StyleStates { eDisable }, disabledFill_, disabledBorder_, n.n3);
+			locked.paint.with<attr::PaintStyle::ringWidth>(sz.sliderHandleRing);
+			handle_.states.emplace_back(::hg::move(locked));
+			theme.addComponentStyle(name_, ::hg::move(handle_));
+		};
+
+		auto handle = surface(n.n12, t.radius.sliderHandle);
+		handle.states.emplace_back(layer(StyleStates { eHover }, n.n11));
+		// Fill and border opaque, or the bar shows through a locked handle
+		addSliderHandle(Names::sliderHandle, ::hg::move(handle), blended(dimmed(n.n12), n.n3), None);
+		addSliderHandle(
+			Names::sliderHandleMixed,
+			surface(n.n3, t.radius.sliderHandle, n.n12),
+			n.n3,
+			blended(dimmed(n.n12), n.n3)
+		);
+
+		/* The cascade split: ranges on an axis, and a border as the line in the middle of a handle */
+
+		auto cascadeTrack = ComponentStyle {};
+		fixedSize(cascadeTrack, None, sz.cascadeTrack);
+		cascadeTrack.box.with<attr::BoxLayout::widthGrow>(1.F);
+		theme.addComponentStyle(Names::cascadeTrack, ::hg::move(cascadeTrack));
+
+		auto axis = surface(n.n1, t.radius.cascadeAxis, n.n6);
+		fixedSize(axis, None, sz.cascadeAxis);
+		axis.states.emplace_back(layer(StyleStates { eDisable }, dimmed(n.n1), dimmed(n.n6)));
+		theme.addComponentStyle(Names::cascadeAxis, ::hg::move(axis));
+
+		const auto farFill = withAlpha(t.frost.v700, t.tint.cascadeFar);
+		const auto farFillAlt = withAlpha(t.frost.v800, t.tint.cascadeFar);
+		addBar(Names::cascadeSegment, t.frost.v700, 0.F, sz.cascadeSegment);
+		addBar(Names::cascadeSegmentAlt, t.frost.v800, 0.F, sz.cascadeSegment);
+		addBar(Names::cascadeSegmentFar, farFill, 0.F, sz.cascadeSegment);
+		addBar(Names::cascadeSegmentFarAlt, farFillAlt, 0.F, sz.cascadeSegment);
+
+		// The padding narrows what is painted to the line, the whole handle takes the mouse
+		const auto addCascadeBorder = [&](
+			const StringView name_,
+			ComponentStyle border_,
+			const f32 lineWidth_,
+			const engine::color disabledFill_,
+			const Opt<engine::color> disabledBorder_
+		) {
+			const auto side = (sz.sliderHandle - lineWidth_) * 0.5F;
+			fixedSize(border_, sz.sliderHandle, sz.cascadeBorderHeight);
+			border_.box.with<attr::BoxLayout::padding>(Padding { side, 0.F, side, 0.F });
+			auto focus = layer(StyleStates { eFocus }, None, None, t.frost.v500);
+			focus.paint.with<attr::PaintStyle::ringWidth>(sz.sliderHandleRing);
+			border_.states.emplace_back(::hg::move(focus));
+			// Disable outranks focus, so a locked border drops the ring
+			auto locked = layer(StyleStates { eDisable }, disabledFill_, disabledBorder_);
+			locked.paint.with<attr::PaintStyle::ringWidth>(0.F);
+			border_.states.emplace_back(::hg::move(locked));
+			theme.addComponentStyle(name_, ::hg::move(border_));
+		};
+		addCascadeBorder(
+			Names::cascadeBorder,
+			surface(n.n12, t.radius.cascadeBorder),
+			sz.cascadeBorderWidth,
+			blended(dimmed(n.n12), n.n3),
+			None
+		);
+		// Wider by its own border, else the border leaves no core to show
+		addCascadeBorder(
+			Names::cascadeBorderMixed,
+			surface(n.n3, t.radius.cascadeBorder, n.n12),
+			sz.cascadeBorderWidth + 2.F * sz.border,
+			n.n3,
+			blended(dimmed(n.n12), n.n3)
+		);
+
+		theme.addComponentStyle(Names::cascadeLabel, text(font_, t.type.small, TextAlign::eMiddleLeft, n.n9));
+		auto endWord = text(font_, t.type.secondary, TextAlign::eMiddleLeft, n.n9);
+		endWord.states.emplace_back(textLayer(StyleStates { eHover }, n.n11));
+		endWord.states.emplace_back(textLayer(StyleStates { eDisable }, dimmed(n.n9)));
+		theme.addComponentStyle(Names::cascadeEndText, ::hg::move(endWord));
 	}
 
 	theme.addComponentStyle(EditorUiComponentNames::panelPlaceholder, surface(n.n3, 0.F));

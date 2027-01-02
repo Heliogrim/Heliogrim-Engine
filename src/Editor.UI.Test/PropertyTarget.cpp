@@ -834,31 +834,31 @@ namespace hg::test {
 		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
 		const auto view = buildView("Camera Component", nmpt<const HierarchyComponent> { pair.first }, targetOf(key));
 		ASSERT_NE(view, nullptr);
-		const auto fov = Cast<uikit::InputFloat>(inputOf(view, "Field of View"));
+		const auto fov = Cast<uikit::SliderField>(inputOf(view, "Field of View"));
 		ASSERT_NE(fov, nullptr);
 
 		FieldHost host;
 		host.show(view);
 		host.reflow();
-		EXPECT_EQ(fov->value(), 45.0);
+		EXPECT_EQ(fov->number()->value(), 45.0);
 
 		key.set(keyOf(pair.second));
 		host.tick(std::chrono::seconds { 1 });
 		host.reflow();
-		EXPECT_EQ(fov->value(), 70.0);
+		EXPECT_EQ(fov->number()->value(), 70.0);
 
-		type(*fov, "60");
+		type(*fov->number(), "60");
 		EXPECT_EQ(pair.second->getFov(), 60.F);
 		EXPECT_EQ(pair.first->getFov(), 45.F);
 
 		for (const auto& [text, limit] : { std::pair { "1", 1.F }, std::pair { "179", 179.F } }) {
-			type(*fov, text);
+			type(*fov->number(), text);
 			EXPECT_EQ(pair.second->getFov(), limit) << text;
 		}
 		for (const auto* const text : { "0.9", "179.1", "180" }) {
-			type(*fov, text);
+			type(*fov->number(), text);
 			EXPECT_EQ(pair.second->getFov(), 179.F) << text;
-			EXPECT_EQ(fov->value(), 179.0) << text;
+			EXPECT_EQ(fov->number()->value(), 179.0) << text;
 		}
 	}
 
@@ -1156,7 +1156,21 @@ namespace hg::test {
 	}
 
 	class LightFields :
-		public PropertyTarget {};
+		public PropertyTarget {
+	public:
+		/* The handle has no extent without a theme */
+		static void showThemed(FieldHost& host_, ref<const sptr<engine::reflow::Widget>> view_) {
+			auto themes = Vector<theming::Theme> {};
+			themes.emplace_back(hg::editor::ui::makeEditorTheme({}));
+			host_.window->setProviderThemes(::hg::move(themes));
+			host_.show(view_);
+			host_.reflow();
+		}
+
+		static void button(ref<const FieldHost> host_, const math::ivec2 at_, const bool down_) {
+			WindowManager::get()->route(host_.window, engine::input::event::MouseButtonEvent { at_, 1u, down_, 0u });
+		}
+	};
 
 	TEST_F(LightFields, DirectionIsShownInDegrees) {
 		auto pair = spawnPair<DirectionalLightComponent>();
@@ -1218,7 +1232,7 @@ namespace hg::test {
 		host.reflow();
 
 		const auto luminance = Cast<uikit::InputVec>(inputOf(view, "Luminance"));
-		const auto distance = Cast<uikit::InputFloat>(inputOf(view, "Distance"));
+		const auto distance = Cast<uikit::SliderField>(inputOf(view, "Distance"));
 		ASSERT_NE(luminance, nullptr);
 		ASSERT_NE(distance, nullptr);
 		for (auto i = 0u; i < 3u; ++i) {
@@ -1228,26 +1242,32 @@ namespace hg::test {
 			EXPECT_TRUE(luminance->axis(i)->isEditable()) << "channel " << i;
 			EXPECT_EQ(luminance->axis(i)->value(), static_cast<f64>(1u + i)) << "channel " << i;
 		}
-		EXPECT_TRUE(distance->isEditable());
-		EXPECT_EQ(distance->value(), 1.0);
+		EXPECT_TRUE(distance->number()->isEditable());
+		EXPECT_EQ(distance->number()->value(), 1.0);
 
 		key.set(keyOf(lit.second));
 		host.tick();
 		host.reflow();
 
-		EXPECT_EQ(distance->value(), 2.0);
+		EXPECT_EQ(distance->number()->value(), 2.0);
 		for (auto i = 0u; i < 3u; ++i) {
 			EXPECT_EQ(luminance->axis(i)->value(), static_cast<f64>(4u + i)) << "channel " << i;
 		}
 
 		type(*luminance->axis(1u), "12");
-		type(*distance, "7.5");
+		type(*distance->number(), "7.5");
 		EXPECT_EQ(lit.first->getLuminance().g, 2.F);
 		EXPECT_EQ(lit.first->getDistanceLimit(), 1.F);
 		EXPECT_EQ(lit.second->getLuminance().r, 4.F);
 		EXPECT_EQ(lit.second->getLuminance().g, 12.F);
 		EXPECT_EQ(lit.second->getLuminance().b, 6.F);
 		EXPECT_EQ(lit.second->getDistanceLimit(), 7.5F);
+
+		// The middle of the log span from 0.1 to 320 m
+		lit.second->setDistanceLimit(5.66F);
+		host.frames(10u);
+		EXPECT_NEAR(distance->slider()->track()->position(0u), 0.5, 0.001);
+		EXPECT_EQ(distance->number()->unitText()->getText(), "m");
 	}
 
 	TEST_F(LightFields, PointLightLuminanceAboveTheLimitStays) {
@@ -1287,8 +1307,9 @@ namespace hg::test {
 			targetOf(key)
 		);
 		ASSERT_NE(view, nullptr);
-		const auto distance = Cast<uikit::InputFloat>(inputOf(view, "Distance"));
-		ASSERT_NE(distance, nullptr);
+		const auto field = Cast<uikit::SliderField>(inputOf(view, "Distance"));
+		ASSERT_NE(field, nullptr);
+		const auto distance = field->number();
 
 		TestWindowManager::install();
 		{
@@ -1337,6 +1358,139 @@ namespace hg::test {
 		EXPECT_EQ(pair.first->getDistanceLimit(), 0.1F);
 	}
 
+	TEST_F(LightFields, DistanceZeroIsShownAndKept) {
+		auto pair = spawnPair<PointLightComponent>();
+		pair.first->setDistanceLimit(10.F);
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView(
+			"Point Light Component",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
+		ASSERT_NE(view, nullptr);
+		const auto distance = Cast<uikit::SliderField>(inputOf(view, "Distance"));
+		ASSERT_NE(distance, nullptr);
+
+		TestWindowManager::install();
+		{
+			FieldHost host;
+			showThemed(host, view);
+			/* From a distance on the slider, so the start is a place the handle has to go to */
+			ASSERT_GT(distance->slider()->track()->position(0u), 0.0);
+
+			pair.first->setDistanceLimit(0.F);
+			host.frames(10u);
+
+			EXPECT_EQ(distance->number()->value(), 0.0);
+			EXPECT_EQ(distance->slider()->track()->position(0u), 0.0);
+			EXPECT_EQ(pair.first->getDistanceLimit(), 0.F);
+
+			const auto handle = distance->slider()->track()->handle(0u);
+			ASSERT_GT(handle->getLayoutState().layoutSize.x, 0.F);
+			const auto at = middleOf(handle);
+
+			const auto& manager = WindowManager::get();
+			manager->registerWindow(host.window);
+			/* Not polled yet, so an event of any phase would write over it */
+			pair.first->setDistanceLimit(600.F);
+			button(host, at, true);
+			button(host, at, false);
+			EXPECT_EQ(pair.first->getDistanceLimit(), 600.F);
+			manager->unregisterWindow(host.window.get());
+		}
+		WindowManager::destroy();
+	}
+
+	TEST_F(LightFields, DistanceDragGoesBackOnSelection) {
+		auto lit = spawnLit();
+		auto key = Signal<acs::ComponentKey> { keyOf(lit.first) };
+		const auto view = buildView(
+			"Point Light Component",
+			nmpt<const HierarchyComponent> { lit.first },
+			targetOf(key)
+		);
+		ASSERT_NE(view, nullptr);
+		const auto distance = Cast<uikit::SliderField>(inputOf(view, "Distance"));
+		ASSERT_NE(distance, nullptr);
+
+		TestWindowManager::install();
+		{
+			FieldHost host;
+			showThemed(host, view);
+			const auto handle = distance->slider()->track()->handle(0u);
+			ASSERT_GT(handle->getLayoutState().layoutSize.x, 0.F);
+			const auto at = middleOf(handle);
+
+			const auto& manager = WindowManager::get();
+			manager->registerWindow(host.window);
+			button(host, at, true);
+			manager->route(
+				host.window,
+				engine::input::event::MouseMoveEvent {
+					math::fvec2 { static_cast<f32>(at.x + 40), static_cast<f32>(at.y) }, math::fvec2 { 0.F }, 1u, 0u
+				}
+			);
+			EXPECT_GT(lit.first->getDistanceLimit(), 1.F);
+
+			/* As the panel does on a new subject */
+			settleEdits(view);
+			key.set(keyOf(lit.second));
+			host.tick();
+			host.reflow();
+			button(host, at, false);
+			manager->unregisterWindow(host.window.get());
+		}
+		WindowManager::destroy();
+
+		EXPECT_EQ(lit.first->getDistanceLimit(), 1.F);
+		EXPECT_EQ(lit.second->getDistanceLimit(), 2.F);
+	}
+
+	TEST_F(LightFields, DistanceAboveTheSliderStays) {
+		auto pair = spawnPair<PointLightComponent>();
+		pair.first->setDistanceLimit(500.F);
+		auto key = Signal<acs::ComponentKey> { keyOf(pair.first) };
+		const auto view = buildView(
+			"Point Light Component",
+			nmpt<const HierarchyComponent> { pair.first },
+			targetOf(key)
+		);
+		ASSERT_NE(view, nullptr);
+		const auto distance = Cast<uikit::SliderField>(inputOf(view, "Distance"));
+		ASSERT_NE(distance, nullptr);
+
+		TestWindowManager::install();
+		{
+			FieldHost host;
+			showThemed(host, view);
+			const auto handle = distance->slider()->track()->handle(0u);
+			ASSERT_GT(handle->getLayoutState().layoutSize.x, 0.F);
+			const auto at = middleOf(handle);
+
+			const auto& manager = WindowManager::get();
+			manager->registerWindow(host.window);
+			/* Not polled yet, so an event of any phase would write the shown 500 over it */
+			pair.first->setDistanceLimit(600.F);
+			button(host, at, true);
+			button(host, at, false);
+			EXPECT_EQ(distance->number()->value(), 500.0);
+			EXPECT_EQ(pair.first->getDistanceLimit(), 600.F);
+
+			/* The same handle, dragged, does write */
+			button(host, at, true);
+			manager->route(
+				host.window,
+				engine::input::event::MouseMoveEvent {
+					math::fvec2 { static_cast<f32>(at.x - 40), static_cast<f32>(at.y) }, math::fvec2 { 0.F }, 1u, 0u
+				}
+			);
+			button(host, at, false);
+			EXPECT_LT(pair.first->getDistanceLimit(), 500.F);
+			manager->unregisterWindow(host.window.get());
+		}
+		WindowManager::destroy();
+	}
+
 	TEST_F(LightFields, SpotLightIsEditableWithoutAReason) {
 		auto pair = spawnPair<SpotLightComponent>();
 		auto& light = *pair.first;
@@ -1358,11 +1512,13 @@ namespace hg::test {
 		ASSERT_NE(view, nullptr);
 		const auto luminance = Cast<uikit::InputVec>(inputOf(view, "Luminance"));
 		ASSERT_NE(luminance, nullptr);
+		const auto distance = Cast<uikit::SliderField>(inputOf(view, "Distance"));
+		ASSERT_NE(distance, nullptr);
 		const std::array<sptr<uikit::InputFloat>, 6> fields {
 			luminance->axis(0u),
 			luminance->axis(1u),
 			luminance->axis(2u),
-			Cast<uikit::InputFloat>(inputOf(view, "Distance")),
+			distance->number(),
 			Cast<uikit::InputFloat>(inputOf(view, "Inner Cone")),
 			Cast<uikit::InputFloat>(inputOf(view, "Outer Cone"))
 		};
@@ -1406,7 +1562,7 @@ namespace hg::test {
 		host.reflow();
 
 		const auto luminance = Cast<uikit::InputVec>(inputOf(view, "Luminance"));
-		const auto distance = Cast<uikit::InputFloat>(inputOf(view, "Distance"));
+		const auto distance = Cast<uikit::SliderField>(inputOf(view, "Distance"));
 		const auto inner = Cast<uikit::InputFloat>(inputOf(view, "Inner Cone"));
 		const auto outer = Cast<uikit::InputFloat>(inputOf(view, "Outer Cone"));
 		ASSERT_TRUE(luminance && distance && inner && outer);
@@ -1416,10 +1572,16 @@ namespace hg::test {
 			EXPECT_EQ(limits.y, 255.F) << "channel " << i;
 		}
 
+		// The same slider as the point light, so 5.66 m is the middle of the log span
+		light.setDistanceLimit(5.66F);
+		host.frames(10u);
+		EXPECT_NEAR(distance->slider()->track()->position(0u), 0.5, 0.001);
+		EXPECT_EQ(distance->number()->unitText()->getText(), "m");
+
 		type(*luminance->axis(0u), "7");
 		type(*luminance->axis(1u), "8");
 		type(*luminance->axis(2u), "9");
-		type(*distance, "11");
+		type(*distance->number(), "11");
 		/* The cones do not limit each other */
 		type(*inner, "80");
 		type(*outer, "13");
@@ -1430,7 +1592,7 @@ namespace hg::test {
 		EXPECT_EQ(light.getInnerCone(), 80.F);
 		EXPECT_EQ(light.getOuterCone(), 13.F);
 
-		type(*distance, "0");
+		type(*distance->number(), "0");
 		type(*inner, "91");
 		type(*outer, "91");
 		EXPECT_TRUE(inner->styleStates() & InteractiveStateFlagBits::eInvalid);

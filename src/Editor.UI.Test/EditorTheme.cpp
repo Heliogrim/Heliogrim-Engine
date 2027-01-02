@@ -631,10 +631,136 @@ namespace hg::test {
 				uikit::UikitComponentNames::toggleKnob,
 				uikit::UikitComponentNames::togglePad,
 				uikit::UikitComponentNames::checkboxBox,
-				uikit::UikitComponentNames::toggleHost
+				uikit::UikitComponentNames::toggleHost,
+				uikit::UikitComponentNames::sliderTrack,
+				uikit::UikitComponentNames::sliderBar,
+				uikit::UikitComponentNames::sliderFill,
+				uikit::UikitComponentNames::sliderHandle,
+				uikit::UikitComponentNames::sliderHandleMixed,
+				uikit::UikitComponentNames::sliderGap,
+				uikit::UikitComponentNames::sliderNumber,
+				uikit::UikitComponentNames::cascadeTrack,
+				uikit::UikitComponentNames::cascadeAxis,
+				uikit::UikitComponentNames::cascadeSegment,
+				uikit::UikitComponentNames::cascadeSegmentAlt,
+				uikit::UikitComponentNames::cascadeSegmentFar,
+				uikit::UikitComponentNames::cascadeSegmentFarAlt,
+				uikit::UikitComponentNames::cascadeBorder,
+				uikit::UikitComponentNames::cascadeBorderMixed,
+				uikit::UikitComponentNames::cascadeLabel,
+				uikit::UikitComponentNames::cascadeEndText
 			}) {
 			EXPECT_NE(theme.getComponentStyle(key), None) << key;
 		}
+	}
+
+	TEST(EditorTheme, SliderMixedHandleKeepsBox) {
+		const auto plain = boxOf(uikit::UikitComponentNames::sliderHandle);
+		const auto mixed = boxOf(uikit::UikitComponentNames::sliderHandleMixed);
+
+		EXPECT_FLOAT_EQ(plain.minWidth.value, editor::ui::editorTokens.size.sliderHandle);
+		EXPECT_FLOAT_EQ(mixed.minWidth.value, plain.minWidth.value);
+		EXPECT_FLOAT_EQ(mixed.maxWidth.value, plain.maxWidth.value);
+		EXPECT_FLOAT_EQ(mixed.minHeight.value, plain.minHeight.value);
+		EXPECT_FLOAT_EQ(mixed.maxHeight.value, plain.maxHeight.value);
+	}
+
+	TEST(EditorTheme, CascadeMixedBorderKeepsBox) {
+		const auto plain = boxOf(uikit::UikitComponentNames::cascadeBorder);
+		const auto mixed = boxOf(uikit::UikitComponentNames::cascadeBorderMixed);
+
+		EXPECT_FLOAT_EQ(plain.minWidth.value, editor::ui::editorTokens.size.sliderHandle);
+		EXPECT_FLOAT_EQ(plain.minHeight.value, editor::ui::editorTokens.size.cascadeBorderHeight);
+		EXPECT_FLOAT_EQ(mixed.minWidth.value, plain.minWidth.value);
+		EXPECT_FLOAT_EQ(mixed.maxWidth.value, plain.maxWidth.value);
+		EXPECT_FLOAT_EQ(mixed.minHeight.value, plain.minHeight.value);
+		EXPECT_FLOAT_EQ(mixed.maxHeight.value, plain.maxHeight.value);
+	}
+
+	TEST(EditorTheme, SliderStatesResolveTheirPaint) {
+		using P = attr::PaintStyle;
+		using N = uikit::UikitComponentNames;
+		using enum InteractiveStateFlagBits;
+
+		const auto& t = editor::ui::editorTokens;
+		const auto& n = t.coal;
+		const auto clear = editor::ui::withAlpha(n.n0, 0.F);
+		// n12 (236, 236, 238) at 0.4 over n3 (21, 21, 24), written out so a wrong blend fails
+		const auto locked = engine::color { 107.F, 107.F, 109.6F, 255.F };
+		const auto dim = [](const engine::color color_) { return editor::ui::dimmed(color_); };
+
+		struct Look {
+			StringView component;
+			StyleStates states;
+			engine::color fill;
+			engine::color border;
+			f32 borderWidth;
+			engine::color ring;
+		};
+
+		const auto states = [](std::initializer_list<InteractiveStateFlagBits> bits_) {
+			auto result = StyleStates {};
+			for (const auto bit : bits_) {
+				result.unwrap |= static_cast<u8>(bit);
+			}
+			return result;
+		};
+
+		const auto b = t.size.border;
+		const auto looks = std::array {
+			Look { N::sliderHandle, states({}), n.n12, clear, 0.F, n.n3 },
+			Look { N::sliderHandle, states({ eHover }), n.n11, clear, 0.F, n.n3 },
+			Look { N::sliderHandle, states({ eFocus }), n.n12, clear, 0.F, t.frost.v500 },
+			Look { N::sliderHandle, states({ eHover, eFocus }), n.n11, clear, 0.F, t.frost.v500 },
+			Look { N::sliderHandle, states({ eDisable }), locked, clear, 0.F, n.n3 },
+			Look { N::sliderHandle, states({ eFocus, eDisable }), locked, clear, 0.F, n.n3 },
+			Look { N::sliderHandleMixed, states({}), n.n3, n.n12, b, n.n3 },
+			Look { N::sliderHandleMixed, states({ eHover }), n.n3, n.n12, b, n.n3 },
+			Look { N::sliderHandleMixed, states({ eFocus }), n.n3, n.n12, b, t.frost.v500 },
+			Look { N::sliderHandleMixed, states({ eHover, eFocus }), n.n3, n.n12, b, t.frost.v500 },
+			Look { N::sliderHandleMixed, states({ eDisable }), n.n3, locked, b, n.n3 },
+			Look { N::sliderHandleMixed, states({ eFocus, eDisable }), n.n3, locked, b, n.n3 }
+		};
+
+		const auto expectColor = [](const engine::color actual_, const engine::color expected_, const auto look_) {
+			EXPECT_NEAR(actual_.x, expected_.x, 1.F) << look_;
+			EXPECT_NEAR(actual_.y, expected_.y, 1.F) << look_;
+			EXPECT_NEAR(actual_.z, expected_.z, 1.F) << look_;
+			EXPECT_NEAR(actual_.w, expected_.w, 1.F) << look_;
+		};
+
+		for (auto i = 0uz; i < looks.size(); ++i) {
+			const auto& look = looks[i];
+			const auto paint = resolvedPaint(look.component, look.states);
+
+			expectColor(paint.valueOf<P::tint>(), look.fill, i);
+			expectColor(paint.valueOf<P::borderColor>(), look.border, i);
+			EXPECT_FLOAT_EQ(paint.valueOf<P::borderWidth>(), look.borderWidth) << i;
+			EXPECT_EQ(paint.valueOf<P::ringColor>(), look.ring) << i;
+			EXPECT_FLOAT_EQ(paint.valueOf<P::ringWidth>(), t.size.sliderHandleRing) << i;
+		}
+
+		// A focused border rings frost, disabled it drops the ring
+		for (const auto key : { N::cascadeBorder, N::cascadeBorderMixed }) {
+			const auto focused = resolvedPaint(key, states({ eFocus }));
+			EXPECT_EQ(focused.valueOf<P::ringColor>(), t.frost.v500) << key;
+			EXPECT_FLOAT_EQ(focused.valueOf<P::ringWidth>(), t.size.sliderHandleRing) << key;
+			const auto off = resolvedPaint(key, states({ eFocus, eDisable }));
+			EXPECT_FLOAT_EQ(off.valueOf<P::ringWidth>(), 0.F) << key;
+		}
+		expectColor(resolvedTint(N::cascadeBorder, states({ eDisable })), locked, N::cascadeBorder);
+		expectColor(resolvedTint(N::cascadeBorderMixed, states({ eDisable })), n.n3, N::cascadeBorderMixed);
+		const auto mixedOff = resolvedPaint(N::cascadeBorderMixed, states({ eDisable }));
+		expectColor(mixedOff.valueOf<P::borderColor>(), locked, N::cascadeBorderMixed);
+
+		// Opaque, or the bar shows through a locked handle
+		EXPECT_FLOAT_EQ(resolvedTint(N::sliderHandle, states({ eDisable })).w, 255.F);
+		EXPECT_FLOAT_EQ(resolvedTint(N::sliderHandleMixed, states({ eDisable })).w, 255.F);
+
+		EXPECT_EQ(resolvedTint(N::sliderBar, states({})), n.n6);
+		EXPECT_EQ(resolvedTint(N::sliderBar, states({ eDisable })), dim(n.n6));
+		EXPECT_EQ(resolvedTint(N::sliderFill, states({})), t.frost.v700);
+		EXPECT_EQ(resolvedTint(N::sliderFill, states({ eDisable })), dim(t.frost.v700));
 	}
 
 	TEST(EditorTheme, ShellHeightsComeFromTokens) {
@@ -750,6 +876,12 @@ namespace hg::test {
 		const auto& t = editor::ui::editorTokens;
 		using N = uikit::UikitComponentNames;
 
+		EXPECT_EQ(resolvedTextColor(N::cascadeEndText, {}), t.coal.n9);
+		EXPECT_EQ(resolvedTextColor(N::cascadeEndText, states({ InteractiveStateFlagBits::eHover })), t.coal.n11);
+		EXPECT_EQ(
+			resolvedTextColor(N::cascadeEndText, states({ InteractiveStateFlagBits::eDisable })),
+			editor::ui::dimmed(t.coal.n9)
+		);
 		EXPECT_EQ(resolvedTextColor(N::kbdText, {}), t.coal.n11);
 		EXPECT_EQ(resolvedTextColor(N::tooltipText, {}), t.coal.n12);
 		EXPECT_EQ(resolvedTextColor(N::chipText, {}), t.coal.n10);

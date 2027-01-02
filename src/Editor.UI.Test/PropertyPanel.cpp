@@ -1479,10 +1479,10 @@ namespace hg::test {
 		GTEST_SKIP() << "needs HG_ALLOC_GATE";
 		#endif
 
-		const auto actor = spawnActor<HierarchyComponent, PointLightComponent>();
+		const auto actor = spawnActor<HierarchyComponent, PointLightComponent, CameraComponent>();
 		actor->setLabel(ActorLabel { .text = String(40uz, 'n') });
 		select(actor);
-		ASSERT_EQ(sections().size(), 4u);
+		ASSERT_EQ(sections().size(), 6u);
 		for (auto i = 0; i < 4; ++i) {
 			host->tick(std::chrono::milliseconds { 250 });
 		}
@@ -2877,7 +2877,10 @@ namespace hg::test {
 		const auto heldBy = [&](ref<const sptr<Widget>> root_) {
 			return std::ranges::any_of(visited, [&](const auto& it_) { return holds(root_, it_); });
 		};
-		EXPECT_TRUE(heldBy(inputOf(all[opened], "Field of View"))) << "number";
+		const auto fov = Cast<uikit::SliderField>(inputOf(all[opened], "Field of View"));
+		ASSERT_NE(fov, nullptr);
+		EXPECT_TRUE(heldBy(fov->number())) << "number";
+		EXPECT_TRUE(heldBy(fov->slider())) << "handle";
 		EXPECT_TRUE(heldBy(inputOf(all[opened], "Projection"))) << "segments";
 		EXPECT_TRUE(heldBy(inputOf(openFold, "Ratio Lock"))) << "checkbox";
 		EXPECT_TRUE(heldBy(inputOf(*mesh, "Mesh"))) << "dropdown";

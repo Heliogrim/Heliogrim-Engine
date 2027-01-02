@@ -169,6 +169,25 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto vectorLink = "vector-link"sv;
 		constexpr static auto vectorLinkIcon = "vector-link-icon"sv;
 
+		constexpr static auto sliderTrack = "slider-track"sv;
+		constexpr static auto sliderBar = "slider-bar"sv;
+		constexpr static auto sliderFill = "slider-fill"sv;
+		constexpr static auto sliderHandle = "slider-handle"sv;
+		constexpr static auto sliderHandleMixed = "slider-handle-mixed"sv;
+		constexpr static auto sliderGap = "slider-gap"sv;
+		constexpr static auto sliderNumber = "slider-number"sv;
+
+		constexpr static auto cascadeTrack = "cascade-track"sv;
+		constexpr static auto cascadeAxis = "cascade-axis"sv;
+		constexpr static auto cascadeSegment = "cascade-segment"sv;
+		constexpr static auto cascadeSegmentAlt = "cascade-segment-alt"sv;
+		constexpr static auto cascadeSegmentFar = "cascade-segment-far"sv;
+		constexpr static auto cascadeSegmentFarAlt = "cascade-segment-far-alt"sv;
+		constexpr static auto cascadeBorder = "cascade-border"sv;
+		constexpr static auto cascadeBorderMixed = "cascade-border-mixed"sv;
+		constexpr static auto cascadeLabel = "cascade-label"sv;
+		constexpr static auto cascadeEndText = "cascade-end-text"sv;
+
 		constexpr static auto dialogScrim = "dialog-scrim"sv;
 		constexpr static auto dialogCard = "dialog-card"sv;
 

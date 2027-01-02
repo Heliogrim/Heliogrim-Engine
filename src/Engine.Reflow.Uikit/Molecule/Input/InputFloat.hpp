@@ -18,6 +18,12 @@ namespace hg::engine::reflow::uikit {
 		eF16
 	};
 
+	/** value_ rounded to the precision, unclamped. */
+	[[nodiscard]] extern ::hg::f64 narrowed(const ::hg::f64 value_, const InputFloatPrecision precision_) noexcept;
+
+	/** The text a number field shows for value_. */
+	[[nodiscard]] extern ::hg::String numberText(const ::hg::f64 value_, const InputFloatPrecision precision_);
+
 	struct InputFloatDataAttributes final :
 		public engine::reflow::DataAttributes<
 			engine::reflow::NamedAttribute<engine::reflow::attr::InputData::limits, engine::reflow::DataAttribute<math::vec2_t<::hg::f64>>>,
@@ -158,9 +164,6 @@ namespace hg::engine::reflow::uikit {
 
 		/** requested_ narrowed to the precision and clamped to the limits; true when it was outside of them. */
 		[[nodiscard]] std::pair<value_type, bool> constrain(const value_type requested_) const noexcept;
-
-		/** value_ rounded to the precision, unclamped. */
-		[[nodiscard]] value_type narrowed(const value_type value_) const noexcept;
 
 		// The shared tail of a typed commit and a step
 		void commitValue(const value_type requested_, const bool warned_ = false);

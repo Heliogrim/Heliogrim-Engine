@@ -25,6 +25,17 @@ namespace hg::editor::ui {
 		return engine::color { color_.x, color_.y, color_.z, color_.w * disabledOpacity };
 	}
 
+	// color_ painted over an opaque base_, so nothing below shows through
+	[[nodiscard]] constexpr engine::color blended(const engine::color color_, const engine::color base_) noexcept {
+		const auto alpha = color_.w / 255.F;
+		return engine::color {
+			base_.x + (color_.x - base_.x) * alpha,
+			base_.y + (color_.y - base_.y) * alpha,
+			base_.z + (color_.z - base_.z) * alpha,
+			255.F
+		};
+	}
+
 	struct CoalRamp {
 		engine::color n0, n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12;
 	};
@@ -48,6 +59,10 @@ namespace hg::editor::ui {
 		f32 tickGlyph = 1.F;
 		f32 toggleTrack = 8.F;
 		f32 toggleKnob = 6.F;
+		f32 sliderBar = 2.F;
+		f32 sliderHandle = 6.F;
+		f32 cascadeAxis = 3.F;
+		f32 cascadeBorder = 1.F;
 		f32 tabSlot = 4.F;
 		f32 kbd = 4.F;
 		f32 badge = 4.F;
@@ -147,6 +162,18 @@ namespace hg::editor::ui {
 		f32 toggleKnob = 12.F;
 		f32 togglePad = 2.F;
 		f32 toggleHalo = 3.F;
+		f32 sliderBar = 4.F;
+		f32 sliderHandle = 12.F;
+		f32 sliderHandleRing = 3.F;
+		// The cascade split: its track, the axis and the ranges in it, and the line of a border
+		f32 cascadeTrack = 30.F;
+		f32 cascadeAxis = 14.F;
+		f32 cascadeSegment = 12.F;
+		f32 cascadeBorderWidth = 2.F;
+		f32 cascadeBorderHeight = 20.F;
+		// The border box of the number beside a slider, and what lies between the two
+		f32 sliderNumberWidth = 64.F;
+		f32 sliderGap = 8.F;
 		// Whole pixels around the well, so the host reserves the focus ring the row would clip.
 		f32 fieldRingSpace = 3.F;
 		f32 sectionMargin = 6.F;
@@ -216,6 +243,7 @@ namespace hg::editor::ui {
 		f32 noticeBadBorder = 0.30F;
 		f32 noticeInfoFill = 0.07F;
 		f32 noticeInfoBorder = 0.25F;
+		f32 cascadeFar = 0.7F;
 		f32 segmentRing = 0.18F;
 		f32 toggleRing = 0.18F;
 	};

@@ -24,12 +24,15 @@ FocusScopeKind FocusScope::kind() const noexcept {
 
 sptr<Widget> FocusScope::remembered() const noexcept {
 	auto widget = _remembered.lock();
+	auto inside = false;
 	for (auto next = widget; next != nullptr; next = next->parent()) {
-		if (next.get() == this) {
-			return widget;
+		if (not next->state().isVisible()) {
+			return nullptr;
 		}
+
+		inside = inside || next.get() == this;
 	}
-	return nullptr;
+	return inside ? widget : nullptr;
 }
 
 void FocusScope::setContent(const sptr<Widget> content_) {

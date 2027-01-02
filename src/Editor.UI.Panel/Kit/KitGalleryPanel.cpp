@@ -129,9 +129,20 @@ namespace {
 
 	void addVectorRows(VerticalLayout& section_);
 
+	void addSliders(ref<VerticalLayout> section_, wptr<TooltipService> tooltips_);
+
+	// Four cascades, with the tooltips of the two words
+	[[nodiscard]] sptr<CascadeSplit> makeGallerySplit(
+		const f32 near_,
+		const f32 far_,
+		wptr<TooltipService> tooltips_
+	);
+
 	[[nodiscard]] sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_);
 
-	void addDependentRows(VerticalLayout& section_);
+	[[nodiscard]] sptr<VerticalLayout> makeCascadeRows(wptr<TooltipService> tooltips_);
+
+	void addDependentRows(VerticalLayout& section_, wptr<TooltipService> tooltips_);
 
 	void addComponentTree(ref<VerticalLayout> section_);
 
@@ -227,12 +238,16 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<const sptr<TooltipService>> too
 	addVectorRows(*vectorRows);
 	column->addChild(::hg::move(vectorRows));
 
+	auto sliders = makeGallerySection("Sliders");
+	addSliders(*sliders, tooltips_);
+	column->addChild(::hg::move(sliders));
+
 	auto componentTree = makeGallerySection("Component tree");
 	addComponentTree(*componentTree);
 	column->addChild(::hg::move(componentTree));
 
 	auto dependentRows = makeGallerySection("Dependent rows");
-	addDependentRows(*dependentRows);
+	addDependentRows(*dependentRows, tooltips_);
 	column->addChild(::hg::move(dependentRows));
 
 	auto panelHead = makeGallerySection("Panel head");
@@ -691,7 +706,13 @@ namespace {
 				break;
 			}
 			case RowState::eMixed: {
-				input_.setMixed(true);
+				// A range is mixed per end, its rows set that themselves
+				if constexpr (requires { input_.setMixed(true); }) {
+					input_.setMixed(true);
+
+				} else {
+					assertd(false);
+				}
 				break;
 			}
 			case RowState::eNoValue: {
@@ -1047,6 +1068,165 @@ namespace {
 		add("Letters: the tabs of a colour read R, G and B.", "Colour", colour);
 	}
 
+	void addSliders(ref<VerticalLayout> section_, wptr<TooltipService> tooltips_) {
+		constexpr auto endless = static_cast<f64>(std::numeric_limits<f32>::max());
+
+		struct Scale {
+			SliderScale scale;
+			math::dvec2 limits;
+			Opt<math::dvec2> span;
+			f64 value;
+		};
+
+		const auto scales = std::array {
+			Scale { SliderScale::eLinear, { 1., 179. }, None, 60. },
+			Scale { SliderScale::eLog, { 0.1, 320. }, None, 10. },
+			Scale { SliderScale::eLog, { 0., endless }, Some(math::dvec2 { 0.1, 320. }), 500. }
+		};
+
+		const auto make = [](ref<const Scale> scale_) {
+			auto slider = makeSlider(scale_.scale);
+			// Ahead of the limits, an endless limit needs the span
+			if (scale_.span.has_value()) {
+				slider->setSpan(*scale_.span);
+			}
+			slider->getDataAttributes().update<attr::InputData::limits>(scale_.limits);
+			slider->setValue(scale_.value);
+			slider->track()->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, galleryFieldWidth });
+			slider->track()->set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, galleryFieldWidth });
+			return slider;
+		};
+
+		// Two rows per scale, six of them are wider than the gallery
+		for (const auto& scale : scales) {
+			auto row = makeRow();
+
+			constexpr auto states = std::array {
+				GalleryState::eIdle, GalleryState::eHover, GalleryState::eFocus, GalleryState::eDisabled
+			};
+			for (const auto state : states) {
+				auto slider = make(scale);
+				// Hover and focus show on the handle, disabled comes down from the slider
+				if (state == GalleryState::eHover) {
+					slider->track()->handle(0u)->setStyleState(InteractiveStateFlagBits::eHover, true);
+
+				} else if (state == GalleryState::eFocus) {
+					slider->track()->handle(0u)->setStyleState(InteractiveStateFlagBits::eFocus, true);
+
+				} else {
+					applyState(*slider, state);
+				}
+				row->addChild(::hg::move(slider));
+			}
+			section_.addChild(::hg::move(row));
+
+			auto lockedRow = makeRow();
+
+			auto mixed = make(scale);
+			mixed->setMixed(true);
+			lockedRow->addChild(::hg::move(mixed));
+
+			auto readOnly = make(scale);
+			readOnly->setReadOnly(true);
+			lockedRow->addChild(::hg::move(readOnly));
+
+			section_.addChild(::hg::move(lockedRow));
+		}
+
+		// Sliders with a number beside them, on the default limits of 0 to 1
+		const auto makeField = [] {
+			auto field = makeSliderField();
+			field->setValue(0.5);
+			return field;
+		};
+
+		section_.addChild(makeFluidRow("Default", makeField()));
+
+		// Without makeField, a log scale has no position for a value before it has its span
+		auto endlessField = makeSliderField({}, SliderScale::eLog);
+		// Ahead of the value, an endless limit needs the span
+		endlessField->setSpan({ 0.1, 320. });
+		endlessField->setLimits(0., endless);
+		endlessField->setValue(500.);
+		section_.addChild(makeFluidRow("Endless at 500", endlessField));
+
+		// A range is mixed per end, so each kind of field adds its mixed row itself
+		const auto addLocked = [&section_](const auto& make_) {
+			auto disabled = make_();
+			applyRowState(*disabled, RowState::eDisabled);
+			section_.addChild(makeFluidRow("Disabled", disabled));
+
+			auto readOnly = make_();
+			applyRowState(*readOnly, RowState::eReadOnly);
+			section_.addChild(makeFluidRow("Read-only", readOnly));
+		};
+		// Typed and committed, as a user does it
+		const auto addRefused = [&section_](
+			const StringView label_,
+			const sptr<InputBase>& field_,
+			InputFloat& number_,
+			const StringView text_
+		) {
+			number_.setEditText(text_);
+			number_.updateValueAndValidity(true, true);
+			section_.addChild(makeFluidRow(label_, field_));
+		};
+
+		auto mixed = makeField();
+		mixed->setMixed(true);
+		section_.addChild(makeFluidRow("Mixed", mixed));
+		addLocked(makeField);
+
+		auto rejected = makeField();
+		rejected->setLimits(1., 4.);
+		rejected->setDefaultValue(SomeVal<f64>(2.));
+		rejected->setValue(2.);
+		addRefused("Range 1 to 4", rejected, *rejected->number(), "9");
+
+		// Ranges with a number for each end, on the default limits too
+		const auto makeRange = [] {
+			auto field = makeRangeField();
+			field->setValue({ 0.25, 0.75 });
+			return field;
+		};
+
+		section_.addChild(makeFluidRow("Default", makeRange()));
+
+		auto touching = makeRangeField();
+		touching->setValue({ 0.5, 0.5 });
+		section_.addChild(makeFluidRow("Touching", touching));
+
+		auto mixedRange = makeRange();
+		mixedRange->setMixed(1u, true);
+		section_.addChild(makeFluidRow("Mixed", mixedRange));
+		addLocked(makeRange);
+
+		auto reversed = makeRange();
+		addRefused("Low above high", reversed, *reversed->number(0u), "0.9");
+
+		auto focusedRange = makeRange();
+		focusedRange->slider()->track()->handle(0u)->setStyleState(InteractiveStateFlagBits::eFocus, true);
+		section_.addChild(makeFluidRow("Focus", focusedRange));
+
+		auto distanceRange = makeRangeField("m", SliderScale::eLog);
+		// Ahead of the value, a log scale has no position on the default limits from 0
+		distanceRange->setLimits(0.1, 320.);
+		distanceRange->setValue({ 1., 5.66 });
+		section_.addChild(makeFluidRow("0.1 to 320 m", distanceRange));
+
+		const auto makeSplit = [&tooltips_] { return makeGallerySplit(0.5F, 320.F, tooltips_); };
+
+		auto focusedSplit = makeSplit();
+		focusedSplit->track()->handle(0u)->setStyleState(InteractiveStateFlagBits::eFocus, true);
+		section_.addChild(makeFluidRow("Focus", focusedSplit));
+
+		auto mixedSplit = makeSplit();
+		mixedSplit->setMixed(true);
+		section_.addChild(makeFluidRow("Mixed", mixedSplit));
+
+		addLocked(makeSplit);
+	}
+
 	sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_) {
 		auto rows = make_sptr<VerticalLayout>();
 		rows->set<attr::BoxLayout::widthGrow>(1.F);
@@ -1062,7 +1242,72 @@ namespace {
 		return rows;
 	}
 
-	void addDependentRows(VerticalLayout& section_) {
+	sptr<CascadeSplit> makeGallerySplit(const f32 near_, const f32 far_, wptr<TooltipService> tooltips_) {
+
+		auto split = makeCascadeSplit(near_, far_, 4u);
+		if (const auto tooltips = tooltips_.lock(); tooltips != nullptr) {
+			tooltips->attach(split->word(false), TooltipContent { .text = "Cascades of equal length" });
+			tooltips->attach(
+				split->word(true),
+				TooltipContent { .text = "Short cascades near the camera, long ones far away" }
+			);
+		}
+
+		return split;
+	}
+
+	sptr<VerticalLayout> makeCascadeRows(wptr<TooltipService> tooltips_) {
+
+		constexpr auto nearPlane = 0.5F;
+		constexpr auto farPlane = 320.F;
+
+		auto split = makeGallerySplit(nearPlane, farPlane, tooltips_);
+		split->setDefaultValue(SomeVal<CascadeSplitValue>(split->value()));
+
+		// The limits keep both inside what the setters of the split accept
+		auto cascades = makeInputFloat();
+		cascades->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 2., 4. });
+		cascades->getDataAttributes().update<attr::InputData::step>(1.);
+		cascades->setDefaultValue(SomeVal<f64>(4.));
+		cascades->setValue(4.);
+		cascades->onInputChange(
+
+			[weak = wptr<CascadeSplit> { split }, self = cascades.get()](const auto& event_) {
+				if (const auto target = weak.lock(); target && event_.phase == InputChangePhase::eCommit) {
+					const auto count = std::round(self->value());
+					self->setValue(count);
+					target->setCount(static_cast<u32>(count));
+				}
+				return EventResponse::eHandled;
+			}
+
+		);
+
+		auto distance = makeInputFloat();
+		distance->getDataAttributes().update<attr::InputData::limits>(math::dvec2 { 10., 1000. });
+		distance->setDefaultValue(SomeVal<f64>(farPlane));
+		distance->setValue(farPlane);
+		distance->onInputChange(
+
+			[weak = wptr<CascadeSplit> { split }, self = distance.get()](const auto& event_) {
+				if (const auto target = weak.lock(); target && event_.phase == InputChangePhase::eCommit) {
+					target->setRange(nearPlane, static_cast<f32>(self->value()));
+				}
+				return EventResponse::eHandled;
+			}
+
+		);
+
+		auto rows = make_sptr<VerticalLayout>();
+		rows->set<attr::BoxLayout::widthGrow>(1.F);
+		rows->set<attr::FlexLayout::rowGap>(galleryGap);
+		rows->addChild(makeFluidRow("Cascades", cascades));
+		rows->addChild(makeFluidRow("Distance", distance));
+		rows->addChild(makeFluidRow("Cascade split", split));
+		return rows;
+	}
+
+	void addDependentRows(VerticalLayout& section_, wptr<TooltipService> tooltips_) {
 
 		// A section hugs its content, so its rows had no room to grow into
 		section_.set<attr::BoxLayout::widthGrow>(1.F);
@@ -1089,14 +1334,7 @@ namespace {
 		addShown(
 			makeShow(
 				method->source() | map([](ref<const u32> method_) { return method_ == 0u; }),
-				[] {
-					constexpr auto rows = std::array {
-						std::pair { "Cascades"sv, 4. },
-						std::pair { "Distance"sv, 200. },
-						std::pair { "Split blend"sv, 0.5 }
-					};
-					return makeNumberRows(rows);
-				}
+				[tooltips_] { return makeCascadeRows(tooltips_); }
 			)
 		);
 		addShown(
