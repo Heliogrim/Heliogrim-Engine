@@ -659,11 +659,16 @@ namespace hg::test {
 		}
 	}
 
-	TEST(CacheGroups, OffByDefault) {
-		EXPECT_EQ(LanePolicyConfig {}.preferCacheGroup, 0uL);
+	TEST(CacheGroups, OnByDefault) {
+		EXPECT_EQ(LanePolicyConfig {}.preferCacheGroup, 1uL);
+	}
+
+	TEST(CacheGroups, OffMeansOneGroupAndNoTopologyQuery) {
+		auto config = LanePolicyConfig {};
+		config.preferCacheGroup = 0uL;
 		SchedulerModule::structuredRuntimeTest(
 			8u,
-			LanePolicyConfig {},
+			config,
 			[](nmpt<engine::Scheduler> s_) {
 				expectOneGroup(s_);
 				EXPECT_EQ(testSchedulerOf(s_)->testGetTopologyQueries(), 0u);
