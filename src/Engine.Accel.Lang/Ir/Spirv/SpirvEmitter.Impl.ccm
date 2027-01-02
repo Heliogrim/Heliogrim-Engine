@@ -10,6 +10,7 @@ import std;
 import :Ir.Diagnostic;
 import :Ir.Layout;
 import :Ir.Module;
+import :Ir.Range;
 import :Ir.Spirv.SpirvWriter;
 import :Ir.Tier;
 import :Ir.Uniformity;
@@ -122,6 +123,8 @@ namespace hg::engine::accel::lang::ir::spirv {
 		bool maximalReconvergence = false;
 		/* filled by `reach()` only when a subgroup function is reached */
 		Uniformity uniformity {};
+		/* filled by `reach()` only at Build, when a subgroup function or variable is reached */
+		Vector<Opt<ValueRange>> ranges {};
 		/* builtin variables declared so far, by source name */
 		std::map<String, Place> builtinVars {};
 

@@ -39,6 +39,20 @@ fn main() {
 }
 )";
 
+		/* comparisons which the range of an operand decides */
+		constexpr auto foldRangeSource = R"(
+@input (mode = bind, id = "buf", class = storage, access = read_write) block buf { u32[] data; };
+@compute (local_size = [64, 1, 1])
+fn main() {
+	let i = local_invocation_index;
+	if (subgroup_size > 128u) { buf.data[i] = buf.data[i + 1u] * 3u; }
+	if (subgroup_invocation_index >= 128u) { buf.data[i] = buf.data[i + 2u] * 5u; }
+	if (subgroup_count(true) == 0u) { buf.data[i] = buf.data[i + 3u] * 7u; }
+	if (subgroup_id >= 64u) { buf.data[i] = buf.data[i + 4u] * 9u; }
+	buf.data[i] = buf.data[i] + 1u;
+}
+)";
+
 		/* min of five runs; the output of the last run is kept */
 		[[nodiscard]] Variant measure(hg::ref<const hg::Vector<hg::u32>> in_, Passes passes_) {
 			if (passes_ == Passes::eNone) {
@@ -136,7 +150,8 @@ fn main() {
 
 		const GateResolver resolver { readShader };
 		constexpr std::pair<std::string_view, std::string_view> shaders[] {
-			{ "fold_uniform", foldUniformSource }
+			{ "fold_uniform", foldUniformSource },
+			{ "fold_range", foldRangeSource }
 		};
 		for (const auto& [name, source] : shaders) {
 			const std::array stages { GateStage { source, EntryKind::eCompute } };

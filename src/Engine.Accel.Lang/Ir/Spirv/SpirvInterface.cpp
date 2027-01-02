@@ -217,6 +217,17 @@ namespace hg::engine::accel::lang::ir::spirv {
 						uniformity = analyzeUniformity(mod);
 					}
 				}
+				if (tier == Tier::eBuild && ranges.empty() && expr.kind == ExprKind::eBuiltin) {
+					const auto* const var = findBuiltinVariable(expr.name);
+					const auto* const form = findBuiltinSpirvForm(expr.name);
+					const auto capability = var != nullptr ?
+						builtinVariableSpirv[static_cast<size_t>(var - builtinVariables.data())].capability :
+						spv::Capability::Shader;
+					if (capability == spv::Capability::GroupNonUniform ||
+						(form != nullptr && form->kind == SpirvFormKind::eSubgroup)) {
+						ranges = analyzeRanges(mod);
+					}
+				}
 				for (const auto operand : expr.operands) {
 					pushExpr(operand);
 				}
