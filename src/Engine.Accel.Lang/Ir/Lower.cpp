@@ -129,6 +129,8 @@ Result<Intermediate, ir::Diagnostics> ir::lowerToIntermediate(
 	auto diags = std::move(emitted.diagnostics);
 	im.spirv = std::move(emitted.words);
 	im.interface = describeInterface(resolved_);
+	im.interface.subgroupOperations = std::move(emitted.subgroupOperations);
+	im.interface.maximalReconvergence = emitted.maximalReconvergence;
 
 	for (const auto& entry : computeInterface(resolved_)) {
 		if (entry.mode == BindMode::eForward && entry.input && resolved_.entry == EntryKind::eVertex && not vertexOffsets_.contains(entry.id)) {

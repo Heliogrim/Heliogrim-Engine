@@ -281,6 +281,41 @@ namespace AccelCompile {
 		EXPECT_EQ(found->stages, computeArtifactOf(1uL).stages);
 	}
 
+	TEST(ArtifactStore, SubgroupRequirementRoundTrips) {
+		auto artifact = computeArtifactOf(1uL);
+		artifact.interfaces.front().subgroupOperations = { "subgroup_add", "subgroup_any" };
+		artifact.interfaces.front().maximalReconvergence = true;
+
+		auto store = ArtifactStore {};
+		store.insert(keyOf(10uLL), PipelineArtifact { artifact });
+		const auto loaded = ArtifactStore::load(store.serialize(), currentFingerprint());
+		const auto found = loaded.find(keyOf(10uLL));
+		ASSERT_NE(found, nullptr);
+		EXPECT_EQ(found->interfaces, artifact.interfaces);
+
+		const auto payload = payloadOf(artifact);
+		for (auto size = 0uz; size < payload.size(); ++size) {
+			expectMiddleRejected(Vector<u8> { payload.begin(), payload.begin() + static_cast<ptrdiff_t>(size) });
+		}
+
+		/* without names, the payload first differs in the low byte of their count */
+		auto unnamed = artifact;
+		unnamed.interfaces.front().subgroupOperations.clear();
+		auto oversized = payload;
+		const auto countAt = std::ranges::mismatch(oversized, payloadOf(unnamed)).in1;
+		ASSERT_GE(oversized.end() - countAt, 4);
+		std::ranges::fill_n(countAt, 4, u8 { 0xFF });
+		expectMiddleRejected(oversized);
+
+		/* the flag is the only byte that differs */
+		artifact.interfaces.front().maximalReconvergence = false;
+		auto hostile = payloadOf(artifact);
+		const auto at = std::ranges::mismatch(hostile, payload).in1;
+		ASSERT_NE(at, hostile.end());
+		*at = u8 { 2 };
+		expectMiddleRejected(hostile);
+	}
+
 	TEST(ArtifactStore, ComputeWithTwoStagesRejected) {
 		auto artifact = computeArtifactOf(1uL);
 		ASSERT_TRUE(isValidArtifact(artifact));

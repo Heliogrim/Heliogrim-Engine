@@ -539,6 +539,31 @@ namespace AccelCompile {
 		);
 	}
 
+	TEST(IrSpirvGateTest, SubgroupComputeGate) {
+		const std::array stages {
+			GateStage {
+				"@input (mode = bind, id = \"buf\", class = storage, access = read_write) block buf { u32[] data; };\n"
+				"@compute (local_size = [64, 1, 1])\nfn main() {\n"
+				"\tif (local_invocation_index == 0u) { buf.data[0] = 1u; }\n"
+				"\tbuf.data[1] = u32(subgroup_any(buf.data[2] > 3u)) + subgroup_add(1u);\n}\n",
+				EntryKind::eCompute
+			}
+		};
+		const GateResolver resolver = [](hg::StringView) -> hg::Opt<hg::String> { return hg::None; };
+		for (const auto tier : { Tier::eDev, Tier::eBuild }) {
+			const auto composed = composeStages(stages, {}, resolver, tier);
+			ASSERT_TRUE(composed.has_value()) << composed.error();
+
+			const auto& lowered = *composed->front()->getIntermediate();
+			EXPECT_TRUE(spirvValid(lowered));
+			EXPECT_EQ(
+				lowered.interface.subgroupOperations,
+				(hg::Vector<hg::String> { "subgroup_add", "subgroup_any" })
+			);
+			EXPECT_TRUE(lowered.interface.maximalReconvergence);
+		}
+	}
+
 	TEST(IrSpirvGateTest, ForwardMaterialWithEmbeddedFragment) {
 		const auto vertex = readShader("brdf/brdf.vs.asl");
 		ASSERT_TRUE(vertex.has_value());

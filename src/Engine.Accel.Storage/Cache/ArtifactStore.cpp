@@ -354,6 +354,12 @@ namespace {
 			for (const auto& id : desc.specConstantIds) {
 				writeString(out_, id);
 			}
+
+			writeLe(out_, static_cast<u32>(desc.subgroupOperations.size()));
+			for (const auto& name : desc.subgroupOperations) {
+				writeString(out_, name);
+			}
+			writeLe(out_, static_cast<u8>(desc.maximalReconvergence));
 		}
 
 		writeLe(out_, artifact_.vertexInput.stride);
@@ -454,7 +460,18 @@ namespace {
 			}
 		}
 
-		return true;
+		if (not readCount(in_, count, 4uLL)) {
+			return false;
+		}
+
+		desc_.subgroupOperations.reserve(count);
+		for (u32 i = 0uL; i < count; ++i) {
+			if (not readString(in_, desc_.subgroupOperations.emplace_back())) {
+				return false;
+			}
+		}
+
+		return readFlag(in_, desc_.maximalReconvergence);
 	}
 
 	/** True when the payload decodes completely and nothing is left over. */
@@ -549,8 +566,9 @@ namespace {
 			out_.constants.push_back(range);
 		}
 
-		/* stage, entry count, workgroup size, spec count; the writer emits at most one interface per stage */
-		if (not readCount(in, count, 1uLL + 4uLL + 12uLL + 4uLL) || count > out_.stages.size()) {
+		/* stage, entry count, workgroup size, spec count, subgroup count, reconvergence flag;
+		 * the writer emits at most one interface per stage */
+		if (not readCount(in, count, 1uLL + 4uLL + 12uLL + 4uLL + 4uLL + 1uLL) || count > out_.stages.size()) {
 			return false;
 		}
 

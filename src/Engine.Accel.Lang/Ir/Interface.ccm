@@ -53,12 +53,17 @@ export namespace hg::engine::accel::lang::ir {
 	 * The stage-facing interface of a lowered module: its entries (`computeInterface`), the compute workgroup size
 	 * (`{1, 1, 1}` for other stages) and the spec ids of its specialization constants in declaration order. The
 	 * numbers (locations, bindings, constant ids) stay in `Layout`.
+	 * `describeInterface` leaves the subgroup fields empty; only lowering fills them.
 	 */
 	struct InterfaceDesc {
 		EntryKind stage = EntryKind::eFragment;
 		Vector<InterfaceEntry> entries;
 		std::array<u32, 3> workgroupSize { 1uL, 1uL, 1uL };
 		Vector<String> specConstantIds;
+		/* sorted source names of the subgroup functions the stage runs;
+		 * builtin variables need nothing from the device */
+		Vector<String> subgroupOperations;
+		bool maximalReconvergence = false;
 
 		[[nodiscard]] bool operator==(const InterfaceDesc&) const noexcept = default;
 	};

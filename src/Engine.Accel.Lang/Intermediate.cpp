@@ -80,6 +80,11 @@ u64 Intermediate::contentHash() const noexcept {
 	for (const auto& id : interface.specConstantIds) {
 		h.put(id);
 	}
+	h.put(static_cast<u64>(interface.subgroupOperations.size()));
+	for (const auto& name : interface.subgroupOperations) {
+		h.put(name);
+	}
+	h.put(interface.maximalReconvergence);
 
 	h.put(ir != nullptr);
 	if (ir != nullptr) {
