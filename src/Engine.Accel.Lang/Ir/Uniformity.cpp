@@ -100,6 +100,38 @@ namespace {
 			return ir::UniformScope::eLane;
 		}
 
+		/* scope of a subgroup operation whose operands have the scope `value_` */
+		[[nodiscard]] ir::UniformScope subgroupResult(
+			ref<const ir::SpirvForm> form_,
+			const ir::ExprRef at_,
+			const ir::UniformScope value_
+		) {
+			const auto op = static_cast<spv::Op>(form_.code);
+			const auto scan = form_.group == spv::GroupOperation::InclusiveScan
+				|| form_.group == spv::GroupOperation::ExclusiveScan;
+			if (scan || op == spv::Op::OpGroupNonUniformElect) {
+				return lane(ir::LaneSource::eBuiltinCall, at_);
+			}
+
+			/* a mask given by the caller may differ per invocation, unlike the condition of a ballot */
+			const auto& operands = mod.exprs[at_.index].operands;
+			if (op == spv::Op::OpGroupNonUniformBallotBitCount && value_ != ir::UniformScope::eWorkgroup &&
+				mod.types[mod.exprs[operands.front().index].type.index].kind == ir::TypeKind::eVector) {
+				leaf = {};
+				return value_;
+			}
+
+			/* an operation that returns its operand when all operands are equal keeps the workgroup scope */
+			const auto keepsEqual = op == spv::Op::OpGroupNonUniformAny || op == spv::Op::OpGroupNonUniformAll
+				|| op == spv::Op::OpGroupNonUniformBroadcastFirst;
+			if (keepsEqual && value_ == ir::UniformScope::eWorkgroup) {
+				return value_;
+			}
+
+			leaf = { ir::LaneSource::eSubgroup, at_ };
+			return ir::UniformScope::eSubgroup;
+		}
+
 		/* records the scope per expression, joined over every pass and call site that evaluates it */
 		[[nodiscard]] ir::UniformScope exprScope(ir::ExprRef ref_) {
 			if (ref_.index >= mod.exprs.size()) {
@@ -142,23 +174,24 @@ namespace {
 				return false;
 			}
 
-			const auto it = std::ranges::find(ir::builtinFunctionSpirv, name_, &ir::BuiltinSpirv::name);
-			if (it == std::end(ir::builtinFunctionSpirv)) {
+			const auto* const form = ir::findBuiltinSpirvForm(name_);
+			if (form == nullptr) {
 				return false;
 			}
 
-			switch (it->form.kind) {
+			switch (form->kind) {
 				case ir::SpirvFormKind::eExtInst:
 				case ir::SpirvFormKind::eExtInstNested: return true;
 				case ir::SpirvFormKind::eCore: {
-					const auto op = static_cast<spv::Op>(it->form.code);
+					const auto op = static_cast<spv::Op>(form->code);
 					return op == spv::Op::OpFMod || op == spv::Op::OpTranspose || op == spv::Op::OpImageQuerySize;
 				}
 				case ir::SpirvFormKind::eLower: {
-					const auto lowering = static_cast<ir::BuiltinLowering>(it->form.code);
+					const auto lowering = static_cast<ir::BuiltinLowering>(form->code);
 					return lowering == ir::BuiltinLowering::eDot || lowering == ir::BuiltinLowering::eCameraRelative ||
 						lowering == ir::BuiltinLowering::eTextureSize;
 				}
+				case ir::SpirvFormKind::eSubgroup: return false;
 			}
 			return false;
 		}
@@ -240,6 +273,11 @@ namespace {
 						}
 						return std::max(joined, variable->scope);
 					}
+					const auto* const form = ir::findBuiltinSpirvForm(e.name);
+					if (form != nullptr && form->kind == ir::SpirvFormKind::eSubgroup) {
+						return subgroupResult(*form, ref_, joined);
+					}
+
 					return pureBuiltin(e.name) ? joined : lane(ir::LaneSource::eBuiltinCall, ref_);
 				}
 				case ir::ExprKind::eCall: {

@@ -233,7 +233,22 @@ export namespace hg::engine::accel::lang::ir {
 		{ "atomic_exchange", "u32(&u32,u32)" },
 		{ "atomic_exchange", "s32(&s32,s32)" },
 		{ "atomic_comp_swap", "u32(&u32,u32,u32)" },
-		{ "atomic_comp_swap", "s32(&s32,s32,s32)" }
+		{ "atomic_comp_swap", "s32(&s32,s32,s32)" },
+
+		{ "subgroup_elect", "bool()", stageCompute },
+		{ "subgroup_any", "bool(bool)", stageCompute },
+		{ "subgroup_all", "bool(bool)", stageCompute },
+		{ "subgroup_ballot", "u32vec4(bool)", stageCompute },
+		{ "subgroup_broadcast_first", "genF(genF)", stageCompute },
+		{ "subgroup_broadcast_first", "genI(genI)", stageCompute },
+		{ "subgroup_broadcast_first", "genU(genU)", stageCompute },
+		{ "subgroup_broadcast_first", "genB(genB)", stageCompute },
+		{ "subgroup_count", "u32(bool)", stageCompute },
+		{ "subgroup_count", "u32(u32vec4)", stageCompute },
+		{ "subgroup_inclusive_count", "u32(bool)", stageCompute },
+		{ "subgroup_inclusive_count", "u32(u32vec4)", stageCompute },
+		{ "subgroup_exclusive_count", "u32(bool)", stageCompute },
+		{ "subgroup_exclusive_count", "u32(u32vec4)", stageCompute }
 	};
 
 	[[nodiscard]] constexpr const BuiltinFunction* findBuiltinFunction(StringView name_) noexcept {
@@ -288,7 +303,9 @@ export namespace hg::engine::accel::lang::ir {
 		/* one core instruction, `code` = spv::Op */
 		eCore,
 		/* instruction sequence picked by the emitter, `code` = BuiltinLowering */
-		eLower
+		eLower,
+		/* subgroup instruction, `code` = spv::Op, `group` unless the instruction has none */
+		eSubgroup
 	};
 
 	enum class BuiltinLowering : u32 {
@@ -308,6 +325,7 @@ export namespace hg::engine::accel::lang::ir {
 		u32 code;
 		spv::Capability capability = spv::Capability::Shader;
 		StringView extension {};
+		spv::GroupOperation group = spv::GroupOperation::Max;
 	};
 
 	struct BuiltinSpirv {
@@ -330,6 +348,12 @@ export namespace hg::engine::accel::lang::ir {
 
 		[[nodiscard]] constexpr SpirvForm lower(BuiltinLowering tag_, spv::Capability capability_ = spv::Capability::Shader) noexcept {
 			return { SpirvFormKind::eLower, static_cast<u32>(tag_), capability_ };
+		}
+
+		[[nodiscard]] constexpr SpirvForm subgroup(
+			const spv::Op op_, const spv::Capability capability_, const spv::GroupOperation group_ = spv::GroupOperation::Max
+		) noexcept {
+			return { SpirvFormKind::eSubgroup, static_cast<u32>(op_), capability_, {}, group_ };
 		}
 	}
 
@@ -432,8 +456,86 @@ export namespace hg::engine::accel::lang::ir {
 		{ "atomic_exchange", spirv_form::core(spv::Op::OpAtomicExchange) },
 		{ "atomic_exchange", spirv_form::core(spv::Op::OpAtomicExchange) },
 		{ "atomic_comp_swap", spirv_form::core(spv::Op::OpAtomicCompareExchange) },
-		{ "atomic_comp_swap", spirv_form::core(spv::Op::OpAtomicCompareExchange) }
+		{ "atomic_comp_swap", spirv_form::core(spv::Op::OpAtomicCompareExchange) },
+
+		{ "subgroup_elect", spirv_form::subgroup(spv::Op::OpGroupNonUniformElect, spv::Capability::GroupNonUniform) },
+		{ "subgroup_any", spirv_form::subgroup(spv::Op::OpGroupNonUniformAny, spv::Capability::GroupNonUniformVote) },
+		{ "subgroup_all", spirv_form::subgroup(spv::Op::OpGroupNonUniformAll, spv::Capability::GroupNonUniformVote) },
+		{
+			"subgroup_ballot",
+			spirv_form::subgroup(spv::Op::OpGroupNonUniformBallot, spv::Capability::GroupNonUniformBallot)
+		},
+		{
+			"subgroup_broadcast_first",
+			spirv_form::subgroup(spv::Op::OpGroupNonUniformBroadcastFirst, spv::Capability::GroupNonUniformBallot)
+		},
+		{
+			"subgroup_broadcast_first",
+			spirv_form::subgroup(spv::Op::OpGroupNonUniformBroadcastFirst, spv::Capability::GroupNonUniformBallot)
+		},
+		{
+			"subgroup_broadcast_first",
+			spirv_form::subgroup(spv::Op::OpGroupNonUniformBroadcastFirst, spv::Capability::GroupNonUniformBallot)
+		},
+		{
+			"subgroup_broadcast_first",
+			spirv_form::subgroup(spv::Op::OpGroupNonUniformBroadcastFirst, spv::Capability::GroupNonUniformBallot)
+		},
+		{
+			"subgroup_count",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformBallotBitCount,
+				spv::Capability::GroupNonUniformBallot,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_count",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformBallotBitCount,
+				spv::Capability::GroupNonUniformBallot,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_inclusive_count",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformBallotBitCount,
+				spv::Capability::GroupNonUniformBallot,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_count",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformBallotBitCount,
+				spv::Capability::GroupNonUniformBallot,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_count",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformBallotBitCount,
+				spv::Capability::GroupNonUniformBallot,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_count",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformBallotBitCount,
+				spv::Capability::GroupNonUniformBallot,
+				spv::GroupOperation::ExclusiveScan
+			)
+		}
 	};
+
+	/* null for a name without a SPIR-V form */
+	[[nodiscard]] constexpr const SpirvForm* findBuiltinSpirvForm(const StringView name_) noexcept {
+		const auto it = std::ranges::find(builtinFunctionSpirv, name_, &BuiltinSpirv::name);
+		return it == std::end(builtinFunctionSpirv) ? nullptr : &it->form;
+	}
 
 	static_assert(std::size(builtinFunctionSpirv) == std::size(builtinFunctions));
 	static_assert(

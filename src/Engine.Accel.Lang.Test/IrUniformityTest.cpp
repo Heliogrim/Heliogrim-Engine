@@ -585,6 +585,62 @@ namespace AccelLang {
 			"'local_invocation_index' is a builtin variable, its value differs per invocation"
 		);
 	}
+
+	TEST(UniformityTest, SubgroupCallIsNamedAsTheCause) {
+		constexpr auto call = StringView { "subgroup_count(local_invocation_index > 3u)" };
+		expectIndexLabel(call, "", "subgroup_count", "'subgroup_count' is the same only within a subgroup");
+	}
+
+	TEST(UniformityTest, LaneMaskOfSubgroupCountIsNamed) {
+		expectIndexLabel(
+			"subgroup_count(u32vec4(local_invocation_index, 0u, 0u, 0u))",
+			"",
+			"local_invocation_index",
+			"'local_invocation_index' is a builtin variable, its value differs per invocation"
+		);
+	}
+
+	TEST(UniformityTest, SubgroupResultScopes) {
+		constexpr std::pair<StringView, UniformScope> calls[] {
+			{ "subgroup_any(local_invocation_index > 3u)", UniformScope::eSubgroup },
+			{ "subgroup_all(local_invocation_index > 3u)", UniformScope::eSubgroup },
+			{ "subgroup_ballot(local_invocation_index > 3u)", UniformScope::eSubgroup },
+			{ "subgroup_count(local_invocation_index > 3u)", UniformScope::eSubgroup },
+			{ "subgroup_broadcast_first(local_invocation_index)", UniformScope::eSubgroup },
+			{ "subgroup_any(p.k > 0u)", UniformScope::eWorkgroup },
+			{ "subgroup_all(p.k > 0u)", UniformScope::eWorkgroup },
+			{ "subgroup_broadcast_first(p.k)", UniformScope::eWorkgroup },
+			{ "subgroup_ballot(p.k > 0u)", UniformScope::eSubgroup },
+			{ "subgroup_count(p.k > 0u)", UniformScope::eSubgroup },
+			{ "subgroup_elect()", UniformScope::eLane },
+			{ "subgroup_inclusive_count(p.k > 0u)", UniformScope::eLane },
+			{ "subgroup_exclusive_count(p.k > 0u)", UniformScope::eLane },
+			{ "subgroup_count(subgroup_ballot(local_invocation_index > 3u))", UniformScope::eSubgroup },
+			{ "subgroup_count(u32vec4(1u << (local_invocation_index & 31u), 0u, 0u, 0u))", UniformScope::eLane }
+		};
+		for (const auto& [call, scope] : calls) {
+			const auto source = String { desc } + "fn main() {\n\tlet r = " + String { call } + ";\n}\n";
+			const auto m = parseOk(source, EntryKind::eCompute);
+			const auto u = analyzeUniformity(m);
+			const auto name = call.substr(0uz, call.find('('));
+			const auto it = std::ranges::find_if(m.exprs, [&](ref<const Expr> e_) { return e_.name == name; });
+			ASSERT_NE(it, m.exprs.end()) << source;
+			EXPECT_EQ(u.exprScope[static_cast<size_t>(it - m.exprs.begin())], scope) << source;
+		}
+	}
+
+	TEST(UniformityTest, BarrierUnderVoteIsError) {
+		const auto source = [](const StringView condition_) {
+			return String { desc } + "fn main() {\n\tif (" + String { condition_ } + ") { barrier(); }\n}\n";
+		};
+
+		const auto diags = diagsOf(source("subgroup_any(local_invocation_index > 3u)"), EntryKind::eCompute);
+		ASSERT_EQ(diags.size(), 1uz);
+		EXPECT_EQ(keyOfFirst(diags), "divergent-control");
+		EXPECT_TRUE(diags.front().message().ends_with("under a condition that is the same only within a subgroup"))
+			<< diags.front().message();
+		EXPECT_TRUE(diagsOf(source("subgroup_any(p.k > 0u)"), EntryKind::eCompute).empty());
+	}
 }
 
 /**/

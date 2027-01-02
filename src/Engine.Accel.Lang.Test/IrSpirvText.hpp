@@ -19,8 +19,11 @@ namespace AccelLang {
 		hg::String text;
 	};
 
-	/* lowers references, lays out and emits at the Dev tier (which validates); a parsed module goes in */
-	[[nodiscard]] inline SpirvText spirvOf(hg::ref<const hg::engine::accel::lang::ir::Module> parsed_) {
+	/* lowers references, lays out and emits at `tier_`; a parsed module goes in */
+	[[nodiscard]] inline SpirvText spirvAt(
+		hg::ref<const hg::engine::accel::lang::ir::Module> parsed_,
+		const hg::engine::accel::lang::ir::Tier tier_
+	) {
 		using namespace hg::engine::accel::lang::ir;
 		auto lowered = lowerReferences(parsed_);
 		if (not lowered.has_value()) {
@@ -29,7 +32,7 @@ namespace AccelLang {
 
 		auto layout = assignLayout(computeInterface(*lowered), lowered->types, {});
 		layout.specConstants = assignSpecConstants(lowered->constants);
-		auto res = spirv::emit(*lowered, layout, Tier::eDev);
+		auto res = spirv::emit(*lowered, layout, tier_);
 		if (not res.diagnostics.empty()) {
 			return SpirvText { std::move(res.diagnostics), {} };
 		}
@@ -38,6 +41,11 @@ namespace AccelLang {
 		std::string text {};
 		EXPECT_TRUE(tools.Disassemble(res.words, &text, SPV_BINARY_TO_TEXT_OPTION_NO_HEADER | SPV_BINARY_TO_TEXT_OPTION_FRIENDLY_NAMES));
 		return SpirvText { {}, hg::String { text } };
+	}
+
+	/* emits at the Dev tier (which validates) */
+	[[nodiscard]] inline SpirvText spirvOf(hg::ref<const hg::engine::accel::lang::ir::Module> parsed_) {
+		return spirvAt(parsed_, hg::engine::accel::lang::ir::Tier::eDev);
 	}
 
 	/* disassembly of a module that must emit cleanly */
