@@ -142,6 +142,8 @@ namespace {
 
 	void addSwatchRows(ref<VerticalLayout> section_);
 
+	void addColorPickers(ref<VerticalLayout> section_, ref<const sptr<TooltipService>> tooltips_);
+
 	[[nodiscard]] sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_);
 
 	[[nodiscard]] sptr<VerticalLayout> makeCascadeRows(wptr<TooltipService> tooltips_);
@@ -253,6 +255,10 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<const sptr<TooltipService>> too
 	auto swatches = makeGallerySection("Swatches");
 	addSwatchRows(*swatches);
 	column->addChild(::hg::move(swatches));
+
+	auto colorPickers = makeGallerySection("Color picker");
+	addColorPickers(*colorPickers, tooltips_);
+	column->addChild(::hg::move(colorPickers));
 
 	auto componentTree = makeGallerySection("Component tree");
 	addComponentTree(*componentTree);
@@ -1161,6 +1167,78 @@ namespace {
 		addRow("Color", UikitComponentNames::colorSwatch, sample, states);
 		addRow("Empty", UikitComponentNames::colorSwatch, None, { GalleryState::eIdle });
 		addRow("Recent", UikitComponentNames::colorSwatchRecent, sample, states);
+	}
+
+	void addColorPickers(ref<VerticalLayout> section_, ref<const sptr<TooltipService>> tooltips_) {
+		const auto recents = make_sptr<RecentColors>();
+		for (const auto& color : {
+			math::dvec3 { 0.8, 0.05, 0.05 },
+			math::dvec3 { 0.05, 0.5, 0.1 },
+			math::dvec3 { 0.9, 0.7, 0.1 },
+			math::dvec3 { 0.2, 0.2, 0.2 }
+		}) {
+			recents->add(color);
+		}
+
+		const auto width = ReflowUnit { ReflowUnitType::eAbsolute, editorTokens.size.colorPickerWidth };
+		auto grid = make_sptr<UniformGridLayout>();
+		grid->set<attr::BoxLayout::widthGrow>(1.F);
+		grid->set<attr::GridCell::cellMinWidth>(width);
+		grid->set<attr::GridCell::cellMaxWidth>(width);
+		grid->set<attr::FlexLayout::colGap>(editorTokens.size.colorPickerGap);
+		grid->set<attr::FlexLayout::rowGap>(editorTokens.size.colorPickerGap);
+
+		auto event = makeCaption("Last event: none");
+
+		const auto options = ColorPickerOptions {
+			.recent = recents,
+			.eyedropperIcon = [](ref<const Widget> button_) {
+				return makeIcon("picker.eyedropper", EditorUiComponentNames::iconButtonGlyph, button_);
+			},
+			.tooltips = tooltips_
+		};
+		const auto addPicker = [&](const ColorPickerTab tab_, ref<const math::dvec3> color_) {
+			auto picker = makeColorPicker(options);
+			picker->setTab(tab_);
+			picker->open(color_);
+			::hg::discard = picker->onInputChange(
+				[weak = wptr<ColorPicker> { picker }, line = wptr<Text> { event }, recents, start = color_](
+				ref<const InputChangeEvent> event_
+			) mutable {
+					const auto source = weak.lock();
+					const auto text = line.lock();
+					if (source == nullptr || text == nullptr) {
+						return EventResponse::eUnhandled;
+					}
+
+					auto phase = "change"sv;
+					if (event_.phase == InputChangePhase::eCommit) {
+						phase = "commit"sv;
+						start = source->value();
+						recents->add(start);
+
+					} else if (event_.phase == InputChangePhase::eCancel) {
+						phase = "cancel"sv;
+						// The picker leaves the restore to its owner; ahead of the line, which shows that color
+						source->open(start);
+					}
+					const auto hex = math::formatHexColor(math::linearToSrgb(source->value()));
+					text->setText(String { std::format("Last event: {} {}", phase, std::string_view { hex }) });
+					return EventResponse::eConsumed;
+				}
+			);
+			grid->addChild(picker);
+			picker->setParent(grid);
+		};
+		addPicker(ColorPickerTab::eTemperature, math::kelvinToLinear(3200.));
+		addPicker(ColorPickerTab::eRgb, math::dvec3 { 0.05, 0.3, 1. });
+		addPicker(ColorPickerTab::eHsv, math::dvec3 { 1., 0.2, 0.02 });
+
+		section_.addChild(
+			makeCaption("Enter confirms a color and adds it to the recent ones, Esc takes the change back")
+		);
+		section_.addChild(::hg::move(grid));
+		section_.addChild(::hg::move(event));
 	}
 
 	void addSliders(ref<VerticalLayout> section_, wptr<TooltipService> tooltips_) {

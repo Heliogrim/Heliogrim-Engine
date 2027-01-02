@@ -91,7 +91,7 @@ namespace hg::test {
 				sptr<uikit::ThemeProvider> provider;
 				EventRouter router;
 				ReflowState state;
-				LayoutContext context { math::vec2 { 0.F }, math::vec2 { 800.F, 8000.F }, 1.F };
+				LayoutContext context { math::vec2 { 0.F }, math::vec2 { 800.F, 12000.F }, 1.F };
 
 				void tick() {
 					now += std::chrono::milliseconds { 16 };
@@ -117,11 +117,12 @@ namespace hg::test {
 				}
 			};
 
-			uptr<Mounted> mountWindow(ref<const sptr<Widget>> content_) {
+			uptr<Mounted> mountWindow(ref<const sptr<Widget>> content_, const f32 width_ = 800.F) {
 				auto mounted = make_uptr<Mounted>();
+				mounted->context.localSize.x = width_;
 				mounted->provider = mount(content_);
 				mounted->window = make_sptr<Window>();
-				mounted->window->setClientSize(math::vec2 { 800.F, 8000.F });
+				mounted->window->setClientSize(math::vec2 { width_, 12000.F });
 				mounted->window->setBindingScheduler(&mounted->scheduler);
 				mounted->window->setContent(mounted->provider);
 				mounted->tick();
@@ -1367,6 +1368,134 @@ namespace hg::test {
 		expectInner(colours);
 	}
 
+	TEST_F(KitLayout, GalleryColorPickersWrapWithThePage) {
+		// The other sections keep the gallery wider than a picker, so one column needs the section on its own
+		struct Page {
+			f32 width;
+			std::size_t columns;
+			bool alone;
+		};
+		for (const auto [width, columns, alone] : {
+			Page { 1200.F, 3uz, false },
+			Page { 700.F, 2uz, false },
+			Page { 400.F, 1uz, true }
+		}) {
+			SCOPED_TRACE(width);
+			const auto service = make_sptr<uikit::TooltipService>();
+			const auto gallery = editor::ui::makeKitGalleryPanel(service);
+			auto all = Vector<sptr<Widget>> {};
+			collect(gallery, all);
+			const auto root = sectionOf(all, "Color picker");
+			ASSERT_FALSE(root.empty());
+
+			const auto mounted = mountWindow(alone ? root.front() : sptr<Widget> { gallery }, width);
+			// The pages are built on a tick, and laid out on the next one
+			mounted->tick();
+			mounted->tick();
+
+			auto section = Vector<sptr<Widget>> {};
+			collect(root.front(), section);
+			const auto pickers = allOf<uikit::ColorPicker>(section);
+			ASSERT_EQ(pickers.size(), 3uz);
+
+			for (const auto& picker : pickers) {
+				EXPECT_FLOAT_EQ(picker->getLayoutState().layoutSize.x, 250.F);
+				ASSERT_GT(picker->getLayoutState().layoutSize.y, 0.F);
+			}
+
+			const auto& first = pickers[0]->getLayoutState();
+			for (auto i = 1uz; i < pickers.size(); ++i) {
+				const auto& next = pickers[i]->getLayoutState();
+				const auto& left = pickers[i - i % columns]->getLayoutState();
+				if (i % columns == 0uz) {
+					EXPECT_FLOAT_EQ(next.layoutOffset.x, first.layoutOffset.x) << i;
+					const auto& above = pickers[i - columns]->getLayoutState();
+					EXPECT_GE(next.layoutOffset.y, above.layoutOffset.y + above.layoutSize.y) << i;
+
+				} else {
+					EXPECT_FLOAT_EQ(next.layoutOffset.y, left.layoutOffset.y) << i;
+					const auto& prev = pickers[i - 1uz]->getLayoutState();
+					EXPECT_GE(next.layoutOffset.x, prev.layoutOffset.x + prev.layoutSize.x) << i;
+				}
+			}
+
+			for (const auto& widget : section) {
+				const auto& layout = widget->getLayoutState();
+				EXPECT_LE(layout.layoutOffset.x + layout.layoutSize.x, width + 0.5F) << widget->getTag();
+			}
+		}
+	}
+
+	TEST_F(KitLayout, GalleryColorPickersShowTheEventAndShareRecents) {
+		const auto service = make_sptr<uikit::TooltipService>();
+		const auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto mounted = mountWindow(gallery, 1200.F);
+		mounted->tick();
+		mounted->tick();
+
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto pickers = allOf<uikit::ColorPicker>(sectionOf(all, "Color picker"));
+		ASSERT_EQ(pickers.size(), 3uz);
+		EXPECT_EQ(pickers[0]->tab(), uikit::ColorPickerTab::eTemperature);
+		EXPECT_EQ(pickers[1]->tab(), uikit::ColorPickerTab::eRgb);
+		EXPECT_EQ(pickers[2]->tab(), uikit::ColorPickerTab::eHsv);
+		EXPECT_FALSE(pickers[0]->kelvinField()->value().empty());
+
+		const auto hexOf = [&] { return String { math::formatHexColor(math::linearToSrgb(pickers[2]->value())) }; };
+		const auto shows = [&](const String& hex_) {
+			return hexOf() == hex_ && pickers[2]->hexField()->value() == hex_;
+		};
+		const auto line = [&](const StringView phase_) {
+			const auto hex = math::formatHexColor(math::linearToSrgb(pickers[2]->value()));
+			const auto text = std::format("Last event: {} {}", phase_, std::string_view { hex });
+			return findText(gallery, text) != nullptr;
+		};
+		const auto press = [&](const auto key_) {
+			// Enter on a recent swatch would pick it instead
+			mounted->router.focus(mounted->window, pickers[2]->hexField());
+			mounted->router.route(mounted->window, engine::input::event::KeyboardEvent { key_, true, 0u });
+			mounted->tick();
+		};
+		const auto filled = [&](const std::size_t picker_) {
+			return std::ranges::count_if(
+				pickers[picker_]->recents(),
+				[](const auto& swatch_) { return swatch_->color().has_value(); }
+			);
+		};
+		const auto before = filled(0uz);
+		ASSERT_LT(before, static_cast<std::ptrdiff_t>(pickers[0]->recents().size()));
+
+		const auto pick = [&](const u32 recent_) { mounted->click(Mounted::centerOf(pickers[2]->recents()[recent_])); };
+		const auto start = hexOf();
+		pick(1u);
+		ASSERT_NE(hexOf(), start);
+		press(engine::input::key::escape);
+		EXPECT_TRUE(shows(start));
+		EXPECT_TRUE(line("cancel"));
+
+		// No recent color, so the commit adds one
+		mounted->click(Mounted::centerOf(pickers[2]->area()));
+		const auto committed = hexOf();
+		ASSERT_NE(committed, start);
+		press(engine::input::key::enter);
+		EXPECT_TRUE(line("commit"));
+		mounted->tick();
+		for (auto i = 0uz; i < pickers.size(); ++i) {
+			EXPECT_EQ(filled(i), before + 1) << i;
+		}
+
+		pick(2u);
+		ASSERT_NE(hexOf(), committed);
+		EXPECT_TRUE(line("change"));
+		EXPECT_EQ(filled(0uz), before + 1);
+
+		press(engine::input::key::escape);
+		EXPECT_TRUE(shows(committed));
+		EXPECT_TRUE(line("cancel"));
+		EXPECT_EQ(filled(0uz), before + 1);
+	}
+
 	TEST_F(KitLayout, GalleryBuildsEveryPrimitive) {
 		using enum InteractiveStateFlagBits;
 		using Names = uikit::UikitComponentNames;
@@ -1383,9 +1512,9 @@ namespace hg::test {
 		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 73 field rows,
 		 * the link button, 4 fold headers, add and remove of the dependent list and 3 icon buttons
 		 * 3 clickable chips and, in each of the 2 overflow rows, 6 chips and "+N", 2 chevrons of the component tree,
-		 * the 2 words of 4 cascade splits. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 151uz);
-		EXPECT_EQ(count<uikit::SegmentGroup>(all), 11uz);
+		 * the 2 words of 4 cascade splits, the eyedropper of 3 color pickers. */
+		EXPECT_EQ(count<uikit::ActionButton>(all), 154uz);
+		EXPECT_EQ(count<uikit::SegmentGroup>(all), 14uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
 		EXPECT_EQ(count<uikit::Slider>(all), 28uz);
@@ -1444,7 +1573,7 @@ namespace hg::test {
 		 * 29 vector axes and the mass, the number and the vector of the searched rows,
 		 * and the 6 sliders with numbers and 2 for each of the 8 ranges. */
 		EXPECT_EQ(count<uikit::InputFloat>(all), 74uz);
-		EXPECT_EQ(count<uikit::InputText>(all), 12uz);
+		EXPECT_EQ(count<uikit::InputText>(all), 18uz);
 		EXPECT_EQ(count<uikit::FieldLabel>(all), 73uz);
 
 		const auto fieldRows = rowsOf<uikit::InputFloat>(all);
@@ -1464,10 +1593,14 @@ namespace hg::test {
 			EXPECT_FLOAT_EQ(host->getLayoutAttributes().template valueOf<attr::BoxLayout::minWidth>().value, width_);
 			EXPECT_FLOAT_EQ(host->getLayoutAttributes().template valueOf<attr::BoxLayout::maxWidth>().value, width_);
 		};
-		// A field row sizes its control itself, the component tree its search field
+		// A field row sizes its control itself, the component tree its search field, the color picker its fields
 		auto inRows = Vector<sptr<Widget>> {};
 		auto inTree = Vector<sptr<Widget>> {};
+		auto inPicker = Vector<sptr<Widget>> {};
 		for (const auto& widget : all) {
+			if (Cast<uikit::ColorPicker>(widget) != nullptr) {
+				collect(widget, inPicker);
+			}
 			if (Cast<uikit::FieldRow>(widget) != nullptr) {
 				collect(widget, inRows);
 			}
@@ -1477,7 +1610,11 @@ namespace hg::test {
 		}
 
 		for (const auto& widget : all) {
-			if (std::ranges::contains(inRows, widget) || std::ranges::contains(inTree, widget)) {
+			if (
+				std::ranges::contains(inRows, widget) ||
+				std::ranges::contains(inTree, widget) ||
+				std::ranges::contains(inPicker, widget)
+			) {
 				continue;
 			}
 
@@ -1601,8 +1738,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 147 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 147uz + 35uz + 14uz + 2uz + 5uz + 3uz);
+		/* 150 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 150uz + 35uz + 14uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {
