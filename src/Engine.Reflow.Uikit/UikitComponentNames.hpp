@@ -177,6 +177,11 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto sliderGap = "slider-gap"sv;
 		constexpr static auto sliderNumber = "slider-number"sv;
 
+		constexpr static auto colorArea = "color-area"sv;
+		constexpr static auto colorAreaHue = "color-area-hue"sv;
+		constexpr static auto colorAreaShade = "color-area-shade"sv;
+		constexpr static auto colorAreaHandle = "color-area-handle"sv;
+
 		constexpr static auto cascadeTrack = "cascade-track"sv;
 		constexpr static auto cascadeAxis = "cascade-axis"sv;
 		constexpr static auto cascadeSegment = "cascade-segment"sv;
