@@ -71,8 +71,8 @@ namespace {
 		/* shortcut: locals keyed by name without scope shadowing; a shadowing redeclaration merges with the outer one (conservative) */
 		DenseMap<String, ir::UniformScope> divergent {};
 		std::set<String> params {};
-		/* `&mut` alias name -> root local */
-		std::map<String, String> alias {};
+		/* `&mut` alias name -> every local it may name; kept over block ends, so an inner alias never hides an outer one */
+		DenseMap<String, DenseSet<String>> alias {};
 		bool changed = false;
 		bool direct = false;
 		/* sticky taint of a divergent break/continue in the current loop / return in the function */
@@ -233,6 +233,15 @@ namespace {
 					return pureBuiltin(e.name) ? joined : lane(ir::LaneSource::eBuiltinCall, ref_);
 				}
 				case ir::ExprKind::eCall: {
+					/* the callee may write anything into a `&mut` argument */
+					if (e.function.index < mod.functions.size()) {
+						const auto& callee = mod.functions[e.function.index].params;
+						for (auto i = 0uz; i < e.operands.size() && i < callee.size(); ++i) {
+							if (callee[i].kind == ir::ParamKind::eRefMut) {
+								assignTo(e.operands[i], ir::UniformScope::eLane);
+							}
+						}
+					}
 					/* shortcut: user call results are lane-dependent; upgrade with a return-uniformity pass */
 					return lane(ir::LaneSource::eUserCall, ref_);
 				}
@@ -265,8 +274,8 @@ namespace {
 			return ir::exprRange(mod, ref_, owner_.loc);
 		}
 
-		/* local a place is rooted at, aliases resolved to their root; empty when none */
-		[[nodiscard]] String rootOf(ir::ExprRef place_) const {
+		/* locals a place may be rooted at: the written name and what it aliases; empty when none */
+		[[nodiscard]] DenseSet<String> rootsOf(ir::ExprRef place_) const {
 			while (place_.index < mod.exprs.size()) {
 				const auto& e = mod.exprs[place_.index];
 				if ((e.kind == ir::ExprKind::eField || e.kind == ir::ExprKind::eIndex || e.kind == ir::ExprKind::eRange) && not e.operands.empty()) {
@@ -274,8 +283,12 @@ namespace {
 					continue;
 				}
 				if (e.kind == ir::ExprKind::eNameRef && e.local) {
+					DenseSet<String> roots { e.name };
 					const auto it = alias.find(e.name);
-					return it != alias.end() ? it->second : e.name;
+					if (it != alias.end()) {
+						roots.insert(it->second.begin(), it->second.end());
+					}
+					return roots;
 				}
 				break;
 			}
@@ -283,21 +296,8 @@ namespace {
 		}
 
 		void assignTo(ir::ExprRef place_, const ir::UniformScope scope_) {
-			const auto root = rootOf(place_);
-			if (not root.empty()) {
+			for (const auto& root : rootsOf(place_)) {
 				mark(root, scope_);
-			}
-			/* the written name itself too (an alias), so reads through it see the write */
-			while (place_.index < mod.exprs.size()) {
-				const auto& e = mod.exprs[place_.index];
-				if ((e.kind == ir::ExprKind::eField || e.kind == ir::ExprKind::eIndex || e.kind == ir::ExprKind::eRange) && not e.operands.empty()) {
-					place_ = e.operands.front();
-					continue;
-				}
-				if (e.kind == ir::ExprKind::eNameRef && e.local) {
-					mark(e.name, scope_);
-				}
-				return;
 			}
 		}
 
@@ -323,16 +323,15 @@ namespace {
 				}
 				case ir::StmtKind::eDeclareRef: {
 					mark(s.name, exprScope(s.lhs));
-					const auto root = rootOf(s.lhs);
-					if (not root.empty()) {
-						alias[s.name] = root;
-					}
+					const auto roots = rootsOf(s.lhs);
+					alias[s.name].insert(roots.begin(), roots.end());
 					break;
 				}
 				case ir::StmtKind::eAssign: {
 					const auto value = exprScope(s.rhs);
-					assignTo(s.lhs, std::max(value, now.scope));
-					(void)exprScope(s.lhs);
+					/* the written place too: a lane-dependent index decides which element is written */
+					const auto place = exprScope(s.lhs);
+					assignTo(s.lhs, std::max({ value, place, now.scope }));
 					break;
 				}
 				case ir::StmtKind::eExpr: {

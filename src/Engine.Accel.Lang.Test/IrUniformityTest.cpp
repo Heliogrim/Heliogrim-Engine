@@ -416,6 +416,65 @@ namespace AccelLang {
 		}
 	}
 
+	/* a user function may write anything into a `&mut` argument */
+	TEST(UniformityTest, MutArgumentOfUserCallIsLaneDependent) {
+		const String helpers =
+			"struct S { u32 a; }\n"
+			"fn write(x: &mut u32) { x = local_invocation_index; }\n"
+			"fn read(x: &u32) {}\n";
+		const auto keyOf = [&helpers](const StringView body_) {
+			const auto source = helpers + String { body_ };
+			return keyOfFirst(diagsOf(source, EntryKind::eCompute));
+		};
+		constexpr auto use = "if (x > 0u) { barrier(); } }\n";
+
+		EXPECT_EQ(keyOf(String { "fn main() { let x = 0u; write(x); " } + use), "divergent-control");
+		EXPECT_EQ(keyOf(String { "fn main() { let x = 0u; let r = &mut x; write(r); " } + use), "divergent-control");
+		EXPECT_EQ(keyOf("fn main() { let s = S(0u); write(s.a); if (s.a > 0u) { barrier(); } }\n"), "divergent-control");
+		EXPECT_EQ(keyOf("fn main() { u32[2] a; write(a[1]); if (a[0] > 0u) { barrier(); } }\n"), "divergent-control");
+		EXPECT_EQ(
+			keyOf(String { "fn pass(x: &mut u32) { write(x); " } + use + "fn main() {}\n"),
+			"divergent-control"
+		);
+		EXPECT_EQ(keyOf(String { "fn main() { let x = 0u; read(x); " } + use), "");
+		EXPECT_EQ(
+			keyOf(String { "fn main() { let x = 0u; let r = &mut x; let q = &mut r; write(q); " } + use),
+			"divergent-control"
+		);
+		/* the use stands before the call in the loop body */
+		EXPECT_EQ(
+			keyOf(
+				"fn main() { let x = 0u; let i = 0u; while (i < 2u) { "
+				"if (x > 0u) { barrier(); } write(x); i = i + 1u; } }\n"
+			),
+			"divergent-control"
+		);
+		/* an inner alias of the same name must not hide the outer one */
+		constexpr auto shadowed = "fn main() { let x = 0u; let y = 0u; let r = &mut x; { let r = &mut y; } ";
+		EXPECT_EQ(keyOf(String { shadowed } + "write(r); " + use), "divergent-control");
+		EXPECT_EQ(keyOf(String { shadowed } + "r = local_invocation_index; " + use), "divergent-control");
+		EXPECT_EQ(
+			keyOf(
+				"fn main() { let y = 0u; { let r = &mut y; } let r = 0u; let q = &mut r; q = local_invocation_index; "
+				"if (r > 0u) { barrier(); } }\n"
+			),
+			"divergent-control"
+		);
+		/* a lane-dependent index decides which element is written, directly or through a reference */
+		EXPECT_EQ(
+			keyOf("fn main() { u32[2] a; a[local_invocation_index & 1u] = 1u; if (a[0] > 0u) { barrier(); } }\n"),
+			"divergent-control"
+		);
+		EXPECT_EQ(
+			keyOf(
+				"fn main() { u32[2] a; let r = &mut a[local_invocation_index & 1u]; r = 1u; "
+				"if (a[0] > 0u) { barrier(); } }\n"
+			),
+			"divergent-control"
+		);
+		EXPECT_EQ(keyOf("fn main() { u32[2] a; a[1] = 1u; if (a[0] > 0u) { barrier(); } }\n"), "");
+	}
+
 	/* multiview gives no dynamic-uniformity guarantee within an invocation group */
 	TEST(UniformityTest, ViewIndexIndexIsLaneDependent) {
 		EXPECT_EQ(keyOfFirst(diagsOf(sampled("u32(view_index)"))), "missing-nonuniform");
