@@ -970,6 +970,23 @@ namespace AccelLang {
   |                                          ^
 )GOLD"
 			},
+			{
+				"assumed-subgroup-size",
+				"workgroup table: u32[32];\n"
+				"@compute (local_size = [64, 1, 1])\nfn main() {\n\ttable[subgroup_invocation_index] = 1u;\n}\n",
+				[](StringView s_) {
+					const auto mod = mk(s_, EntryKind::eCompute);
+					auto res = lowerToIntermediate(mod, layoutOf(mod), Tier::eDeep);
+					return res.has_value() ? res->warnings : std::move(res).error();
+				},
+				R"GOLD(warning[ASL0100]: index into 'table' can reach 127 but the array has 32 elements
+  --> M:4:8
+  |
+4 | 	table[subgroup_invocation_index] = 1u;
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: subgroup sizes from 1 to 128 are possible; clamp the index or size the array for the largest index
+)GOLD"
+			},
 		};
 	}
 
@@ -1002,6 +1019,6 @@ namespace AccelLang {
 			const auto exempt = StringView { info.key }.starts_with("internal-") || StringView { info.key }.starts_with("retired-");
 			EXPECT_EQ(count, exempt ? 0 : 1) << info.key;
 		}
-		EXPECT_EQ(std::size(table), 74uz);
+		EXPECT_EQ(std::size(table), 75uz);
 	}
 }

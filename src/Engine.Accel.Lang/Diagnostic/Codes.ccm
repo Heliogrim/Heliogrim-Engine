@@ -91,6 +91,8 @@ export namespace hg::engine::accel::lang::codes {
 		{ { { { "ASL" } }, 80 }, "needless-nonuniform", "nonuniform marks an index that is the same in every invocation" },
 		{ { { { "ASL" } }, 81 }, "opaque-value-escape", "texture, sampler or image value is stored, returned or passed instead of used directly" },
 		{ { { { "ASL" } }, 82 }, "whole-struct-result", "a whole struct result keeps work the cut member may not need" },
+		/* 83 to 99 are reserved by the design document */
+		{ { { { "ASL" } }, 100 }, "assumed-subgroup-size", "array is too small for some subgroup sizes a device may use" },
 	};
 
 	consteval ref<const diag::DiagnosticCodeInfo> asl(const StringView key_) {

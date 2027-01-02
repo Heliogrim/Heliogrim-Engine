@@ -21,6 +21,7 @@ export import :Ir.Module;
 export import :Ir.Parser;
 export import :Ir.ParserImpl;
 export import :Ir.Place;
+export import :Ir.Range;
 export import :Ir.References;
 export import :Ir.Resolve;
 export import :Ir.Slice;

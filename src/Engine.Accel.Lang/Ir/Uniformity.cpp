@@ -143,6 +143,10 @@ namespace {
 
 			leaf = {};
 			const auto scope = eval(ref_);
+			/* eLane and uniform at once: not visited before */
+			if (out.exprScope[ref_.index] == ir::UniformScope::eLane && out.uniformExpr[ref_.index]) {
+				out.exprScope[ref_.index] = ir::UniformScope::eWorkgroup;
+			}
 			if (scope > out.exprScope[ref_.index]) {
 				out.exprScope[ref_.index] = scope;
 				out.uniformExpr[ref_.index] = false;
@@ -326,24 +330,18 @@ namespace {
 		}
 
 		/* locals a place may be rooted at: the written name and what it aliases; empty when none */
-		[[nodiscard]] DenseSet<String> rootsOf(ir::ExprRef place_) const {
-			while (place_.index < mod.exprs.size()) {
-				const auto& e = mod.exprs[place_.index];
-				if ((e.kind == ir::ExprKind::eField || e.kind == ir::ExprKind::eIndex || e.kind == ir::ExprKind::eRange) && not e.operands.empty()) {
-					place_ = e.operands.front();
-					continue;
-				}
-				if (e.kind == ir::ExprKind::eNameRef && e.local) {
-					DenseSet<String> roots { e.name };
-					const auto it = alias.find(e.name);
-					if (it != alias.end()) {
-						roots.insert(it->second.begin(), it->second.end());
-					}
-					return roots;
-				}
-				break;
+		[[nodiscard]] DenseSet<String> rootsOf(const ir::ExprRef place_) const {
+			const auto root = ir::localRoot(mod, place_);
+			if (root == nullptr) {
+				return {};
 			}
-			return {};
+
+			DenseSet<String> roots { root->name };
+			const auto it = alias.find(root->name);
+			if (it != alias.end()) {
+				roots.insert(it->second.begin(), it->second.end());
+			}
+			return roots;
 		}
 
 		void assignTo(ir::ExprRef place_, const ir::UniformScope scope_) {
@@ -469,7 +467,7 @@ ir::Uniformity ir::analyzeUniformity(ref<const Module> mod_, FnRef<bool(StringVi
 	result.laneKind.assign(mod_.exprs.size(), LaneSource::eNone);
 	result.laneLeaf.assign(mod_.exprs.size(), ExprRef {});
 	result.stmtScope.assign(mod_.stmts.size(), UniformScope::eWorkgroup);
-	result.exprScope.assign(mod_.exprs.size(), UniformScope::eWorkgroup);
+	result.exprScope.assign(mod_.exprs.size(), UniformScope::eLane);
 
 	for (auto f = 0uz; f < mod_.functions.size(); ++f) {
 		const auto& fn = mod_.functions[f];

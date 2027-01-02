@@ -37,6 +37,9 @@ export namespace hg::engine::accel::lang::ir {
 		Vector<PlaceStep> steps {};
 	};
 
+	/* the name of a local at the base of a place, under its fields, indices and ranges; null for any other base */
+	[[nodiscard]] ptr<const Expr> localRoot(ref<const Module> mod_, ExprRef place_);
+
 	/**
 	 * Whether two places provably share no storage. Distinct roots, different struct fields, different constant
 	 * indices, non-intersecting constant ranges, and ranges where one's `hi` is structurally the other's `lo`

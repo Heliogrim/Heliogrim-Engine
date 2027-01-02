@@ -1,0 +1,28 @@
+module;
+
+export module Engine.Accel.Lang:Ir.Range;
+
+import Engine.Common;
+import std;
+
+import :Ir.Diagnostic;
+import :Ir.Module;
+
+export namespace hg::engine::accel::lang::ir {
+	/* both bounds inclusive */
+	struct ValueRange {
+		s64 lo = 0;
+		s64 hi = 0;
+		/* derives from a subgroup builtin */
+		bool subgroup = false;
+		/* `lo` and `hi` are no real bound of one subgroup source */
+		bool loose = false;
+	};
+
+	/* by ExprRef; none for everything but 32-bit integer scalars, the whole type when unknown */
+	[[nodiscard]] Vector<Opt<ValueRange>> analyzeRanges(ref<const Module> mod_);
+
+	/* warns about a fixed-size array index a subgroup value can take past the end; branches are not looked at,
+	 * so a guarded access or ternary warns too */
+	[[nodiscard]] Diagnostics checkAssumedSubgroupSize(ref<const Module> mod_);
+}

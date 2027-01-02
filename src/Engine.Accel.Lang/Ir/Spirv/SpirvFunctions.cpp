@@ -7,7 +7,10 @@ module Engine.Accel.Lang;
 
 import std;
 
+import :Ir.Builtin;
+import :Ir.Range;
 import :Ir.Spirv.SpirvEmitter.Impl;
+import :Ir.Uniformity;
 
 namespace hg::engine::accel::lang::ir::spirv {
 	namespace {
@@ -24,6 +27,14 @@ namespace hg::engine::accel::lang::ir::spirv {
 		[[nodiscard]] bool inRangeConstant(ref<const Module> mod_, ref<const Expr> index_);
 
 		[[nodiscard]] bool impure(ref<const Module> mod_, ExprRef expr_);
+
+		[[nodiscard]] bool writes(ref<const Module> mod_, ExprRef expr_);
+
+		[[nodiscard]] Opt<bool> decided(
+			ref<const Module> mod_,
+			ref<const Vector<Opt<ValueRange>>> ranges_,
+			ref<const Expr> expr_
+		);
 
 		void internal(Impl& impl_, SourceLoc loc_, String message_);
 	}
@@ -204,6 +215,10 @@ namespace hg::engine::accel::lang::ir::spirv {
 			case ExprKind::eBinary: {
 				if (e.op == Op::eLogicalAnd || e.op == Op::eLogicalOr) {
 					return shortCircuit(e);
+				}
+
+				if (const auto result = decided(mod, ranges, e); result.has_value()) {
+					return w.constant(*result ? spv::Op::OpConstantTrue : spv::Op::OpConstantFalse, boolType(), Ops {});
 				}
 
 				const auto l = value(e.operands[0]);
@@ -397,6 +412,15 @@ namespace hg::engine::accel::lang::ir::spirv {
 		}
 
 		const auto& form = builtinFunctionSpirv[row].form;
+		/* these return their operand when the whole subgroup holds it; the operation is then not required */
+		constexpr StringView identities[] {
+			"subgroup_any", "subgroup_all", "subgroup_min", "subgroup_max", "subgroup_broadcast_first"
+		};
+		if (tier == Tier::eBuild && std::ranges::contains(identities, StringView { e.name }) &&
+			uniformity.exprScope[e.operands.front().index] != UniformScope::eLane) {
+			return value(e.operands.front());
+		}
+
 		require(form.capability);
 		if (not form.extension.empty()) {
 			extensions.emplace(form.extension);
@@ -1396,6 +1420,77 @@ namespace hg::engine::accel::lang::ir::spirv {
 			}
 
 			return std::ranges::any_of(e.operands, [&](ExprRef o_) { return impure(mod_, o_); });
+		}
+
+		/* a user function or a builtin with an out parameter anywhere below: the expression has to be evaluated */
+		[[nodiscard]] bool writes(ref<const Module> mod_, ExprRef expr_) {
+			if (expr_.index >= mod_.exprs.size()) {
+				return false;
+			}
+
+			const auto& e = mod_.exprs[expr_.index];
+			if (e.kind == ExprKind::eCall) {
+				return true;
+			}
+
+			for (auto i = 0uz; i < e.operands.size(); ++i) {
+				if ((e.kind == ExprKind::eBuiltin && builtinWritesArg(e.name, i)) || writes(mod_, e.operands[i])) {
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		/* the result of a comparison with a subgroup value which the ranges give for every pair of values */
+		[[nodiscard]] Opt<bool> decided(
+			ref<const Module> mod_,
+			ref<const Vector<Opt<ValueRange>>> ranges_,
+			ref<const Expr> expr_
+		) {
+			const auto lhs = expr_.operands[0];
+			const auto rhs = expr_.operands[1];
+			if (lhs.index >= ranges_.size() || rhs.index >= ranges_.size()) {
+				return {};
+			}
+
+			const auto& l = ranges_[lhs.index];
+			const auto& r = ranges_[rhs.index];
+			if (not l.has_value() || not r.has_value() || not (l->subgroup || r->subgroup) ||
+				desc(mod_, mod_.exprs[lhs.index].type).scalar != desc(mod_, mod_.exprs[rhs.index].type).scalar ||
+				writes(mod_, lhs) || writes(mod_, rhs)) {
+				return {};
+			}
+
+			/* whether `a_ < b_` (`a_ <= b_`) holds always or never */
+			const auto less = [](ref<const ValueRange> a_, ref<const ValueRange> b_, const bool orEqual_) -> Opt<bool> {
+				if (orEqual_ ? a_.hi <= b_.lo : a_.hi < b_.lo) {
+					return true;
+				}
+
+				if (orEqual_ ? a_.lo > b_.hi : a_.lo >= b_.hi) {
+					return false;
+				}
+
+				return {};
+			};
+
+			switch (expr_.op) {
+				case Op::eLt: return less(*l, *r, false);
+				case Op::eLe: return less(*l, *r, true);
+				case Op::eGt: return less(*r, *l, false);
+				case Op::eGe: return less(*r, *l, true);
+				case Op::eEq:
+				case Op::eNe: {
+					const auto single = l->lo == l->hi && r->lo == r->hi && l->lo == r->lo;
+					if (single || l->hi < r->lo || r->hi < l->lo) {
+						return single == (expr_.op == Op::eEq);
+					}
+
+					return {};
+				}
+				default: return {};
+			}
 		}
 
 		void internal(Impl& impl_, SourceLoc loc_, String message_) {

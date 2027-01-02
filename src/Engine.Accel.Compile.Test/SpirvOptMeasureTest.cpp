@@ -22,6 +22,37 @@ namespace AccelCompile {
 
 		enum class Passes { eNone, ePerformance, eSize };
 
+		/* subgroup operations on values the whole subgroup shares */
+		constexpr auto foldUniformSource = R"(
+@input (mode = bind, id = "buf", class = storage, access = read_write) block buf { u32[] data; };
+@input (mode = bind, id = "p", class = push) block p { u32 k; };
+@compute (local_size = [64, 1, 1])
+fn main() {
+	let i = local_invocation_index;
+	let s = subgroup_add(buf.data[i]);
+	let any = subgroup_any(s > 3u) || subgroup_any(p.k > 3u);
+	let all = subgroup_all(s > 5u) && subgroup_all(p.k > 5u);
+	let low = subgroup_min(s) + subgroup_min(p.k);
+	let high = subgroup_max(s) + subgroup_max(p.k);
+	let first = subgroup_broadcast_first(s) + subgroup_broadcast_first(p.k);
+	buf.data[i] = low + high + first + (any ? 1u : 0u) + (all ? 2u : 0u);
+}
+)";
+
+		/* comparisons which the range of an operand decides */
+		constexpr auto foldRangeSource = R"(
+@input (mode = bind, id = "buf", class = storage, access = read_write) block buf { u32[] data; };
+@compute (local_size = [64, 1, 1])
+fn main() {
+	let i = local_invocation_index;
+	if (subgroup_size > 128u) { buf.data[i] = buf.data[i + 1u] * 3u; }
+	if (subgroup_invocation_index >= 128u) { buf.data[i] = buf.data[i + 2u] * 5u; }
+	if (subgroup_count(true) == 0u) { buf.data[i] = buf.data[i + 3u] * 7u; }
+	if (subgroup_id >= 64u) { buf.data[i] = buf.data[i + 4u] * 9u; }
+	buf.data[i] = buf.data[i] + 1u;
+}
+)";
+
 		/* min of five runs; the output of the last run is kept */
 		[[nodiscard]] Variant measure(hg::ref<const hg::Vector<hg::u32>> in_, Passes passes_) {
 			if (passes_ == Passes::eNone) {
@@ -110,5 +141,30 @@ namespace AccelCompile {
 			sizeMs += c.ms;
 		}
 		std::printf("| **total** | %zu | %zu | %zu | %.2f | %.2f | | | |\n", none, perf, size, perfMs, sizeMs);
+	}
+
+	/* writes the measurement shaders at the build tier to `HG_SPIRV_OUT`, for an offline ISA compiler */
+	TEST(DISABLED_SubgroupFoldMeasure, WriteSpirv) {
+		const auto* const out = std::getenv("HG_SPIRV_OUT");
+		ASSERT_NE(out, nullptr) << "set HG_SPIRV_OUT to the output directory";
+
+		const GateResolver resolver { readShader };
+		constexpr std::pair<std::string_view, std::string_view> shaders[] {
+			{ "fold_uniform", foldUniformSource },
+			{ "fold_range", foldRangeSource }
+		};
+		for (const auto& [name, source] : shaders) {
+			const std::array stages { GateStage { source, EntryKind::eCompute } };
+			const auto composed = composeStages(stages, {}, resolver, Tier::eBuild);
+			ASSERT_TRUE(composed.has_value()) << name << ": " << composed.error();
+			const auto& spirv = (*composed->front()->getIntermediate()).spirv;
+			ASSERT_FALSE(spirv.empty()) << name;
+
+			const auto path = std::filesystem::path { out } / std::format("{}.spv", name);
+			std::ofstream file { path, std::ios::binary };
+			file.write(reinterpret_cast<hg::ptr<const char>>(spirv.data()),
+				static_cast<std::streamsize>(spirv.size() * sizeof(hg::u32)));
+			ASSERT_TRUE(file.good()) << path;
+		}
 	}
 }

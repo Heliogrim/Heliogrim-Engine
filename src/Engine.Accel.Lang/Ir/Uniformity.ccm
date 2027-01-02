@@ -43,7 +43,7 @@ export namespace hg::engine::accel::lang::ir {
 		Vector<ExprRef> laneLeaf;
 		/* by StmtRef: scope of the control around the statement; `uniformStmt[i]` == (`stmtScope[i]` == eWorkgroup) */
 		Vector<UniformScope> stmtScope;
-		/* by ExprRef: scope of the value; `uniformExpr[i]` == (`exprScope[i]` == eWorkgroup) */
+		/* by ExprRef: scope of the value; `uniformExpr[i]` == (`exprScope[i]` == eWorkgroup); unvisited: eLane, true */
 		Vector<UniformScope> exprScope;
 	};
 

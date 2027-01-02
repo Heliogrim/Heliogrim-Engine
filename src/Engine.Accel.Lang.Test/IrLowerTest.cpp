@@ -88,6 +88,31 @@ namespace AccelLang {
 			"}\n";
 
 		constexpr auto shadowFragment = "@output (mode = forward, id = \"depth\") implicit f32 depth;\n";
+
+		/* how many `assumed-subgroup-size` warnings a compute shader of 256 invocations gets */
+		[[nodiscard]] size_t assumedSizeWarnings(
+			const StringView decls_,
+			const StringView body_,
+			const Tier tier_ = Tier::eDeep
+		) {
+			std::string source { decls_.data(), decls_.size() };
+			source += "\n@compute (local_size = [256, 1, 1])\nfn main() {\n\t";
+			source.append(body_.data(), body_.size());
+			source += "\n}\n";
+			const auto mod = resolved(StringView { source.data(), source.size() }, EntryKind::eCompute);
+			const auto res = lowerToIntermediate(mod, layoutOf(mod), tier_);
+			EXPECT_TRUE(res.has_value()) << source;
+			if (not res.has_value()) {
+				return 0uz;
+			}
+
+			return static_cast<size_t>(std::ranges::count_if(
+				res->warnings,
+				[](const auto& d_) {
+					return d_.code() != nullptr && StringView { d_.code()->key } == "assumed-subgroup-size";
+				}
+			));
+		}
 	}
 
 	TEST(LowerTest, EmitsConstantIdFromLayout) {
@@ -507,5 +532,96 @@ namespace AccelLang {
 		const auto text = textOf(lower(mod, layoutOf(mod)));
 
 		expectStructReturnFlow(text);
+	}
+
+	TEST(LowerTest, WarnsAboutAnAssumedSubgroupSizeAtTheDeepTier) {
+		constexpr auto table = "workgroup table: u32[32];";
+		constexpr auto write = "table[subgroup_invocation_index] = 1u;";
+		EXPECT_EQ(assumedSizeWarnings(table, write), 1uz);
+		EXPECT_EQ(assumedSizeWarnings(table, write, Tier::eDev), 0uz);
+		EXPECT_EQ(assumedSizeWarnings(table, write, Tier::eBuild), 0uz);
+		EXPECT_EQ(assumedSizeWarnings("workgroup table: u32[128];", write), 0uz);
+		EXPECT_EQ(assumedSizeWarnings(table, "table[min(subgroup_invocation_index, 31u)] = 1u;"), 0uz);
+		EXPECT_EQ(assumedSizeWarnings(table, "table[local_invocation_index] = 1u;"), 0uz);
+		EXPECT_EQ(assumedSizeWarnings(table, "table[subgroup_invocation_index] += 1u;"), 1uz);
+		/* branches are not looked at */
+		EXPECT_EQ(
+			assumedSizeWarnings(table, "let i = subgroup_invocation_index;\n\tif (i < 32u) { table[i] = 1u; }"), 1uz
+		);
+	}
+
+	TEST(LowerTest, SubgroupIdsAreBoundedByTheWorkgroup) {
+		for (const auto* body : { "counts[subgroup_id] = 1u;", "counts[num_subgroups - 1u] = 1u;" }) {
+			EXPECT_EQ(assumedSizeWarnings("workgroup counts: u32[256];", body), 0uz) << body;
+			EXPECT_EQ(assumedSizeWarnings("workgroup counts: u32[8];", body), 1uz) << body;
+		}
+	}
+
+	TEST(LowerTest, AnUnknownIndexAssumesNoSubgroupSize) {
+		constexpr auto counts = "workgroup counts: u32[256];";
+		for (const auto* body : {
+			"let sum = 0u;\n\tfor (u32 s = 0u; s < subgroup_id; ++s) { sum += counts[s]; }",
+			"let slot = subgroup_invocation_index;\n\tfor (u32 i = 0u; i < 4u; ++i) { slot += 1u; }"
+			"\n\tcounts[slot] = 1u;",
+			"let slot = subgroup_invocation_index;\n\tslot += 300u;\n\tcounts[slot] = 1u;",
+			/* the sum may wrap, so nothing is known about it */
+			"counts[subgroup_invocation_index + counts[0]] = 1u;"
+		}) {
+			EXPECT_EQ(assumedSizeWarnings(counts, body), 0uz) << body;
+		}
+	}
+
+	TEST(LowerTest, ALooseBoundAssumesNoSubgroupSize) {
+		constexpr auto decls =
+			"@input (mode = bind, id = \"buf\", class = storage, access = read_write) block buf { u32[] data; };\n"
+			"workgroup table: u32[32];\nworkgroup counts: u32[256];";
+		for (const auto* index : {
+			"(base + subgroup_invocation_index) >> 5u",
+			"(base + subgroup_invocation_index) / 32u",
+			"(base + subgroup_invocation_index) % max(n, 1u)",
+			"(base + subgroup_invocation_index) % 64u",
+			"u32(max(s32(base + subgroup_invocation_index), 0))",
+			"(base >> 1u) + subgroup_invocation_index"
+		}) {
+			String body { "let base = buf.data[0];\n\tlet n = buf.data[1];\n\ttable[" };
+			body += index;
+			body += "] = 1u;";
+			EXPECT_EQ(assumedSizeWarnings(decls, StringView { body.data(), body.size() }), 0uz) << index;
+		}
+
+		constexpr auto flat = "counts[subgroup_id * subgroup_size + subgroup_invocation_index] = 1u;";
+		EXPECT_EQ(assumedSizeWarnings(decls, flat), 0uz);
+		EXPECT_EQ(assumedSizeWarnings(decls, "table[subgroup_invocation_index + 1u] = 1u;"), 1uz);
+	}
+
+	TEST(LowerTest, ChecksEveryLevelOfANestedArray) {
+		constexpr auto grid = "workgroup grid: u32[4][32];";
+		EXPECT_EQ(assumedSizeWarnings(grid, "grid[subgroup_invocation_index & 3u][0] = 1u;"), 0uz);
+		EXPECT_EQ(assumedSizeWarnings(grid, "grid[subgroup_invocation_index][0] = 1u;"), 1uz);
+		EXPECT_EQ(assumedSizeWarnings(grid, "grid[0][subgroup_invocation_index] = 1u;"), 1uz);
+		EXPECT_EQ(assumedSizeWarnings(grid, "grid[subgroup_invocation_index][subgroup_invocation_index] = 1u;"), 2uz);
+		constexpr auto unsized =
+			"@input (mode = bind, id = \"buf\", class = storage, access = read_write) block buf { u32[] data; };";
+		EXPECT_EQ(assumedSizeWarnings(unsized, "buf.data[subgroup_invocation_index] = 1u;"), 0uz);
+	}
+
+	/* a fixed array inside a struct or block is left by too large an index just like one on its own */
+	TEST(LowerTest, ChecksFixedArraysInsideStructsAndBlocks) {
+		constexpr auto table = "struct Table { u32[32] d; }\nworkgroup s: Table;";
+		EXPECT_EQ(assumedSizeWarnings(table, "s.d[subgroup_invocation_index] = 1u;"), 1uz);
+		constexpr auto block =
+			"@input (mode = bind, id = \"buf\", class = storage, access = read_write) block buf { u32[32] head; };";
+		EXPECT_EQ(assumedSizeWarnings(block, "buf.head[subgroup_invocation_index] = 1u;"), 1uz);
+	}
+
+	TEST(LowerTest, NamesTheOuterArrayOfANestedOne) {
+		const auto mod = resolved(
+			"workgroup grid: u32[4][32];\n@compute (local_size = [256, 1, 1])\nfn main() {\n"
+			"\tgrid[0][subgroup_invocation_index] = 1u;\n}\n",
+			EntryKind::eCompute
+		);
+		const auto warnings = checkAssumedSubgroupSize(mod);
+		ASSERT_EQ(warnings.size(), 1uz);
+		EXPECT_TRUE(StringView { warnings.front().message() }.starts_with("index into 'grid' can reach 127"));
 	}
 }

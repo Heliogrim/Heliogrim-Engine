@@ -20,6 +20,7 @@ namespace AccelLang {
 
 		constexpr auto bufferDecl =
 			"@input (mode = bind, id = \"buf\", class = storage, access = read_write) block buf { u32[] data; };\n";
+		constexpr auto pushDecl = "@input (mode = bind, id = \"p\", class = push) block p { u32 k; };\n";
 
 		[[nodiscard]] String kernel(const StringView body_, const StringView functions_ = "");
 
@@ -335,6 +336,227 @@ namespace AccelLang {
 		const auto blocks = blocksOf(text, "OpGroupNonUniformBallotBitCount");
 		ASSERT_EQ(blocks.size(), 1uz) << text;
 		EXPECT_TRUE(behindBranch(text, blocks.front())) << blocks.front() << "\n" << text;
+	}
+
+	TEST(SubgroupTest, BuildFoldsOperationOnUniformValue) {
+		struct Fold {
+			StringView name;
+			StringView capability;
+			StringView instruction;
+			StringView first;
+			StringView second;
+			/* of the result, for a vector */
+			StringView member {};
+		};
+		constexpr Fold folds[] {
+			{ "subgroup_any", "GroupNonUniformVote", "OpGroupNonUniformAny", "subgroup_id > 0u", "p.k > 0u" },
+			{ "subgroup_all", "GroupNonUniformVote", "OpGroupNonUniformAll", "subgroup_id > 0u", "p.k > 0u" },
+			{ "subgroup_min", "GroupNonUniformArithmetic", "OpGroupNonUniformUMin", "subgroup_id", "p.k" },
+			{ "subgroup_max", "GroupNonUniformArithmetic", "OpGroupNonUniformUMax", "subgroup_id", "p.k" },
+			{ "subgroup_broadcast_first", "GroupNonUniformBallot", "OpGroupNonUniformBroadcastFirst",
+				"subgroup_id", "p.k" },
+			{ "subgroup_min", "GroupNonUniformArithmetic", "OpGroupNonUniformFMin", "f32(subgroup_id)", "f32(p.k)" },
+			{ "subgroup_max", "GroupNonUniformArithmetic", "OpGroupNonUniformFMax", "f32(subgroup_id)", "f32(p.k)" },
+			{ "subgroup_broadcast_first", "GroupNonUniformBallot", "OpGroupNonUniformBroadcastFirst",
+				"subgroup_id > 0u", "p.k > 0u" },
+			{ "subgroup_broadcast_first", "GroupNonUniformBallot", "OpGroupNonUniformBroadcastFirst",
+				"u32vec2(subgroup_id, 1u)", "u32vec2(p.k, 1u)", ".x" }
+		};
+		for (const auto& fold : folds) {
+			for (const auto operand : { fold.first, fold.second }) {
+				const auto call = String { fold.name } + "(" + String { operand } + ")";
+				const auto source = kernel("buf.data[i] = u32(" + call + String { fold.member } + ");", pushDecl);
+				const auto mod = parse(source);
+				ASSERT_TRUE(mod.has_value()) << source << mod.error().front().message();
+
+				const auto dev = spirvAt(*mod, Tier::eDev);
+				ASSERT_TRUE(dev.diagnostics.empty()) << source << dev.diagnostics.front().message();
+				EXPECT_EQ(countOf(dev.text, String { fold.instruction } + " "), 1uz) << source << dev.text;
+				EXPECT_EQ(dev.result.subgroupOperations, Vector<String> { String { fold.name } }) << source;
+
+				const auto build = spirvAt(*mod, Tier::eBuild);
+				ASSERT_TRUE(build.diagnostics.empty()) << source << build.diagnostics.front().message();
+				EXPECT_TRUE(spirv::validate(build.result.words, "M").empty()) << source << build.text;
+				EXPECT_EQ(countOf(build.text, "OpGroupNonUniform"), 0uz) << source << build.text;
+				EXPECT_EQ(countOf(build.text, "OpCapability " + String { fold.capability } + "\n"), 0uz) << source;
+				EXPECT_TRUE(build.result.subgroupOperations.empty()) << source;
+			}
+		}
+	}
+
+	TEST(SubgroupTest, BuildKeepsOperationWhichCombinesValues) {
+		constexpr std::pair<StringView, StringView> kept[] {
+			{ "buf.data[i] = subgroup_min(i);", "OpGroupNonUniformUMin" },
+			{ "buf.data[i] = subgroup_broadcast_first(buf.data[i]);", "OpGroupNonUniformBroadcastFirst" },
+			{ "let a = 0u; if (i > 3u) { a = 1u; } buf.data[i] = subgroup_max(a);", "OpGroupNonUniformUMax" },
+			{ "buf.data[i] = subgroup_add(p.k);", "OpGroupNonUniformIAdd" },
+			{ "buf.data[i] = subgroup_inclusive_min(p.k);", "OpGroupNonUniformUMin" },
+			{ "buf.data[i] = subgroup_exclusive_max(p.k);", "OpGroupNonUniformUMax" },
+			{ "buf.data[i] = subgroup_count(p.k > 0u);", "OpGroupNonUniformBallotBitCount" },
+			{ "buf.data[i] = subgroup_inclusive_add(p.k);", "OpGroupNonUniformIAdd" },
+			{ "buf.data[i] = subgroup_inclusive_max(p.k);", "OpGroupNonUniformUMax" },
+			{ "buf.data[i] = subgroup_exclusive_add(p.k);", "OpGroupNonUniformIAdd" },
+			{ "buf.data[i] = subgroup_exclusive_min(p.k);", "OpGroupNonUniformUMin" },
+			/* locals of loops which the threads leave, or continue, apart */
+			{ "let n = 0u; let j = 0u; while (j < i) { n += 1u; j += 1u; } buf.data[i] = subgroup_max(n);",
+				"OpGroupNonUniformUMax" },
+			{ "let n = 0u; for (let j = 0u; j < p.k; ++j) { n = j; if (j >= i) { break; } } "
+				"buf.data[i] = subgroup_max(n);",
+				"OpGroupNonUniformUMax" },
+			{ "let n = 0u; while (n < p.k) { n += 1u; if (n > i) { continue; } buf.data[i] = subgroup_max(n); }",
+				"OpGroupNonUniformUMax" },
+			/* the operand stays, once */
+			{ "buf.data[i] = subgroup_min(subgroup_add(buf.data[i]));", "OpGroupNonUniformIAdd" }
+		};
+		for (const auto& [body, instruction] : kept) {
+			const auto source = kernel(body, pushDecl);
+			const auto mod = parse(source);
+			ASSERT_TRUE(mod.has_value()) << source << mod.error().front().message();
+			const auto build = spirvAt(*mod, Tier::eBuild);
+			ASSERT_TRUE(build.diagnostics.empty()) << source << build.diagnostics.front().message();
+			EXPECT_EQ(countOf(build.text, String { instruction } + " "), 1uz) << source << build.text;
+		}
+	}
+
+	TEST(SubgroupTest, FoldedOperationsNeedNoReconvergence) {
+		const auto folded = String { "if (i == 0u) { buf.data[0] = subgroup_min(p.k); }" };
+		const std::pair<String, bool> splits[] {
+			{ folded, false },
+			{ folded + " buf.data[i] = subgroup_count(true);", true }
+		};
+		for (const auto& [body, needed] : splits) {
+			const auto source = kernel(body, pushDecl);
+			const auto mod = parse(source);
+			ASSERT_TRUE(mod.has_value()) << source << mod.error().front().message();
+
+			const auto dev = spirvAt(*mod, Tier::eDev);
+			ASSERT_TRUE(dev.diagnostics.empty()) << source << dev.diagnostics.front().message();
+			expectReconvergence(dev, true, source);
+
+			const auto build = spirvAt(*mod, Tier::eBuild);
+			ASSERT_TRUE(build.diagnostics.empty()) << source << build.diagnostics.front().message();
+			expectReconvergence(build, needed, source);
+		}
+	}
+
+	TEST(SubgroupTest, BuildFoldsComparisonDecidedByRange) {
+		struct Comparison {
+			StringView condition;
+			/* what Build decides; none when the comparison stays */
+			Opt<bool> result;
+			u32 size = 64u;
+		};
+		constexpr Comparison comparisons[] {
+			{ "subgroup_size > 128u", false },
+			{ "subgroup_invocation_index >= 128u", false },
+			{ "subgroup_count(true) == 0u", false },
+			{ "subgroup_id >= 64u", false },
+			{ "num_subgroups > 64u", false },
+			{ "128u < subgroup_size", false },
+			{ "subgroup_size >= 1u", true },
+			{ "subgroup_invocation_index <= 127u", true },
+			{ "subgroup_size != 0u", true },
+			{ "subgroup_id == 0u", true, 1u },
+			{ "subgroup_id != 0u", false, 1u },
+			{ "subgroup_size > 127u", {} },
+			{ "subgroup_size >= 2u", {} },
+			{ "subgroup_size <= 127u", {} },
+			{ "subgroup_size < 128u", {} },
+			{ "subgroup_size == 1u", {} },
+			{ "subgroup_size != 64u", {} },
+			{ "subgroup_id == subgroup_id", {} },
+			/* A5: a partial subgroup still counts its indices up to 128, a mask may have any bit set */
+			{ "subgroup_invocation_index < 4u", {}, 4u },
+			{ "subgroup_count(u32vec4(buf.data[i], 0u, 0u, 0u)) > 4u", {}, 4u },
+			/* the write and the call have to happen */
+			{ "min(atomic_add(buf.data[0], 1u), 3u) + subgroup_size > 0u", {} },
+			{ "0u < subgroup_size + min(next(), 3u)", {} },
+			/* s32 with a negative bound, decided and touching it; a unary minus has no range */
+			{ "s32(subgroup_size) - 129 >= 0 - 128", true },
+			{ "s32(subgroup_size) - 129 < 0 - 128", false },
+			{ "s32(subgroup_size) - 129 > 0 - 128", {} },
+			{ "s32(subgroup_size) - 129 <= 0 - 128", {} }
+		};
+		for (const auto& [condition, result, size] : comparisons) {
+			const auto source = String { bufferDecl } +
+				"fn next() -> u32 { return atomic_add(buf.data[0], 1u); }\n@compute (local_size = [" +
+				String { std::to_string(size) } + ", 1, 1])\nfn main() {\n\tlet i = local_invocation_index;\n\tif (" +
+				String { condition } + ") { buf.data[i] = 7u; }\n}\n";
+			const auto mod = parse(source);
+			ASSERT_TRUE(mod.has_value()) << source << mod.error().front().message();
+
+			const auto dev = spirvAt(*mod, Tier::eDev);
+			ASSERT_TRUE(dev.diagnostics.empty()) << source << dev.diagnostics.front().message();
+			EXPECT_EQ(countOf(dev.text, "OpBranchConditional "), 1uz) << source << dev.text;
+
+			const auto build = spirvAt(*mod, Tier::eBuild);
+			ASSERT_TRUE(build.diagnostics.empty()) << source << build.diagnostics.front().message();
+			EXPECT_TRUE(spirv::validate(build.result.words, "M").empty()) << source << build.text;
+			EXPECT_EQ(countOf(build.text, "OpBranchConditional "), result.has_value() ? 0uz : 1uz)
+				<< source << build.text;
+			/* the guarded store goes only with a comparison decided as false */
+			EXPECT_EQ(countOf(build.text, " %uint_7") != 0uz, result.value_or(true)) << source << build.text;
+		}
+	}
+
+	TEST(SubgroupTest, BuildKeepsValueOfDecidedComparison) {
+		struct Program {
+			StringView body;
+			/* which of the stored values 7 and 8 are left in the Build output */
+			bool seven;
+			bool eight;
+			StringView functions {};
+			/* a comparison stays, so a branch does */
+			bool branches = false;
+		};
+		constexpr Program programs[] {
+			{ "while (subgroup_size > 128u) { buf.data[i] = 7u; } buf.data[0] = 8u;", false, true },
+			{ "while (subgroup_size >= 1u) { buf.data[i] = 7u; break; }", true, false },
+			{ "if (i == 0u && subgroup_size > 128u) { buf.data[i] = 7u; } else { buf.data[i] = 8u; }", false, true },
+			{ "if (i == 0u && subgroup_size >= 1u) { buf.data[i] = 7u; } else { buf.data[i] = 8u; }", true, true },
+			{ "buf.data[i] = subgroup_size > 128u ? 7u : 8u;", false, true },
+			{ "buf.data[i] = subgroup_size >= 1u ? 7u : 8u;", true, false },
+			{
+				"let a = 128u; let b = 0u; probe(a, 8u); probe(b, 7u);", true, true,
+				/* `limit` is read through a reference, so the comparison is not folded */
+				"fn probe(limit: &mut u32, v: u32) { if (subgroup_size > limit) { buf.data[v] = v; } }\n",
+				true
+			}
+		};
+		for (const auto& [body, seven, eight, functions, branches] : programs) {
+			const auto source = kernel(String { body }, String { functions });
+			const auto mod = parse(source);
+			ASSERT_TRUE(mod.has_value()) << source << mod.error().front().message();
+
+			const auto build = spirvAt(*mod, Tier::eBuild);
+			ASSERT_TRUE(build.diagnostics.empty()) << source << build.diagnostics.front().message();
+			EXPECT_TRUE(spirv::validate(build.result.words, "M").empty()) << source << build.text;
+			EXPECT_EQ(countOf(build.text, " %uint_7") != 0uz, seven) << source << build.text;
+			EXPECT_EQ(countOf(build.text, " %uint_8") != 0uz, eight) << source << build.text;
+			if (branches) {
+				EXPECT_NE(countOf(build.text, "OpBranchConditional "), 0uz) << source << build.text;
+			}
+		}
+	}
+
+	TEST(SubgroupTest, FoldedComparisonRequiresNothing) {
+		const auto source = kernel(
+			"if (i == 0u) { buf.data[0] = 1u; } if (subgroup_count(true) == 0u) { buf.data[i] = 2u; }"
+		);
+		const auto mod = parse(source);
+		ASSERT_TRUE(mod.has_value()) << source << mod.error().front().message();
+
+		const auto dev = spirvAt(*mod, Tier::eDev);
+		ASSERT_TRUE(dev.diagnostics.empty()) << source << dev.diagnostics.front().message();
+		EXPECT_EQ(dev.result.subgroupOperations, Vector<String> { "subgroup_count" }) << source;
+		expectReconvergence(dev, true, source);
+
+		const auto build = spirvAt(*mod, Tier::eBuild);
+		ASSERT_TRUE(build.diagnostics.empty()) << source << build.diagnostics.front().message();
+		EXPECT_EQ(countOf(build.text, "OpGroupNonUniform"), 0uz) << source << build.text;
+		EXPECT_EQ(countOf(build.text, "OpCapability GroupNonUniformBallot\n"), 0uz) << source << build.text;
+		EXPECT_TRUE(build.result.subgroupOperations.empty()) << source;
+		expectReconvergence(build, false, source);
 	}
 }
 

@@ -175,6 +175,21 @@ namespace {
 	}
 }
 
+ptr<const ir::Expr> ir::localRoot(ref<const Module> mod_, ExprRef place_) {
+	while (place_.index < mod_.exprs.size()) {
+		const auto& e = mod_.exprs[place_.index];
+		const auto part = e.kind == ExprKind::eField || e.kind == ExprKind::eIndex || e.kind == ExprKind::eRange;
+		if (part && not e.operands.empty()) {
+			place_ = e.operands.front();
+			continue;
+		}
+
+		return e.kind == ExprKind::eNameRef && e.local ? std::addressof(e) : nullptr;
+	}
+
+	return nullptr;
+}
+
 Opt<long long> ir::integerLiteral(ref<const Expr> literal_) {
 	if (const auto* value = std::get_if<s64>(&literal_.literal.value); value != nullptr) {
 		return *value;

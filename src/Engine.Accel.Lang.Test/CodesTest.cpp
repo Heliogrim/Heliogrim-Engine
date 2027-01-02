@@ -30,7 +30,8 @@ namespace Codes {
 			EXPECT_EQ(key.starts_with("internal-"), info.summary.starts_with("compiler bug: ")) << key;
 
 			seen.emplace_back(key);
-			++expected;
+			/* 83 to 99 are reserved by the design document */
+			expected = expected == 82u ? u16 { 100u } : static_cast<u16>(expected + 1u);
 		}
 	}
 
