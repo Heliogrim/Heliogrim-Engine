@@ -12,6 +12,7 @@ import :Ir.Layout;
 import :Ir.Module;
 import :Ir.Spirv.SpirvWriter;
 import :Ir.Tier;
+import :Ir.Uniformity;
 
 namespace hg::engine::accel::lang::ir::spirv {
 	using Ops = Vector<u32>;
@@ -119,6 +120,8 @@ namespace hg::engine::accel::lang::ir::spirv {
 		std::set<String> extensions {};
 		std::set<String> subgroupOperations {}; // NOLINT(ordered-container): reported sorted
 		bool maximalReconvergence = false;
+		/* filled by `reach()` only when a subgroup function is reached */
+		Uniformity uniformity {};
 		/* builtin variables declared so far, by source name */
 		std::map<String, Place> builtinVars {};
 

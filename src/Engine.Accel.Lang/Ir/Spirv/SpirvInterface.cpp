@@ -7,6 +7,7 @@ module Engine.Accel.Lang;
 import std;
 
 import :Ir.Spirv.SpirvEmitter.Impl;
+import :Ir.Uniformity;
 
 namespace hg::engine::accel::lang::ir::spirv {
 	void Impl::checkDeclarations() {
@@ -210,6 +211,12 @@ namespace hg::engine::accel::lang::ir::spirv {
 			if (not exprWork.empty()) {
 				const auto& expr = mod.exprs[exprWork.back()];
 				exprWork.pop_back();
+				if (expr.kind == ExprKind::eBuiltin && uniformity.exprScope.empty()) {
+					const auto* const form = findBuiltinSpirvForm(expr.name);
+					if (form != nullptr && form->kind == SpirvFormKind::eSubgroup) {
+						uniformity = analyzeUniformity(mod);
+					}
+				}
 				for (const auto operand : expr.operands) {
 					pushExpr(operand);
 				}

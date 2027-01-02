@@ -24,7 +24,6 @@ namespace hg::engine::accel::lang::ir::spirv {
 			return;
 		}
 
-		const auto uniformity = analyzeUniformity(mod);
 		Vector<StmtRef> open {};
 		for (auto f = 0uz; f < mod.functions.size(); ++f) {
 			if (reachedFunctions[f] && mod.functions[f].body.has_value()) {

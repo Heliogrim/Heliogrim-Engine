@@ -20,6 +20,7 @@ namespace AccelLang {
 
 		constexpr auto bufferDecl =
 			"@input (mode = bind, id = \"buf\", class = storage, access = read_write) block buf { u32[] data; };\n";
+		constexpr auto pushDecl = "@input (mode = bind, id = \"p\", class = push) block p { u32 k; };\n";
 
 		[[nodiscard]] String kernel(const StringView body_, const StringView functions_ = "");
 
@@ -335,6 +336,107 @@ namespace AccelLang {
 		const auto blocks = blocksOf(text, "OpGroupNonUniformBallotBitCount");
 		ASSERT_EQ(blocks.size(), 1uz) << text;
 		EXPECT_TRUE(behindBranch(text, blocks.front())) << blocks.front() << "\n" << text;
+	}
+
+	TEST(SubgroupTest, BuildFoldsOperationOnUniformValue) {
+		struct Fold {
+			StringView name;
+			StringView capability;
+			StringView instruction;
+			StringView first;
+			StringView second;
+			/* of the result, for a vector */
+			StringView member {};
+		};
+		constexpr Fold folds[] {
+			{ "subgroup_any", "GroupNonUniformVote", "OpGroupNonUniformAny", "subgroup_id > 0u", "p.k > 0u" },
+			{ "subgroup_all", "GroupNonUniformVote", "OpGroupNonUniformAll", "subgroup_id > 0u", "p.k > 0u" },
+			{ "subgroup_min", "GroupNonUniformArithmetic", "OpGroupNonUniformUMin", "subgroup_id", "p.k" },
+			{ "subgroup_max", "GroupNonUniformArithmetic", "OpGroupNonUniformUMax", "subgroup_id", "p.k" },
+			{ "subgroup_broadcast_first", "GroupNonUniformBallot", "OpGroupNonUniformBroadcastFirst",
+				"subgroup_id", "p.k" },
+			{ "subgroup_min", "GroupNonUniformArithmetic", "OpGroupNonUniformFMin", "f32(subgroup_id)", "f32(p.k)" },
+			{ "subgroup_max", "GroupNonUniformArithmetic", "OpGroupNonUniformFMax", "f32(subgroup_id)", "f32(p.k)" },
+			{ "subgroup_broadcast_first", "GroupNonUniformBallot", "OpGroupNonUniformBroadcastFirst",
+				"subgroup_id > 0u", "p.k > 0u" },
+			{ "subgroup_broadcast_first", "GroupNonUniformBallot", "OpGroupNonUniformBroadcastFirst",
+				"u32vec2(subgroup_id, 1u)", "u32vec2(p.k, 1u)", ".x" }
+		};
+		for (const auto& fold : folds) {
+			for (const auto operand : { fold.first, fold.second }) {
+				const auto call = String { fold.name } + "(" + String { operand } + ")";
+				const auto source = kernel("buf.data[i] = u32(" + call + String { fold.member } + ");", pushDecl);
+				const auto mod = parse(source);
+				ASSERT_TRUE(mod.has_value()) << source << mod.error().front().message();
+
+				const auto dev = spirvAt(*mod, Tier::eDev);
+				ASSERT_TRUE(dev.diagnostics.empty()) << source << dev.diagnostics.front().message();
+				EXPECT_EQ(countOf(dev.text, String { fold.instruction } + " "), 1uz) << source << dev.text;
+				EXPECT_EQ(dev.result.subgroupOperations, Vector<String> { String { fold.name } }) << source;
+
+				const auto build = spirvAt(*mod, Tier::eBuild);
+				ASSERT_TRUE(build.diagnostics.empty()) << source << build.diagnostics.front().message();
+				EXPECT_TRUE(spirv::validate(build.result.words, "M").empty()) << source << build.text;
+				EXPECT_EQ(countOf(build.text, "OpGroupNonUniform"), 0uz) << source << build.text;
+				EXPECT_EQ(countOf(build.text, "OpCapability " + String { fold.capability } + "\n"), 0uz) << source;
+				EXPECT_TRUE(build.result.subgroupOperations.empty()) << source;
+			}
+		}
+	}
+
+	TEST(SubgroupTest, BuildKeepsOperationWhichCombinesValues) {
+		constexpr std::pair<StringView, StringView> kept[] {
+			{ "buf.data[i] = subgroup_min(i);", "OpGroupNonUniformUMin" },
+			{ "buf.data[i] = subgroup_broadcast_first(buf.data[i]);", "OpGroupNonUniformBroadcastFirst" },
+			{ "let a = 0u; if (i > 3u) { a = 1u; } buf.data[i] = subgroup_max(a);", "OpGroupNonUniformUMax" },
+			{ "buf.data[i] = subgroup_add(p.k);", "OpGroupNonUniformIAdd" },
+			{ "buf.data[i] = subgroup_inclusive_min(p.k);", "OpGroupNonUniformUMin" },
+			{ "buf.data[i] = subgroup_exclusive_max(p.k);", "OpGroupNonUniformUMax" },
+			{ "buf.data[i] = subgroup_count(p.k > 0u);", "OpGroupNonUniformBallotBitCount" },
+			{ "buf.data[i] = subgroup_inclusive_add(p.k);", "OpGroupNonUniformIAdd" },
+			{ "buf.data[i] = subgroup_inclusive_max(p.k);", "OpGroupNonUniformUMax" },
+			{ "buf.data[i] = subgroup_exclusive_add(p.k);", "OpGroupNonUniformIAdd" },
+			{ "buf.data[i] = subgroup_exclusive_min(p.k);", "OpGroupNonUniformUMin" },
+			/* locals of loops which the threads leave, or continue, apart */
+			{ "let n = 0u; let j = 0u; while (j < i) { n += 1u; j += 1u; } buf.data[i] = subgroup_max(n);",
+				"OpGroupNonUniformUMax" },
+			{ "let n = 0u; for (let j = 0u; j < p.k; ++j) { n = j; if (j >= i) { break; } } "
+				"buf.data[i] = subgroup_max(n);",
+				"OpGroupNonUniformUMax" },
+			{ "let n = 0u; while (n < p.k) { n += 1u; if (n > i) { continue; } buf.data[i] = subgroup_max(n); }",
+				"OpGroupNonUniformUMax" },
+			/* the operand stays, once */
+			{ "buf.data[i] = subgroup_min(subgroup_add(buf.data[i]));", "OpGroupNonUniformIAdd" }
+		};
+		for (const auto& [body, instruction] : kept) {
+			const auto source = kernel(body, pushDecl);
+			const auto mod = parse(source);
+			ASSERT_TRUE(mod.has_value()) << source << mod.error().front().message();
+			const auto build = spirvAt(*mod, Tier::eBuild);
+			ASSERT_TRUE(build.diagnostics.empty()) << source << build.diagnostics.front().message();
+			EXPECT_EQ(countOf(build.text, String { instruction } + " "), 1uz) << source << build.text;
+		}
+	}
+
+	TEST(SubgroupTest, FoldedOperationsNeedNoReconvergence) {
+		const auto folded = String { "if (i == 0u) { buf.data[0] = subgroup_min(p.k); }" };
+		const std::pair<String, bool> splits[] {
+			{ folded, false },
+			{ folded + " buf.data[i] = subgroup_count(true);", true }
+		};
+		for (const auto& [body, needed] : splits) {
+			const auto source = kernel(body, pushDecl);
+			const auto mod = parse(source);
+			ASSERT_TRUE(mod.has_value()) << source << mod.error().front().message();
+
+			const auto dev = spirvAt(*mod, Tier::eDev);
+			ASSERT_TRUE(dev.diagnostics.empty()) << source << dev.diagnostics.front().message();
+			expectReconvergence(dev, true, source);
+
+			const auto build = spirvAt(*mod, Tier::eBuild);
+			ASSERT_TRUE(build.diagnostics.empty()) << source << build.diagnostics.front().message();
+			expectReconvergence(build, needed, source);
+		}
 	}
 }
 

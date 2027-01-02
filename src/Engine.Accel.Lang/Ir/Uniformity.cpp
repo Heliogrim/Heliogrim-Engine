@@ -143,6 +143,10 @@ namespace {
 
 			leaf = {};
 			const auto scope = eval(ref_);
+			/* eLane and uniform at once: not visited before */
+			if (out.exprScope[ref_.index] == ir::UniformScope::eLane && out.uniformExpr[ref_.index]) {
+				out.exprScope[ref_.index] = ir::UniformScope::eWorkgroup;
+			}
 			if (scope > out.exprScope[ref_.index]) {
 				out.exprScope[ref_.index] = scope;
 				out.uniformExpr[ref_.index] = false;
@@ -463,7 +467,7 @@ ir::Uniformity ir::analyzeUniformity(ref<const Module> mod_, FnRef<bool(StringVi
 	result.laneKind.assign(mod_.exprs.size(), LaneSource::eNone);
 	result.laneLeaf.assign(mod_.exprs.size(), ExprRef {});
 	result.stmtScope.assign(mod_.stmts.size(), UniformScope::eWorkgroup);
-	result.exprScope.assign(mod_.exprs.size(), UniformScope::eWorkgroup);
+	result.exprScope.assign(mod_.exprs.size(), UniformScope::eLane);
 
 	for (auto f = 0uz; f < mod_.functions.size(); ++f) {
 		const auto& fn = mod_.functions[f];

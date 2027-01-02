@@ -8,6 +8,7 @@ module Engine.Accel.Lang;
 import std;
 
 import :Ir.Spirv.SpirvEmitter.Impl;
+import :Ir.Uniformity;
 
 namespace hg::engine::accel::lang::ir::spirv {
 	namespace {
@@ -397,6 +398,15 @@ namespace hg::engine::accel::lang::ir::spirv {
 		}
 
 		const auto& form = builtinFunctionSpirv[row].form;
+		/* these return their operand when the whole subgroup holds it; the operation is then not required */
+		constexpr StringView identities[] {
+			"subgroup_any", "subgroup_all", "subgroup_min", "subgroup_max", "subgroup_broadcast_first"
+		};
+		if (tier == Tier::eBuild && std::ranges::contains(identities, StringView { e.name }) &&
+			uniformity.exprScope[e.operands.front().index] != UniformScope::eLane) {
+			return value(e.operands.front());
+		}
+
 		require(form.capability);
 		if (not form.extension.empty()) {
 			extensions.emplace(form.extension);
