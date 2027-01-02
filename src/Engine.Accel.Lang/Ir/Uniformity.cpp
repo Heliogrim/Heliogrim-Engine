@@ -121,9 +121,12 @@ namespace {
 				return value_;
 			}
 
-			/* an operation that returns its operand when all operands are equal keeps the workgroup scope */
+			/* the row found by name is the `genF` one, only the result type tells integer from float */
+			const auto minMax = op == spv::Op::OpGroupNonUniformFMin || op == spv::Op::OpGroupNonUniformFMax;
+			/* an operation that returns its operand when all operands are equal keeps workgroup scope, not with NaN */
 			const auto keepsEqual = op == spv::Op::OpGroupNonUniformAny || op == spv::Op::OpGroupNonUniformAll
-				|| op == spv::Op::OpGroupNonUniformBroadcastFirst;
+				|| op == spv::Op::OpGroupNonUniformBroadcastFirst
+				|| (minMax && mod.types[mod.exprs[at_.index].type.index].scalar != ir::ScalarKind::eFloat);
 			if (keepsEqual && value_ == ir::UniformScope::eWorkgroup) {
 				return value_;
 			}

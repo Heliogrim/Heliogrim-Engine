@@ -248,7 +248,34 @@ export namespace hg::engine::accel::lang::ir {
 		{ "subgroup_inclusive_count", "u32(bool)", stageCompute },
 		{ "subgroup_inclusive_count", "u32(u32vec4)", stageCompute },
 		{ "subgroup_exclusive_count", "u32(bool)", stageCompute },
-		{ "subgroup_exclusive_count", "u32(u32vec4)", stageCompute }
+		{ "subgroup_exclusive_count", "u32(u32vec4)", stageCompute },
+		{ "subgroup_add", "genF(genF)", stageCompute },
+		{ "subgroup_add", "genI(genI)", stageCompute },
+		{ "subgroup_add", "genU(genU)", stageCompute },
+		{ "subgroup_min", "genF(genF)", stageCompute },
+		{ "subgroup_min", "genI(genI)", stageCompute },
+		{ "subgroup_min", "genU(genU)", stageCompute },
+		{ "subgroup_max", "genF(genF)", stageCompute },
+		{ "subgroup_max", "genI(genI)", stageCompute },
+		{ "subgroup_max", "genU(genU)", stageCompute },
+		{ "subgroup_inclusive_add", "genF(genF)", stageCompute },
+		{ "subgroup_inclusive_add", "genI(genI)", stageCompute },
+		{ "subgroup_inclusive_add", "genU(genU)", stageCompute },
+		{ "subgroup_inclusive_min", "genF(genF)", stageCompute },
+		{ "subgroup_inclusive_min", "genI(genI)", stageCompute },
+		{ "subgroup_inclusive_min", "genU(genU)", stageCompute },
+		{ "subgroup_inclusive_max", "genF(genF)", stageCompute },
+		{ "subgroup_inclusive_max", "genI(genI)", stageCompute },
+		{ "subgroup_inclusive_max", "genU(genU)", stageCompute },
+		{ "subgroup_exclusive_add", "genF(genF)", stageCompute },
+		{ "subgroup_exclusive_add", "genI(genI)", stageCompute },
+		{ "subgroup_exclusive_add", "genU(genU)", stageCompute },
+		{ "subgroup_exclusive_min", "genF(genF)", stageCompute },
+		{ "subgroup_exclusive_min", "genI(genI)", stageCompute },
+		{ "subgroup_exclusive_min", "genU(genU)", stageCompute },
+		{ "subgroup_exclusive_max", "genF(genF)", stageCompute },
+		{ "subgroup_exclusive_max", "genI(genI)", stageCompute },
+		{ "subgroup_exclusive_max", "genU(genU)", stageCompute }
 	};
 
 	[[nodiscard]] constexpr const BuiltinFunction* findBuiltinFunction(StringView name_) noexcept {
@@ -526,6 +553,222 @@ export namespace hg::engine::accel::lang::ir {
 			spirv_form::subgroup(
 				spv::Op::OpGroupNonUniformBallotBitCount,
 				spv::Capability::GroupNonUniformBallot,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformIAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformIAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformSMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformUMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformSMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformUMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_inclusive_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformIAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformIAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformSMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformUMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformSMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformUMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformIAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformIAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformSMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformUMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformSMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformUMax,
+				spv::Capability::GroupNonUniformArithmetic,
 				spv::GroupOperation::ExclusiveScan
 			)
 		}

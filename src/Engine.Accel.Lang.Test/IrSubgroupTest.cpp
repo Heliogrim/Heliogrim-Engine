@@ -97,7 +97,7 @@ namespace AccelLang {
 			{ "subgroup_exclusive_count(u32vec4(buf.data[i], 0u, 0u, 0u))", ballot, bitCount, "ExclusiveScan" }
 		};
 
-		for (const auto& operation : operations) {
+		const auto expectOnly = [](ref<const Operation> operation) {
 			const auto source = kernel("buf.data[i] = " + String { operation.value } + ";");
 			const auto mod = parse(source);
 			ASSERT_TRUE(mod.has_value()) << source << mod.error().front().message();
@@ -109,8 +109,54 @@ namespace AccelLang {
 				EXPECT_NE(out.text.find(String { operation.instruction } + " "), String::npos) << source << out.text;
 				EXPECT_NE(out.text.find(operation.group), String::npos) << source << out.text;
 				EXPECT_EQ(countOf(out.text, "OpGroupNonUniformBallot "), operation.ballots) << source << out.text;
+				EXPECT_TRUE(spirv::validate(out.result.words, "M").empty()) << source << out.text;
+			}
+		};
+
+		for (const auto& operation : operations) {
+			expectOnly(operation);
+		}
+
+		/* `{}` is the call, its argument has the type of the row */
+		constexpr struct {
+			StringView value;
+			StringView add;
+			StringView min;
+			StringView max;
+		} types[] {
+			{ "u32({}(f32(buf.data[i])))", "FAdd", "FMin", "FMax" },
+			{ "u32({}(s32(buf.data[i])))", "IAdd", "SMin", "SMax" },
+			{ "{}(buf.data[i])", "IAdd", "UMin", "UMax" },
+			{ "u32({}(f32vec3(f32(buf.data[i]), 1.0, 2.0)).x)", "FAdd", "FMin", "FMax" },
+			{ "u32({}(s32vec2(s32(buf.data[i]), s32(1))).x)", "IAdd", "SMin", "SMax" },
+			{ "{}(u32vec4(buf.data[i], 1u, 2u, 3u)).x", "IAdd", "UMin", "UMax" }
+		};
+		constexpr std::pair<StringView, StringView> groups[] {
+			{ "", "Reduce" },
+			{ "inclusive_", "InclusiveScan" },
+			{ "exclusive_", "ExclusiveScan" }
+		};
+		for (const auto& type : types) {
+			const std::pair<StringView, StringView> ops[] {
+				{ "add", type.add }, { "min", type.min }, { "max", type.max }
+			};
+			for (const auto& [prefix, group] : groups) {
+				for (const auto& [name, op] : ops) {
+					auto value = String { type.value };
+					value.replace(value.find("{}"), 2uz, "subgroup_" + String { prefix } + String { name });
+					const auto instruction = "OpGroupNonUniform" + String { op };
+					expectOnly({ value, "GroupNonUniformArithmetic", instruction, group });
+				}
 			}
 		}
+	}
+
+	TEST(SubgroupTest, IntegerLiteralSumIsSigned) {
+		const auto mod = parse(kernel("let a = subgroup_add(1);"));
+		ASSERT_TRUE(mod.has_value()) << mod.error().front().message();
+		const auto it = std::ranges::find_if(mod->exprs, [](ref<const Expr> e_) { return e_.name == "subgroup_add"; });
+		ASSERT_NE(it, mod->exprs.end());
+		EXPECT_EQ(mod->types[it->type.index].scalar, ScalarKind::eInt);
 	}
 
 	TEST(SubgroupTest, WrongTypesNameTheCall) {
@@ -118,7 +164,9 @@ namespace AccelLang {
 			{ "subgroup_any(1u)", "subgroup_any" },
 			{ "subgroup_count(1u)", "subgroup_count" },
 			{ "subgroup_ballot(1.0)", "subgroup_ballot" },
-			{ "subgroup_elect(true)", "subgroup_elect" }
+			{ "subgroup_elect(true)", "subgroup_elect" },
+			{ "subgroup_add(true)", "subgroup_add" },
+			{ "subgroup_min(1u, 2u)", "subgroup_min" }
 		};
 		for (const auto& [call, name] : calls) {
 			expectErrorAt(kernel("let a = " + String { call } + ";"), EntryKind::eCompute, "no-matching-overload", name);

@@ -616,7 +616,20 @@ namespace AccelLang {
 			{ "subgroup_inclusive_count(p.k > 0u)", UniformScope::eLane },
 			{ "subgroup_exclusive_count(p.k > 0u)", UniformScope::eLane },
 			{ "subgroup_count(subgroup_ballot(local_invocation_index > 3u))", UniformScope::eSubgroup },
-			{ "subgroup_count(u32vec4(1u << (local_invocation_index & 31u), 0u, 0u, 0u))", UniformScope::eLane }
+			{ "subgroup_count(u32vec4(1u << (local_invocation_index & 31u), 0u, 0u, 0u))", UniformScope::eLane },
+			{ "subgroup_add(p.k)", UniformScope::eSubgroup },
+			{ "subgroup_min(p.k)", UniformScope::eWorkgroup },
+			{ "subgroup_max(p.k)", UniformScope::eWorkgroup },
+			{ "subgroup_min(s32(p.k))", UniformScope::eWorkgroup },
+			{ "subgroup_max(s32(p.k))", UniformScope::eWorkgroup },
+			{ "subgroup_min(s32vec2(s32(p.k)))", UniformScope::eWorkgroup },
+			{ "subgroup_max(s32vec2(s32(p.k)))", UniformScope::eWorkgroup },
+			{ "subgroup_min(p.x)", UniformScope::eSubgroup },
+			{ "subgroup_max(local_invocation_index)", UniformScope::eSubgroup },
+			{ "subgroup_inclusive_add(p.k)", UniformScope::eLane },
+			{ "subgroup_inclusive_min(p.k)", UniformScope::eLane },
+			{ "subgroup_exclusive_add(p.k)", UniformScope::eLane },
+			{ "subgroup_exclusive_max(p.k)", UniformScope::eLane }
 		};
 		for (const auto& [call, scope] : calls) {
 			const auto source = String { desc } + "fn main() {\n\tlet r = " + String { call } + ";\n}\n";
