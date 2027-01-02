@@ -4,6 +4,8 @@
 
 #include <Engine.Scheduler.Test/TestSchedulerEngine.hpp>
 
+#include "TestLog.hpp"
+
 import Editor.Agent;
 import Editor.Agent.Commands;
 import Editor.Agent.Protocol;
@@ -23,11 +25,6 @@ namespace {
 	[[nodiscard]] RunResult run(const std::span<const StringView> tokens_);
 
 	[[nodiscard]] ObjectDiagnostic diagnosticOf(String id_, String message_);
-
-	/* The file is next to the test binary, inside the build tree. */
-	[[nodiscard]] std::filesystem::path writeTestLog(const StringView name_, const StringView content_);
-
-	[[nodiscard]] String logLine(const StringView level_, const StringView text_);
 }
 
 namespace hg::test {
@@ -107,16 +104,22 @@ namespace hg::test {
 		const StringView actorQuery[] { "find", "--label", "a" };
 		const StringView tree[] { "tree" };
 		const StringView selection[] { "selection" };
-		const StringView describe[] { "describe", "00000000-0000-0000-0000-000000000000" };
+		const StringView describe[] { "describe", "0-0-0-0" };
 
-		for (const auto tokens : { std::span<const StringView> { assetQuery }, std::span<const StringView> { actorQuery },
-			std::span<const StringView> { tree }, std::span<const StringView> { selection },
-			std::span<const StringView> { describe } }) {
+		const std::pair<std::span<const StringView>, StringView> cases[] {
+			{ assetQuery, "the editor has no asset registry" },
+			{ actorQuery, "the editor has no scene to read" },
+			{ tree, "the editor has no scene to read" },
+			{ selection, "the editor has no UI model" },
+			{ describe, "no actor, component or asset has this id" }
+		};
+
+		for (const auto& [tokens, error] : cases) {
 
 			const auto result = run(tokens);
 
 			EXPECT_EQ(result.exit, 1) << result.err;
-			EXPECT_FALSE(result.err.empty());
+			EXPECT_NE(result.err.find(error), String::npos) << result.err;
 			EXPECT_EQ(result.out, "");
 		}
 	}
@@ -130,6 +133,7 @@ namespace hg::test {
 		const auto both = run(mixed);
 
 		EXPECT_EQ(without.exit, 1) << without.err;
+		EXPECT_NE(without.err.find("either asset filters"), String::npos) << without.err;
 		EXPECT_EQ(both.exit, 1) << both.err;
 		EXPECT_NE(both.err.find("either asset filters"), String::npos) << both.err;
 	}
@@ -183,7 +187,7 @@ namespace hg::test {
 
 	TEST(AgentCommands, ReadCommandsFailWithoutAScene) {
 
-		constexpr auto id = StringView { "00000000-0000-0000-0000-000000000001" };
+		constexpr auto id = StringView { "0-0-0-1" };
 		const StringView refsFrom[] { "refs-from", id };
 		const StringView refsTo[] { "refs-to", id };
 		const StringView validate[] { "validate" };
@@ -200,7 +204,7 @@ namespace hg::test {
 			const auto result = run(tokens);
 
 			EXPECT_EQ(result.exit, 1) << tokens.front() << result.err;
-			EXPECT_NE(result.err, "") << tokens.front();
+			EXPECT_NE(result.err.find("the editor has no scene to read"), String::npos) << result.err;
 			EXPECT_EQ(result.out, "") << tokens.front();
 		}
 	}
@@ -378,7 +382,8 @@ namespace hg::test {
 
 		const auto result = writeLog(out, "agent-log-missing.log", {}, {});
 
-		EXPECT_FALSE(result.has_value());
+		ASSERT_FALSE(result.has_value());
+		EXPECT_EQ(result.error().message(), "the log file cannot be read");
 	}
 
 	TEST(AgentLog, LimitOutsideTheRangeIsBadUsage) {
@@ -397,17 +402,6 @@ namespace hg::test {
 /**/
 
 namespace {
-	std::filesystem::path writeTestLog(const StringView name_, const StringView content_) {
-		auto path = std::filesystem::path { testing::internal::GetArgvs().front() }.parent_path() / name_;
-		auto stream = std::ofstream { path, std::ios::binary | std::ios::trunc };
-		stream << content_;
-		return path;
-	}
-
-	String logLine(const StringView level_, const StringView text_) {
-		return std::format("[2027-01-02 10:00:00.000] [LogFile] [{}] {}\r\n", level_, text_);
-	}
-
 	ObjectDiagnostic diagnosticOf(String id_, String message_) {
 		return {
 			std::move(id_),
