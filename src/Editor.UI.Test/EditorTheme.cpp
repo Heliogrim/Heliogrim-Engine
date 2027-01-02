@@ -708,6 +708,160 @@ namespace hg::test {
 		EXPECT_FLOAT_EQ(mixed.maxHeight.value, plain.maxHeight.value);
 	}
 
+	TEST(EditorTheme, ColourPartsResolveTheirPaint) {
+		using P = attr::PaintStyle;
+		using N = uikit::UikitComponentNames;
+		using enum InteractiveStateFlagBits;
+
+		const auto& t = editor::ui::editorTokens;
+		const auto& n = t.coal;
+		const auto& sz = t.size;
+		const auto clear = editor::ui::withAlpha(n.n0, 0.F);
+		// n12 (236, 236, 238) at 0.4 over n3 (21, 21, 24), written out so a wrong blend fails
+		const auto locked = engine::color { 107.F, 107.F, 109.6F, 255.F };
+		const auto white = engine::color { 255.F, 255.F, 255.F, 38.25F };
+		const auto black = engine::color { 0.F, 0.F, 0.F, 135.15F };
+		const auto frost = t.frost.v500;
+
+		struct Look {
+			StringView component;
+			StyleStates states;
+			Opt<engine::color> fill;
+			engine::color border;
+			f32 borderWidth;
+			engine::color ring;
+			f32 ringWidth;
+			f32 radius;
+		};
+
+		const auto dark = sz.colorHandleDarkRing;
+		const auto ring = sz.sliderHandleRing;
+		const auto looks = std::array {
+			Look { N::colorBarHandle, states({}), n.n12, clear, 0.F, black, dark, 3.F },
+			Look { N::colorBarHandle, states({ eHover }), n.n11, clear, 0.F, black, dark, 3.F },
+			Look { N::colorBarHandle, states({ eFocus }), n.n12, clear, 0.F, frost, ring, 3.F },
+			Look { N::colorBarHandle, states({ eDisable }), locked, clear, 0.F, black, dark, 3.F },
+			Look { N::colorBarHandle, states({ eFocus, eDisable }), locked, clear, 0.F, black, dark, 3.F },
+			Look { N::colorAreaHandle, states({}), clear, n.n12, 2.F, black, dark, 6.F },
+			Look { N::colorAreaHandle, states({ eFocus }), clear, n.n12, 2.F, frost, ring, 6.F },
+			Look { N::colorAreaHandle, states({ eDisable }), clear, locked, 2.F, black, dark, 6.F },
+			Look { N::colorAreaHandle, states({ eFocus, eDisable }), clear, locked, 2.F, black, dark, 6.F },
+			Look { N::colorSwatch, states({}), None, white, 1.F, clear, 0.F, 4.F },
+			Look { N::colorSwatch, states({ eHover }), None, n.n12, 1.F, clear, 0.F, 4.F },
+			Look { N::colorSwatch, states({ eFocus }), None, white, 1.F, frost, ring, 4.F },
+			Look { N::colorSwatchRecent, states({}), None, white, 1.F, clear, 0.F, 4.F },
+			Look { N::colorSwatchRecent, states({ eHover }), None, n.n12, 1.F, clear, 0.F, 4.F },
+			Look { N::colorSwatchRecent, states({ eFocus }), None, white, 1.F, frost, ring, 4.F },
+			Look { N::colorSwatchEmpty, states({}), n.n3, white, 1.F, clear, 0.F, 4.F },
+			Look { N::colorSwatchEmpty, states({ eHover }), n.n3, white, 1.F, clear, 0.F, 4.F },
+			Look { N::colorSwatchEmpty, states({ eFocus }), n.n3, white, 1.F, clear, 0.F, 4.F },
+			Look { N::colorSwatchBefore, states({}), None, clear, 0.F, clear, 0.F, 4.F },
+			Look { N::colorSwatchBefore, states({ eFocus }), None, clear, 0.F, clear, 0.F, 4.F },
+			Look { N::colorSwatchNow, states({}), None, clear, 0.F, clear, 0.F, 0.F },
+			Look { N::colorSwatchNow, states({ eFocus }), None, clear, 0.F, clear, 0.F, 0.F },
+			Look { N::colorSwatchPair, states({}), clear, white, 1.F, clear, 0.F, 4.F }
+		};
+
+		const auto expectColor = [](const engine::color actual_, const engine::color expected_, const auto look_) {
+			EXPECT_NEAR(actual_.x, expected_.x, 1.F) << look_;
+			EXPECT_NEAR(actual_.y, expected_.y, 1.F) << look_;
+			EXPECT_NEAR(actual_.z, expected_.z, 1.F) << look_;
+			EXPECT_NEAR(actual_.w, expected_.w, 1.F) << look_;
+		};
+
+		for (auto i = 0uz; i < looks.size(); ++i) {
+			const auto& look = looks[i];
+			const auto paint = resolvedPaint(look.component, look.states);
+
+			if (look.fill.has_value()) {
+				expectColor(paint.valueOf<P::tint>(), look.fill.value(), i);
+			}
+			expectColor(paint.valueOf<P::borderColor>(), look.border, i);
+			EXPECT_FLOAT_EQ(paint.valueOf<P::borderWidth>(), look.borderWidth) << i;
+			EXPECT_FLOAT_EQ(paint.valueOf<P::ringWidth>(), look.ringWidth) << i;
+			if (look.ringWidth > 0.F) {
+				expectColor(paint.valueOf<P::ringColor>(), look.ring, i);
+			}
+			EXPECT_FLOAT_EQ(paint.valueOf<P::borderRadius>().x, look.radius) << i;
+		}
+
+		// The pair is rounded outside, the halves meet square
+		const auto before = resolvedPaint(N::colorSwatchBefore, states({})).valueOf<P::borderRadius>();
+		const auto now = resolvedPaint(N::colorSwatchNow, states({})).valueOf<P::borderRadius>();
+		EXPECT_EQ(before, (math::fvec4 { 4.F, 0.F, 0.F, 4.F }));
+		EXPECT_EQ(now, (math::fvec4 { 0.F, 4.F, 4.F, 0.F }));
+
+		const auto expectSize = [](const StringView component_, const Opt<f32> width_, const Opt<f32> height_) {
+			const auto box = boxOf(component_);
+			if (width_.has_value()) {
+				EXPECT_FLOAT_EQ(box.minWidth.value, width_.value()) << component_;
+				EXPECT_FLOAT_EQ(box.maxWidth.value, width_.value()) << component_;
+			}
+			if (height_.has_value()) {
+				EXPECT_FLOAT_EQ(box.minHeight.value, height_.value()) << component_;
+				EXPECT_FLOAT_EQ(box.maxHeight.value, height_.value()) << component_;
+			}
+		};
+
+		expectSize(N::colorArea, None, 140.F);
+		expectSize(N::colorAreaHandle, 12.F, 12.F);
+		expectSize(N::colorBar, None, 12.F);
+		expectSize(N::colorBarTrack, None, 22.F);
+		expectSize(N::colorBarHandle, 8.F, 16.F);
+		expectSize(N::colorSwatch, 22.F, 20.F);
+		expectSize(N::colorSwatchRecent, 22.F, 20.F);
+		expectSize(N::colorSwatchBefore, 20.F, 28.F);
+		expectSize(N::colorSwatchNow, 20.F, 28.F);
+		expectSize(N::colorSwatchPair, 40.F, 28.F);
+
+		EXPECT_FLOAT_EQ(boxOf(N::colorBarTrack).padding.x, ring);
+		EXPECT_FLOAT_EQ(boxOf(N::colorBarTrack).padding.z, ring);
+		for (const auto key : { N::colorAreaHue, N::colorAreaShade, N::colorBar }) {
+			EXPECT_FLOAT_EQ(resolvedPaint(key, states({})).valueOf<P::borderRadius>().x, 6.F) << key;
+		}
+	}
+
+	TEST(EditorTheme, NoStateChangesTheSizeOfAColourPart) {
+		using N = uikit::UikitComponentNames;
+		using enum InteractiveStateFlagBits;
+
+		auto surface = make_sptr<uikit::Surface>();
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(editor::ui::makeEditorTheme({}));
+		auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(surface);
+		provider->setProviderThemes(::hg::move(themes));
+		provider->cascadeContextChange(false);
+		const auto provisioner = surface->getEffectiveProvisioner();
+		ASSERT_TRUE(provisioner.has_value());
+
+		// A surface resolves its box without states, so the cascade is asked here for each one
+		for (const auto key : {
+				N::colorArea, N::colorAreaHue, N::colorAreaShade, N::colorAreaHandle, N::colorBar, N::colorBarTrack,
+				N::colorBarHandle, N::colorSwatch, N::colorSwatchRecent, N::colorSwatchEmpty, N::colorSwatchBefore,
+				N::colorSwatchNow, N::colorSwatchPair
+		}) {
+			auto classes = ReflowClassList {};
+			classes.add(key);
+			const auto sizeAt = [&](const StyleStates states_) {
+				auto box = BoxLayoutAttributes {};
+				theming::resolveStyle<BoxLayoutAttributes>(
+					provisioner.value().getContext(), classes, states_,
+					theming::StyleRule<BoxLayoutAttributes> {}, box
+				);
+				return std::array {
+					box.valueOf<attr::BoxLayout::minWidth>().value, box.valueOf<attr::BoxLayout::maxWidth>().value,
+					box.valueOf<attr::BoxLayout::minHeight>().value, box.valueOf<attr::BoxLayout::maxHeight>().value
+				};
+			};
+
+			const auto idle = sizeAt({});
+			for (const auto state : { eHover, eFocus, ePress, eDisable }) {
+				EXPECT_EQ(sizeAt(StyleStates { state }), idle) << key << " " << static_cast<u32>(state);
+			}
+		}
+	}
+
 	TEST(EditorTheme, ADisabledSliderDimsItsWholeTrack) {
 		expectTrackFollows(uikit::makeSlider());
 	}

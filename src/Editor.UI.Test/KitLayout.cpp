@@ -1194,6 +1194,179 @@ namespace hg::test {
 		}
 	}
 
+	TEST_F(KitLayout, ColourHandleRingsAreNotCut) {
+		using Names = uikit::UikitComponentNames;
+
+		const auto expectInside = [](
+			ref<const Widget> handle_,
+			ref<const Widget> clip_,
+			const f32 ring_,
+			const auto what_
+		) {
+			const auto& inner = handle_.getLayoutState();
+			const auto& outer = clip_.getLayoutState();
+			EXPECT_GE(inner.layoutOffset.x - ring_, outer.layoutOffset.x) << what_;
+			EXPECT_GE(inner.layoutOffset.y - ring_, outer.layoutOffset.y) << what_;
+			EXPECT_LE(inner.layoutOffset.x + inner.layoutSize.x + ring_, outer.layoutOffset.x + outer.layoutSize.x)
+				<< what_;
+			EXPECT_LE(inner.layoutOffset.y + inner.layoutSize.y + ring_, outer.layoutOffset.y + outer.layoutSize.y)
+				<< what_;
+		};
+
+		ctx.localSize = math::vec2 { 160.F, 40.F };
+		for (const auto make : { &uikit::makeHueBar, &uikit::makeKelvinBar }) {
+			for (const auto end : { 0., 1. }) {
+				const auto bar = make();
+				bar->setPosition(0u, end);
+				const auto handle = bar->handle(0u);
+				// Ahead of the mount, which resolves the style of the state
+				handle->setStyleState(InteractiveStateFlagBits::eFocus, true);
+				const auto provider = mount(bar);
+
+				const auto ring = handle->getStyleAttributes().valueOf<attr::PaintStyle::ringWidth>();
+				EXPECT_FLOAT_EQ(ring, editor::ui::editorTokens.size.sliderHandleRing) << end;
+				expectInside(*handle, *bar, ring, end);
+			}
+		}
+
+		// The handle of an area hangs over its edges, so the gallery row around it has to leave the room
+		ctx.localSize = math::vec2 { 800.F, 600.F };
+		const auto corners = std::array {
+			math::dvec2 { 0., 0. }, math::dvec2 { 1., 0. }, math::dvec2 { 0., 1. }, math::dvec2 { 1., 1. }
+		};
+		for (const auto& corner : corners) {
+			const auto service = make_sptr<uikit::TooltipService>();
+			const auto gallery = editor::ui::makeKitGalleryPanel(service);
+			auto all = Vector<sptr<Widget>> {};
+			collect(gallery, all);
+			const auto areas = allOf<uikit::ColorArea>(all);
+			ASSERT_EQ(areas.size(), 4uz);
+			for (const auto& area : areas) {
+				area->setAreaPosition(corner);
+				area->setStyleState(InteractiveStateFlagBits::eFocus, true);
+			}
+			const auto provider = mount(gallery);
+
+			for (const auto& area : areas) {
+				const auto handle = surfaceOf(area, Names::colorAreaHandle);
+				ASSERT_NE(handle, nullptr);
+				const auto ring = handle->getStyleAttributes().valueOf<attr::PaintStyle::ringWidth>();
+				// The focus ring shows that the handle took the state of its area, a disabled one keeps the dark ring
+				const auto disabled = static_cast<bool>(area->styleStates() & InteractiveStateFlagBits::eDisable);
+				const auto& sizes = editor::ui::editorTokens.size;
+				EXPECT_FLOAT_EQ(ring, disabled ? sizes.colorHandleDarkRing : sizes.sliderHandleRing);
+				ASSERT_NE(area->parent(), nullptr);
+				expectInside(*handle, *area->parent(), ring, corner.x * 10. + corner.y);
+			}
+		}
+	}
+
+	TEST_F(KitLayout, DisabledColourGradientsFade) {
+		const auto alphaOf = [](ref<const sptr<Widget>> paint_) {
+			auto buffer = ReflowCommandBuffer {};
+			paint_->render(&buffer);
+			auto alpha = 0u;
+			for (const auto* commands : { &buffer._alpha, &buffer._opaque }) {
+				for (const auto& vertex : commands->vertices) {
+					alpha = std::max<u32>(alpha, vertex.color.w);
+				}
+			}
+			return alpha;
+		};
+
+		const auto expectFade = [&](ref<const sptr<Widget>> part_, const std::size_t paints_) {
+			const auto provider = mount(part_);
+			auto idle = Vector<u32> {};
+			for (auto i = 0uz; i < paints_; ++i) {
+				idle.emplace_back(alphaOf((*part_->children())[i]));
+				EXPECT_GT(idle.back(), 0u) << i;
+			}
+			part_->setStyleState(InteractiveStateFlagBits::eDisable, true);
+			for (auto i = 0uz; i < paints_; ++i) {
+				EXPECT_LT(alphaOf((*part_->children())[i]), idle[i]) << i;
+			}
+		};
+
+		ctx.localSize = math::vec2 { 160.F, 140.F };
+		expectFade(uikit::makeColorArea(), 2uz);
+		ctx.localSize = math::vec2 { 160.F, 40.F };
+		expectFade(uikit::makeHueBar(), 1uz);
+		expectFade(uikit::makeKelvinBar(), 1uz);
+	}
+
+	TEST_F(KitLayout, GalleryColourPartsKeepTheirRects) {
+		const auto& sz = editor::ui::editorTokens.size;
+		ctx.localSize = math::vec2 { 800.F, 600.F };
+
+		const auto service = make_sptr<uikit::TooltipService>();
+		const auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto provider = mount(gallery);
+
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto gradients = sectionOf(all, "Gradients");
+		const auto swatches = sectionOf(all, "Swatches");
+
+		const auto bars = allOf<uikit::SliderTrack>(gradients);
+		const auto areas = allOf<uikit::ColorArea>(gradients);
+		const auto colours = allOf<uikit::ColorSwatch>(swatches);
+		// Hue and Kelvin in 4 states, the area in 4; the colour and the recent in 3 states, one empty
+		ASSERT_EQ(bars.size(), 8uz);
+		ASSERT_EQ(areas.size(), 4uz);
+		ASSERT_EQ(colours.size(), 7uz);
+
+		const auto expectSize = [](ref<const Widget> widget_, const math::vec2 size_, const std::size_t index_) {
+			const auto& layout = widget_.getLayoutState();
+			EXPECT_FLOAT_EQ(layout.layoutSize.x, size_.x) << index_;
+			EXPECT_FLOAT_EQ(layout.layoutSize.y, size_.y) << index_;
+		};
+
+		// Every state has the rect of the idle one
+		const auto barSize = bars[0]->getLayoutState().layoutSize;
+		EXPECT_FLOAT_EQ(barSize.y, sz.colorBarHandleHeight + 2.F * sz.sliderHandleRing);
+		EXPECT_GT(barSize.x, 0.F);
+		for (auto i = 0uz; i < bars.size(); ++i) {
+			expectSize(*bars[i], barSize, i);
+		}
+
+		const auto areaSize = areas[0]->getLayoutState().layoutSize;
+		EXPECT_FLOAT_EQ(areaSize.y, sz.colorAreaHeight);
+		EXPECT_GT(areaSize.x, 0.F);
+		for (auto i = 0uz; i < areas.size(); ++i) {
+			expectSize(*areas[i], areaSize, i);
+		}
+
+		for (auto i = 0uz; i < colours.size(); ++i) {
+			expectSize(*colours[i], math::vec2 { sz.colorSwatchWidth, sz.colorSwatchHeight }, i);
+		}
+
+		for (auto i = 0uz; i < bars.size(); ++i) {
+			const auto handle = bars[i]->handle(0u);
+			expectSize(*handle, math::vec2 { sz.colorBarHandleWidth, sz.colorBarHandleHeight }, i);
+		}
+
+		for (auto i = 0uz; i < areas.size(); ++i) {
+			const auto handle = surfaceOf(areas[i], uikit::UikitComponentNames::colorAreaHandle);
+			ASSERT_NE(handle, nullptr);
+			expectSize(*handle, math::vec2 { sz.colorAreaHandle, sz.colorAreaHandle }, i);
+		}
+
+		// The surfaces inside a part keep the rects of those of the idle one
+		const auto expectInner = [&](const auto& parts_) {
+			for (auto i = 1uz; i < parts_.size(); ++i) {
+				const auto& inner = *parts_[i]->children();
+				const auto& idle = *parts_[0]->children();
+				ASSERT_EQ(inner.size(), idle.size()) << i;
+				for (auto j = 0uz; j < inner.size(); ++j) {
+					expectSize(*inner[j], idle[j]->getLayoutState().layoutSize, i * 10uz + j);
+				}
+			}
+		};
+		expectInner(bars);
+		expectInner(areas);
+		expectInner(colours);
+	}
+
 	TEST_F(KitLayout, GalleryBuildsEveryPrimitive) {
 		using enum InteractiveStateFlagBits;
 		using Names = uikit::UikitComponentNames;
@@ -1443,8 +1616,9 @@ namespace hg::test {
 
 		/* 8 form rows, 7 mixed, 7 without value, 14 disabled or read-only and the rejected entry,
 		 * then 5 rows in the folds, 4 searched ones and 10 of the vector and dependent sections,
-		 * and the 6 sliders with numbers, the 8 ranges and the 4 cascade splits. */
-		EXPECT_EQ(count<uikit::FieldRow>(all), 74uz);
+		 * and the 6 sliders with numbers, the 8 ranges and the 4 cascade splits,
+		 * and the 12 gradient and 3 swatch rows. */
+		EXPECT_EQ(count<uikit::FieldRow>(all), 89uz);
 		EXPECT_EQ(count<uikit::InputSegment>(all), 8uz);
 		EXPECT_EQ(count<uikit::InputCheckbox>(all), 5uz);
 		EXPECT_EQ(count<uikit::InputSwitch>(all), 6uz);
@@ -1457,7 +1631,7 @@ namespace hg::test {
 			std::back_inserter(rows),
 			[](const auto& w_) { return Cast<uikit::FieldRow>(w_) != nullptr; }
 		);
-		ASSERT_EQ(rows.size(), 74uz);
+		ASSERT_EQ(rows.size(), 89uz);
 
 		// Only the number starts off its default, so only its label is marked
 		const auto form = allOf<uikit::FieldRow>(sectionOf(all, "Form rows"));
