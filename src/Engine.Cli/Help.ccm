@@ -1,6 +1,5 @@
 module;
 
-#include <array>
 #include <concepts>
 #include <filesystem>
 #include <format>
@@ -19,7 +18,7 @@ import :Text;
 
 namespace hg::engine::cli {
 	/* one parameter: its part of the usage line and its row */
-	struct HelpEntry {
+	export struct HelpEntry {
 		String usage;
 		String label;
 		String text;
@@ -282,18 +281,25 @@ export namespace hg::engine::cli {
 	};
 
 	/**
+	 * @return One entry per parameter of the command, in declaration order.
+	 */
+	template <typename Args_, typename... Params_>
+	[[nodiscard]] Vector<HelpEntry> helpEntries(ref<const Command<Args_, Params_...>> command_) {
+		const auto defaults = Args_ {};
+		return std::apply(
+			[&](const auto&... params_) {
+				return Vector<HelpEntry> { describe(params_, command_.parameters, defaults)... };
+			},
+			command_.parameters
+		);
+	}
+
+	/**
 	 * @return The help of one command, ending with a newline.
 	 */
 	template <typename Args_, typename... Params_>
 	[[nodiscard]] String helpText(const StringView program_, ref<const Command<Args_, Params_...>> command_) {
-		const auto defaults = Args_ {};
-		const auto entries = std::apply(
-			[&](const auto&... params_) {
-				return std::array<HelpEntry, sizeof...(params_)> { describe(params_, command_.parameters, defaults)... };
-			},
-			command_.parameters
-		);
-		return renderHelp(program_, command_.name, command_.help, entries);
+		return renderHelp(program_, command_.name, command_.help, helpEntries(command_));
 	}
 
 	/**
