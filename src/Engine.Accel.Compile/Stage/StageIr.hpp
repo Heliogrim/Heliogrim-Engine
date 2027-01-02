@@ -5,6 +5,7 @@ import Engine.Accel.Effect;
 import Engine.Accel.Lang;
 import Engine.Accel.Pipeline;
 import Engine.Common;
+import Engine.Diagnostics;
 #endif
 
 namespace hg::engine::accel {
@@ -13,6 +14,13 @@ namespace hg::engine::accel {
 }
 
 namespace hg::engine::accel {
+	/** Hands every warning of a lowered stage to `sink_`, with a note that names the shader. */
+	void reportLoweringWarnings(
+		ref<const lang::Intermediate> lowered_,
+		const StringView shader_,
+		ref<engine::diag::DiagnosticSink> sink_
+	);
+
 	/**
 	 * Resolves one IR stage: merges the profile modules' ir and the stage ir (in that order), fixes the profile
 	 * toggles, resolves, slices to the specification's target symbols (empty: all) and checks the contract. Layout
