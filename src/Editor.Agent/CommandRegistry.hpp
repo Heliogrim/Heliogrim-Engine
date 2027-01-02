@@ -37,11 +37,17 @@ namespace hg::editor::agent {
 				Command_.name,
 				Command_.help,
 				engine::cli::helpText(programName, Command_),
+				engine::cli::helpEntries(Command_),
 				level_,
 				needsSafePoint_,
 				&this_type::invoke<Command_, Handler_>
 			);
 		}
+
+		/** The registered commands in the order they were added. */
+		[[nodiscard]] std::span<const CommandEntry> entries() const& noexcept;
+
+		std::span<const CommandEntry> entries() const&& = delete;
 
 		/** The client name of a `connect` request; arguments_ follow the command name. */
 		[[nodiscard]] static Result<String, RunResult> parseConnect(const std::span<const StringView> arguments_);

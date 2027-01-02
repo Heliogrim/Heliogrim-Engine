@@ -47,12 +47,17 @@ CommandRegistry::CommandRegistry(SafePoint safePoint_, String projectRoot_) :
 		connectCommand.name,
 		connectCommand.help,
 		helpText(programName, connectCommand),
+		helpEntries(connectCommand),
 		PermissionLevel::eRead,
 		false,
 		[](std::span<const StringView>, ref<const SafePoint>, ref<const CommandContext>) {
 			return RunResult { exitFailure, {}, "connect is not run inside a session\n" };
 		}
 	);
+}
+
+std::span<const CommandEntry> CommandRegistry::entries() const& noexcept {
+	return _entries;
 }
 
 Result<String, RunResult> CommandRegistry::parseConnect(const std::span<const StringView> arguments_) {
