@@ -1,4 +1,3 @@
-#include <filesystem>
 #include <Engine.Common/String/Utf8String.hpp>
 
 /**/
@@ -71,6 +70,7 @@ void hg::editor::agent::registerCommands(ref<CommandRegistry> registry_) {
 	registerProblemsCommand(registry_);
 	registerFixListCommand(registry_);
 	registerSettingsListCommand(registry_);
+	registerLogCommand(registry_);
 }
 
 /**/
