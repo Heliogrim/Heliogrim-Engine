@@ -14,7 +14,8 @@ namespace hg::engine::reflow::uikit {
 
 	/**
 	 * The metres of near, the borders and far, each centred below its place on the track. A border label which would
-	 * overlap the one before it, or the one of far, is hidden.
+	 * overlap the one before it, or the one of far, is hidden. The label of the focused border always shows, every
+	 * label which would overlap it hides.
 	 */
 	class CascadeLabels :
 		public InheritMeta<CascadeLabels, Stack> {
@@ -32,6 +33,8 @@ namespace hg::engine::reflow::uikit {
 		::hg::u32 _used;
 		// The track positions of the last layout
 		std::array<::hg::f64, 3> _positions;
+		// The border with focus, a held one has it too
+		Opt<::hg::u32> _focused;
 
 	public:
 		[[nodiscard]] string getTag() const noexcept override;
@@ -43,6 +46,8 @@ namespace hg::engine::reflow::uikit {
 
 		/** Near, the borders and far. */
 		void show(const std::span<const ::hg::f32> metres_);
+
+		void focus(const ::hg::u32 border_, const bool focused_);
 
 	public:
 		void applyLayout(ref<ReflowState> state_) override;

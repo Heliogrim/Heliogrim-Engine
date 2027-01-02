@@ -420,6 +420,19 @@ SharedPtr<uikit::CascadeSplit> uikit::makeCascadeSplit(const f32 near_, const f3
 		}
 	}
 
+	// A press gives its border the focus, so this covers the held one
+	const auto labels = wptr<CascadeLabels> { result->_labels };
+	for (u32 border = 0u; border < 3u; ++border) {
+		const auto focus = [labels, border](const bool focused_) {
+			if (const auto shown = labels.lock(); shown != nullptr) {
+				shown->focus(border, focused_);
+			}
+			return EventResponse::eUnhandled;
+		};
+		::hg::discard = track->handle(border)->onFocus([focus](ref<const FocusEvent>) { return focus(true); });
+		::hg::discard = track->handle(border)->onBlur([focus](ref<const FocusEvent>) { return focus(false); });
+	}
+
 	// As a tick, a layout may come before the first one
 	result->showValue();
 

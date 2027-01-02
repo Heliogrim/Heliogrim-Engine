@@ -679,6 +679,73 @@ namespace hg::test {
 		EXPECT_FALSE(row->state().isAnyPending());
 	}
 
+	TEST_F(CascadeSplit, TheHeldAndFocusedLabelStays) {
+
+		const auto visible = [this](const u32 label_) {
+			return split->label(label_)->state().isVisible();
+		};
+		// Three borders within 20 px, only the first of their labels fits
+		show({ { 100.F, 110.F, 120.F }, 0.5F });
+		ASSERT_FALSE(visible(2u));
+
+		const auto x = borderX(1u);
+		press(x, borderY());
+		tick(window);
+		EXPECT_TRUE(visible(2u));
+		EXPECT_FALSE(visible(1u));
+		EXPECT_FALSE(visible(3u));
+		EXPECT_TRUE(visible(0u));
+		EXPECT_TRUE(visible(4u));
+
+		release(x, borderY());
+		tick(window);
+		EXPECT_TRUE(visible(2u));
+		EXPECT_FALSE(visible(1u));
+
+		focusBlend();
+		tick(window);
+		EXPECT_FALSE(visible(2u));
+		EXPECT_TRUE(visible(1u));
+	}
+
+	TEST_F(CascadeSplit, TheFocusedLabelHidesTheEnds) {
+
+		const auto visible = [this](const u32 label_) {
+			return split->label(label_)->state().isVisible();
+		};
+
+		show({ { 5.F, 86.F, 300.F }, 0.5F });
+		ASSERT_TRUE(visible(0u));
+		ASSERT_FALSE(visible(3u));
+
+		focusBorder(2u);
+		tick(window);
+		EXPECT_TRUE(visible(3u));
+		EXPECT_FALSE(visible(4u));
+		const auto& axis = split->track()->getLayoutState();
+		const auto& state = split->label(3u)->getLayoutState();
+		EXPECT_LE(state.layoutOffset.x + state.layoutSize.x, axis.layoutOffset.x + axis.layoutSize.x);
+
+		focusBorder(0u);
+		tick(window);
+		EXPECT_TRUE(visible(1u));
+		EXPECT_FALSE(visible(0u));
+		EXPECT_TRUE(visible(4u));
+
+		// The only border of two cascades
+		split->setCount(2u);
+		show({ { 310.F }, 0.5F });
+		focusBlend();
+		tick(window);
+		ASSERT_FALSE(visible(1u));
+
+		focusBorder(0u);
+		tick(window);
+		EXPECT_TRUE(visible(1u));
+		EXPECT_FALSE(visible(2u));
+		EXPECT_TRUE(visible(0u));
+	}
+
 	TEST_F(CascadeSplit, LabelsAreFilledBeforeTheFirstTick) {
 
 		const auto fresh = makeCascadeSplit(0.5F, 320.F, 4u);

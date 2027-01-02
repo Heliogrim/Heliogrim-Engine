@@ -19,7 +19,8 @@ uikit::CascadeLabels::CascadeLabels(mref<SharedPtr<SliderTrack>> track_) :
 	_track(hg::move(track_)),
 	_labels(),
 	_used(0u),
-	_positions() {}
+	_positions(),
+	_focused() {}
 
 uikit::CascadeLabels::~CascadeLabels() = default;
 
@@ -69,6 +70,22 @@ void uikit::CascadeLabels::show(const std::span<const f32> metres_) {
 	}
 }
 
+void uikit::CascadeLabels::focus(const u32 border_, const bool focused_) {
+
+	// The blur of the old border may come after the focus of the new one
+	if (focused_) {
+		_focused = border_;
+
+	} else if (_focused != None && *_focused == border_) {
+		_focused = None;
+
+	} else {
+		return;
+	}
+
+	markAsPending(true, true);
+}
+
 void uikit::CascadeLabels::applyLayout(ref<ReflowState> state_) {
 
 	const auto& axis = _track->getLayoutState();
@@ -84,7 +101,17 @@ void uikit::CascadeLabels::applyLayout(ref<ReflowState> state_) {
 		return std::clamp(_track->centreOf(position) - width / 2.F, left, std::max(right - width, left));
 	};
 
-	const auto farX = xOf(last);
+	// 0 is near, which has no handle, so it says that no label is pinned
+	const auto pinned = _focused != None && *_focused + 1u < last ? *_focused + 1u : 0u;
+	const auto pinnedX = xOf(pinned);
+	const auto pinnedEnd = pinnedX + _labels[pinned]->getLayoutState().computeSize.x;
+	const auto hidesBelowPinned = [&](const u32 index_, const f32 x_) {
+		const auto width = _labels[index_]->getLayoutState().computeSize.x;
+		return pinned != 0u && index_ != pinned && x_ < pinnedEnd && pinnedX < x_ + width;
+	};
+
+	// A hidden far label is in nobody's way
+	const auto farX = hidesBelowPinned(last, xOf(last)) ? right : xOf(last);
 	auto end = left;
 	for (u32 i = 0u; i < _labels.size(); ++i) {
 
@@ -92,7 +119,8 @@ void uikit::CascadeLabels::applyLayout(ref<ReflowState> state_) {
 		const auto size = label.getLayoutState().computeSize;
 		const auto x = i < _used ? xOf(i) : left;
 
-		if (i < _used && (i == 0u || i == last || (x >= end && x + size.x <= farX))) {
+		const auto fits = i == 0u || i == last || i == pinned || (x >= end && x + size.x <= farX);
+		if (i < _used && fits && not hidesBelowPinned(i, x)) {
 			label.state().set(WidgetStateFlagBits::eVisible);
 			end = x + size.x;
 
