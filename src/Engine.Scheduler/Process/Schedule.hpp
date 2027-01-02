@@ -3,6 +3,7 @@
 #include <Engine.Common/Sal.hpp>
 
 #include "ScheduleWorkSet.hpp"
+#include "../CacheGroup.hpp"
 #include "../Lane.hpp"
 #include "../LanePolicyConfig.hpp"
 
@@ -17,6 +18,9 @@ namespace hg::engine::scheduler {
 namespace hg::engine::scheduler {
 	inline constexpr u64 laneCount = 3uLL;
 	static_assert(laneCount == static_cast<u64>(Lane::eInherit), "one work set per concrete lane");
+
+	/** One queue per lane, and the second cache group's Frame queue behind them. */
+	inline constexpr u64 queueCount = laneCount + 1uLL;
 
 	inline constexpr u32 reserveWindowFrames = 8uL;
 
@@ -40,13 +44,22 @@ namespace hg::engine::scheduler {
 		~Schedule();
 
 	public:
-		void setup(const u32 workers_, ref<const LanePolicyConfig> config_);
+		/**
+		 * awayWorkers_ is the size of the second cache group, 0 keeps one group. The first slots form the first group.
+		 */
+		void setup(const u32 workers_, ref<const LanePolicyConfig> config_, const u32 awayWorkers_ = 0uL);
 
 		void tidy();
 
 	private:
 		alignas(64) std::atomic<u32> _pushEpoch { 0uL };
-		alignas(64) Array<std::atomic<u64>, laneCount> _depth {};
+		/** The wake word of the second cache group; _pushEpoch is the first group's. */
+		alignas(64) std::atomic<u32> _awayEpoch { 0uL };
+		alignas(64) Array<std::atomic<u64>, queueCount> _depth {};
+
+		/** Workers of each cache group inside park, and those not running a task. */
+		alignas(64) Array<std::atomic<u32>, 2uLL> _parked {};
+		alignas(64) Array<std::atomic<u32>, 2uLL> _idle {};
 
 		/** Last lower-lane start per lower lane (Interactive, Background), in steady_clock ticks; raised only forward. */
 		alignas(64) Array<std::atomic<time_point::rep>, 2uLL> _lastStart {};
@@ -69,6 +82,7 @@ namespace hg::engine::scheduler {
 
 	private:
 		u32 _workers { 1uL };
+		u32 _awayWorkers { 0uL };
 		LanePolicyConfig _config {};
 
 		/** Written by rollFrame only. */
@@ -76,25 +90,35 @@ namespace hg::engine::scheduler {
 		u32 _peakIdx { 0uL };
 
 	private:
-		alignas(64) Array<uptr<ScheduleWorkSet>, laneCount> _workSets;
+		alignas(64) Array<uptr<ScheduleWorkSet>, queueCount> _workSets;
 
 	public:
-		[[nodiscard]] u32 epoch() const noexcept;
+		[[nodiscard]] CacheGroup cacheGroupOf(const u32 slot_) const noexcept;
+
+		[[nodiscard]] u32 epoch(const CacheGroup group_ = CacheGroup::eFirst) const noexcept;
 
 		[[nodiscard]] u64 queued() const noexcept;
 
 		[[nodiscard]] u64 queued(const Lane lane_) const noexcept;
 
-		void wakeOne() noexcept;
+		/** Wakes a worker for work in queue_, by default the first group's Frame queue. */
+		void wakeOne(const u64 queue_ = 0uLL) noexcept;
 
 		[[nodiscard]] u64 wakeCalls() const noexcept;
 
 		void wakeAll() noexcept;
 
 		/**
-		 * Blocks while the push epoch equals seen_, at most timeoutMillis_; may return spuriously.
+		 * Blocks while the group's epoch equals seen_, at most timeoutMillis_; may return spuriously.
 		 */
-		void waitForWork(u32 seen_, const u32 timeoutMillis_ = parkForever) noexcept;
+		void waitForWork(
+			u32 seen_,
+			const u32 timeoutMillis_ = parkForever,
+			const CacheGroup group_ = CacheGroup::eFirst
+		) noexcept;
+
+		/** Last look for work, then sleeps until the group's epoch leaves seen_. */
+		void park(const u32 seen_, const CacheGroup group_) noexcept;
 
 	public:
 		/**
@@ -133,15 +157,16 @@ namespace hg::engine::scheduler {
 		[[nodiscard]] bool takeable(const time_point now_) const noexcept;
 
 		/** Called by a worker after a pop: wakes two peers if more work is takeable. */
-		void cascade(const time_point now_) noexcept;
+		void cascade(const time_point now_, const CacheGroup group_ = CacheGroup::eFirst) noexcept;
 
 		/** Wakes for pushed_ quiet pushes: all of them from a non-worker, at most one from a worker. */
-		void wakeAfterSubmit(const u32 pushed_) noexcept;
+		void wakeAfterSubmit(const u32 pushed_, const CacheGroup group_ = CacheGroup::eFirst) noexcept;
 
 		[[nodiscard]] bool pop(
 			_In_ const time_point now_,
 			_Inout_ ref<non_owning_rptr<const task::TaskDelegate>> task_,
-			_Out_ ref<Lane> lane_
+			_Out_ ref<Lane> lane_,
+			const CacheGroup group_ = CacheGroup::eFirst
 		);
 
 		/**
@@ -154,7 +179,7 @@ namespace hg::engine::scheduler {
 		/**
 		 * Called by the worker when a fiber of lane_ returns to it (finished, yielded or parked).
 		 */
-		void leave(const Lane lane_) noexcept;
+		void leave(const Lane lane_, const CacheGroup group_ = CacheGroup::eFirst) noexcept;
 
 		/** Called by the worker when a fiber of lane_ returns after micros_ of running. */
 		void noteRun(const Lane lane_, const u64 micros_) noexcept;
@@ -188,6 +213,19 @@ namespace hg::engine::scheduler {
 		[[nodiscard]] u64 frameWaitMaxMicros() const noexcept;
 
 	private:
+		[[nodiscard]] ref<std::atomic<u32>> epochWord(const CacheGroup group_) noexcept;
+
+		/** The group whose workers should take the work of queue_. */
+		[[nodiscard]] CacheGroup wantedBy(const u64 queue_) const noexcept;
+
+		/** Work that competes for the workers wantedBy(queue_). */
+		[[nodiscard]] u64 queuedFor(const u64 queue_) const noexcept;
+
+		[[nodiscard]] Opt<u64> takeableQueue(const time_point now_) const noexcept;
+
+		/** Wakes one of owners_ and waits, at most cacheGroupHelpMicros, for them to take their Frame work. */
+		void leaveToOwners(const CacheGroup owners_) noexcept;
+
 		[[nodiscard]] u32 targetReserve() const noexcept;
 
 		void noteFrameWait(const time_point now_, _In_ const non_owning_rptr<const task::TaskDelegate> task_) noexcept;

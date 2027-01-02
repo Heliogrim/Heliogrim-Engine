@@ -4,6 +4,7 @@
 
 #include "TaskCtrl.hpp"
 #include "TaskType.hpp"
+#include "../CacheGroup.hpp"
 #include "../Lane.hpp"
 #include "../Fiber/Cancellation.hpp"
 
@@ -83,6 +84,9 @@ namespace hg::engine::scheduler::task {
 		Lane _lane;
 
 	public:
+		/** The preferred cache group; a schedule with two groups resolves eInherit when the task is first queued. */
+		mutable CacheGroup cacheGroup = CacheGroup::eInherit;
+
 		/** When the schedule last queued this task; stamped by Schedule::push for Frame tasks only. */
 		mutable std::chrono::steady_clock::time_point queuedAt {};
 

@@ -149,6 +149,20 @@ affinity_mask Thread::setAffinity(affinity_mask mask_) {
 	::hg::todo_panic();
 }
 
+bool Thread::setCpuSets([[maybe_unused]] const std::span<const u32> ids_) {
+	#ifdef WIN32
+	::hg::assertd(_handle /* "Thread has no valid 'handle_'" */);
+	static_assert(sizeof(ULONG) == sizeof(u32));
+	return ::SetThreadSelectedCpuSets(
+		_handle->native_handle(),
+		reinterpret_cast<ptr<const ULONG>>(ids_.data()),
+		static_cast<ULONG>(ids_.size())
+	) != 0;
+	#else
+	return false;
+	#endif
+}
+
 bool Thread::setPriority(priority priority_) {
 	::hg::assertd(_handle /* "Thread has no valid 'handle_'" */);
 	return set_priority(_handle->native_handle(), priority_);

@@ -9,6 +9,7 @@
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
+import std;
 #endif
 
 namespace hg::engine::scheduler::worker {
@@ -91,6 +92,11 @@ namespace hg::engine::scheduler::worker {
 		 * @returns True if it succeeds, false if it fails.
 		 */
 		[[nodiscard]] bool start();
+
+		/**
+		 * Forwards to Thread::setCpuSets; only after start.
+		 */
+		[[nodiscard]] bool setCpuSets(const std::span<const u32> ids_);
 
 		/**
 		 * Check whether worker is ready

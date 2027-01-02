@@ -39,6 +39,7 @@ namespace hg {
 			UniqueFn<void(ref<FutureState>)> cont;
 
 			engine::scheduler::Lane lane = engine::scheduler::Lane::eFrame;
+			engine::scheduler::CacheGroup cacheGroup = engine::scheduler::CacheGroup::eFirst;
 
 			// The cell of the continuation producing this state; null for promise and ready states.
 			Arci<engine::scheduler::BoostCell> producer;

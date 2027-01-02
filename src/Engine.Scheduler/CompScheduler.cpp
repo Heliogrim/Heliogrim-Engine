@@ -57,18 +57,23 @@ void CompScheduler::setup(u32 workers_, u32 reserve_, ref<const LanePolicyConfig
 		workers_ = autoWorkerCount(logical, reserve_);
 	}
 
+	const auto topology = lanes_.preferCacheGroup != 0uL ? cacheTopology() : thread::CacheTopology {};
+	const auto awayWorkers = topology.awayWorkers(workers_, lanes_.cacheGroupMinWorkers);
+
 	IM_CORE_LOGF(
-		"Scheduler starts {} workers ({} logical threads, reserve {}, source: {})",
+		"Scheduler starts {} workers ({} logical threads, reserve {}, source: {}, cache groups {} + {})",
 		workers_,
 		logical,
 		effectiveReserve(logical, reserve_),
-		source
+		source,
+		workers_ - awayWorkers,
+		awayWorkers
 	);
 
 	/**
 	 * Prepare pipeline and workers
 	 */
-	_schedule->setup(workers_, lanes_);
+	_schedule->setup(workers_, lanes_, awayWorkers);
 	_workers = static_cast<aligned_worker*>(calloc(workers_, sizeof(aligned_worker)));
 
 	/**
@@ -81,12 +86,22 @@ void CompScheduler::setup(u32 workers_, u32 reserve_, ref<const LanePolicyConfig
 	/**
 	 * Start Workers
 	 */
+	auto unplaced = u32 { 0uL };
 	for (u32 idx = 0; idx < workers_; ++idx) {
 		#ifdef _DEBUG
 		assert(_workers[idx].start());
 		#else
 		_workers[idx].start();
 		#endif
+
+		if (awayWorkers != 0uL) {
+			const auto group = static_cast<std::size_t>(_schedule->cacheGroupOf(idx));
+			unplaced += _workers[idx].setCpuSets(topology.groups[group]) ? 0uL : 1uL;
+		}
+	}
+
+	if (unplaced != 0uL) {
+		IM_CORE_WARNF("Could not set the CPU sets of {} workers; the system places them.", unplaced);
 	}
 
 	_workerCount = workers_;
@@ -230,4 +245,8 @@ void CompScheduler::wait() const {
 		_workers[i].join();
 		#endif
 	}
+}
+
+thread::CacheTopology CompScheduler::cacheTopology() const {
+	return thread::CacheTopology::query();
 }

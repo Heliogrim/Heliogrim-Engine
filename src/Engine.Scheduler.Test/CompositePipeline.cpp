@@ -81,6 +81,8 @@ namespace SchedulerModule {
 
 			~TestStage() noexcept override = default;
 
+			std::function<void()> onDispatch {};
+
 		private:
 			string _name;
 			graph::StageDecl _decl;
@@ -90,6 +92,9 @@ namespace SchedulerModule {
 			void staticDispatch(cref<StaticStageDispatcher>) override {}
 
 			void dynamicDispatch(cref<DynamicStageDispatcher> dispatcher_) override {
+				if (onDispatch) {
+					onDispatch();
+				}
 				if (_body) {
 					// requests a lane the slot must override
 					dispatcher_.enqueue(task::make_task([this] { _body(); }, Lane::eBackground));
@@ -147,6 +152,7 @@ namespace SchedulerModule {
 		constexpr string_view nameS = "::test::S";
 
 		constexpr std::array<string_view, 1> afterA { nameA };
+		constexpr std::array<string_view, 1> afterB { nameB };
 		constexpr std::array<string_view, 1> afterE { nameE };
 		constexpr std::array<string_view, 2> afterBC { nameB, nameC };
 
@@ -357,6 +363,138 @@ namespace SchedulerModule {
 		(void)composite.addPipeline(std::move(second));
 
 		EXPECT_DEATH(composite.setup(), "");
+	}
+
+	TEST(CompositePipelineTest, MergedStageWithTwoGroupsDies) {
+		Schedule schedule {};
+		schedule.setup(4uL, LanePolicyConfig {});
+		CompositePipeline composite { &schedule };
+
+		auto first = make_uptr<TestPipeline>("::test::first");
+		first->stages.push_back(make_uptr<TestStage>(nameS, graph::StageDecl {}));
+		auto second = make_uptr<TestPipeline>("::test::second");
+		second->stages.push_back(make_uptr<TestStage>(nameS, graph::StageDecl { .cacheGroup = CacheGroup::eSecond }));
+		(void)composite.addPipeline(std::move(first));
+		(void)composite.addPipeline(std::move(second));
+
+		EXPECT_DEATH(composite.setup(), "");
+	}
+
+	TEST(CompositePipelineTest, StageRunsInItsDeclaredGroup) {
+		withComposite(
+			[](ref<CompositePipeline> composite_) {
+				std::atomic<CacheGroup> seenA { CacheGroup::eInherit };
+				std::atomic<CacheGroup> seenB { CacheGroup::eInherit };
+				std::atomic<CacheGroup> seenPushed { CacheGroup::eInherit };
+				std::atomic<CacheGroup> seenC { CacheGroup::eInherit };
+				std::atomic_bool pushed { false };
+				Signal done {};
+
+				const auto running = [] { return resolveCacheGroup(CacheGroup::eInherit); };
+
+				auto pipeline = make_uptr<TestPipeline>("::test::groups");
+				pipeline->stages.push_back(
+					make_uptr<TestStage>(
+						nameA,
+						graph::StageDecl {},
+						[&] {
+							seenA.store(running());
+							if (not pushed.exchange(true)) {
+								const auto stage = composite_.getStage(string { nameB });
+								composite_.pushTask(
+									std::addressof(*stage), task::make_task([&] { seenPushed.store(running()); })
+								);
+							}
+						}
+					)
+				);
+				pipeline->stages.push_back(
+					make_uptr<TestStage>(
+						nameB,
+						graph::StageDecl { .after = afterA, .cacheGroup = CacheGroup::eSecond },
+						[&] { seenB.store(running()); }
+					)
+				);
+				// B's completion starts C, which must not inherit B's group
+				pipeline->stages.push_back(
+					make_uptr<TestStage>(
+						nameC,
+						graph::StageDecl { .after = afterB },
+						[&] {
+							seenC.store(running());
+							if (not done.isSet()) { done.set(); }
+						}
+					)
+				);
+				(void)composite_.addPipeline(std::move(pipeline));
+				composite_.setup();
+
+				withWatchdog(
+					[&] {
+						composite_.start();
+						done.wait();
+						composite_.stop();
+					}
+				);
+				composite_.destroy();
+
+				EXPECT_EQ(seenA.load(), CacheGroup::eFirst);
+				EXPECT_EQ(seenB.load(), CacheGroup::eSecond);
+				EXPECT_EQ(seenPushed.load(), CacheGroup::eSecond);
+				EXPECT_EQ(seenC.load(), CacheGroup::eFirst);
+			}
+		);
+	}
+
+	TEST(CompositePipelineTest, CompletedTaskDoesNotPassItsGroupOn) {
+		withComposite(
+			[](ref<CompositePipeline> composite_) {
+				std::atomic<CacheGroup> seenB { CacheGroup::eInherit };
+				std::atomic_bool dispatchedOnFiber { false };
+				std::atomic_bool staleTask { false };
+				Signal done {};
+
+				auto pipeline = make_uptr<TestPipeline>("::test::inherit");
+				pipeline->stages.push_back(
+					make_uptr<TestStage>(nameA, graph::StageDecl { .cacheGroup = CacheGroup::eSecond }, [] {})
+				);
+				auto second = make_uptr<TestStage>(
+					nameB,
+					graph::StageDecl { .after = afterA, .cacheGroup = CacheGroup::eInherit },
+					[&] {
+						if (not done.isSet()) {
+							seenB.store(resolveCacheGroup(CacheGroup::eInherit));
+							done.set();
+						}
+					}
+				);
+				// runs on the fiber which just completed and disposed the task of A
+				second->onDispatch = [&] {
+					if (const auto* const self = fiber::self::current(); self != nullptr) {
+						dispatchedOnFiber.store(true);
+						if (self->task != nullptr) {
+							staleTask.store(true);
+						}
+					}
+				};
+				pipeline->stages.push_back(std::move(second));
+				(void)composite_.addPipeline(std::move(pipeline));
+				composite_.setup();
+
+				withWatchdog(
+					[&] {
+						composite_.start();
+						done.wait();
+						composite_.stop();
+					}
+				);
+				composite_.destroy();
+
+				EXPECT_TRUE(dispatchedOnFiber.load());
+				EXPECT_FALSE(staleTask.load());
+				EXPECT_EQ(seenB.load(), CacheGroup::eFirst);
+			}
+		);
 	}
 
 	TEST(CompositePipelineTest, DiamondRunsBothBranches) {
@@ -989,6 +1127,7 @@ namespace SchedulerModule {
 		Lane lane {};
 		ASSERT_TRUE(schedule.pop(Schedule::time_point {}, task, lane));
 		EXPECT_EQ(task->lane(), Lane::eFrame);
+		EXPECT_EQ(task->cacheGroup, CacheGroup::eFirst);
 		EXPECT_FALSE(schedule.pop(Schedule::time_point {}, task, lane));
 	}
 }

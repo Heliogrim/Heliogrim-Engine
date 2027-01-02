@@ -68,9 +68,11 @@ void CompositePipeline::setup() {
 
 		auto where = std::ranges::find(merged, name, [](ref<const Merged> entry_) { return entry_.decl.name; });
 		if (where == merged.end()) {
-			merged.emplace_back(Merged { .decl = graph::StageDecl { .name = name } });
+			merged.emplace_back(Merged { .decl = graph::StageDecl { .name = name, .cacheGroup = decl.cacheGroup } });
 			where = merged.end() - 1;
 		}
+
+		::hg::assertrt(where->decl.cacheGroup == decl.cacheGroup);
 
 		where->reads.insert(where->reads.end(), decl.reads.begin(), decl.reads.end());
 		where->writes.insert(where->writes.end(), decl.writes.begin(), decl.writes.end());
@@ -108,6 +110,7 @@ void CompositePipeline::setup() {
 		const auto slot = static_cast<u16>(_stages.find(node.name)->second->getSlot());
 		_slotOfNode.push_back(slot);
 		_slots[slot]->setNode(static_cast<u16>(idx));
+		_slots[slot]->setCacheGroup(where->decl.cacheGroup);
 	}
 
 	_pending = std::make_unique<std::atomic<u16>[]>(count);

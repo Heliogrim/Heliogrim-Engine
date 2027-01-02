@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AccessResources.hpp"
+#include "../CacheGroup.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -48,5 +49,6 @@ namespace hg::engine::scheduler::graph {
 		std::span<const AccessKey> writes;
 		std::span<const string_view> after;
 		std::span<const string_view> before;
+		CacheGroup cacheGroup = CacheGroup::eFirst;
 	};
 }

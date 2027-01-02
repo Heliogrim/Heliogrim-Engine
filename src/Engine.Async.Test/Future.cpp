@@ -2,6 +2,7 @@
 
 /**/
 
+#include "../Engine.Scheduler.Test/SpinUntil.hpp"
 #include "../Engine.Scheduler.Test/TestSchedulerEngine.hpp"
 
 import Engine.Async;
@@ -257,6 +258,53 @@ namespace AsyncModule {
 				EXPECT_NE(where.load(), std::this_thread::get_id());
 			}
 		);
+	}
+
+	TEST(Future, ContinuationKeepsTheGroupItWasChainedIn) {
+		using engine::scheduler::CacheGroup;
+
+		for (const auto resolveFirst : { false, true }) {
+			std::atomic<CacheGroup> seen { CacheGroup::eInherit };
+			std::atomic_bool chained { false };
+			std::atomic_bool resolved { false };
+			std::atomic_bool done { false };
+			SchedulerModule::structuredRuntimeTest(
+				[&](nmpt<engine::Scheduler> s_) {
+					Promise<int> promise {};
+
+					const auto chain = [&] {
+						auto next = promise.future().then(
+							[&](int) {
+								seen = engine::scheduler::resolveCacheGroup(CacheGroup::eInherit);
+								done = true;
+							}
+						);
+						(void)next;
+						chained = true;
+					};
+					const auto resolve = [&] {
+						promise.resolve(1);
+						resolved = true;
+					};
+
+					if (resolveFirst) {
+						hg::test::execIn(s_, CacheGroup::eFirst, resolve);
+						hg::test::waitOrExit([&] { return resolved.load(); });
+						hg::test::execIn(s_, CacheGroup::eSecond, chain);
+
+					} else {
+						hg::test::execIn(s_, CacheGroup::eSecond, chain);
+						hg::test::waitOrExit([&] { return chained.load(); });
+						hg::test::execIn(s_, CacheGroup::eFirst, resolve);
+					}
+
+					hg::test::waitOrExit([&] { return chained.load(); });
+					hg::test::waitOrExit([&] { return resolved.load(); });
+					hg::test::waitOrExit([&] { return done.load(); });
+				}
+			);
+			EXPECT_EQ(seen.load(), CacheGroup::eSecond) << "resolveFirst=" << resolveFirst;
+		}
 	}
 
 	TEST(Future, ThenAfterResolveThenDropRunsOnce) {

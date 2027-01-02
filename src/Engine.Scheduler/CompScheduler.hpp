@@ -6,6 +6,7 @@
 #include "Scheduler.hpp"
 #include "Pipeline/CompositePipeline.hpp"
 #include "Process/Schedule.hpp"
+#include "Thread/CacheTopology.hpp"
 #include "Worker/Worker.hpp"
 
 namespace hg::engine::scheduler {
@@ -137,5 +138,9 @@ namespace hg::engine {
 	protected:
 		uptr<scheduler::CompositePipeline> _pipeline;
 		uptr<scheduler::Schedule> _schedule;
+
+	protected:
+		/** The topology setup splits the workers by; asked only with preferCacheGroup on. */
+		[[nodiscard]] virtual scheduler::thread::CacheTopology cacheTopology() const;
 	};
 }

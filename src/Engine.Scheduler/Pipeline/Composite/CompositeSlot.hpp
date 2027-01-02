@@ -1,6 +1,7 @@
 #pragma once
 
 
+#include "../../CacheGroup.hpp"
 #include "../../Task/TaskCtrl.hpp"
 #include "../Stage/StageDispatcher.hpp"
 
@@ -27,6 +28,7 @@ namespace hg::engine::scheduler {
 		non_owning_rptr<class CompositePipeline> _pipeline;
 
 		u16 _node;
+		CacheGroup _cacheGroup;
 
 	public:
 		[[nodiscard]] const non_owning_rptr<class Schedule> getSchedule() const noexcept;
@@ -34,6 +36,8 @@ namespace hg::engine::scheduler {
 		[[nodiscard]] u16 getNode() const noexcept;
 
 		void setNode(u16 node_) noexcept;
+
+		void setCacheGroup(const CacheGroup group_) noexcept;
 
 	private:
 		mutable concurrent::SpinMutex _mtx;
