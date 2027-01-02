@@ -585,6 +585,7 @@ SharedPtr<Widget> ColorPicker::buildFooter() {
 	);
 
 	_kelvinField = makeInputText(UikitComponentNames::fieldMonoText);
+	_kelvinField->setPlaceholder("Kelvin");
 	_kelvinField->check = [](const StringView text_) {
 		const auto kelvin = parseKelvin(text_);
 		// Not a number fails both comparisons

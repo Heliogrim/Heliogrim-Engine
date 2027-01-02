@@ -1019,6 +1019,21 @@ namespace hg::test {
 		}
 	}
 
+	TEST_F(ColorPicker, EmptyKelvinFieldNamesItself) {
+		picker->open(math::kelvinToLinear(5600.));
+		tick(window);
+		EXPECT_FALSE(showsText(window, "Kelvin"));
+
+		// Blue has no temperature, and the name is no value
+		picker->open(colorOf(0x0000FFu));
+		tick(window);
+		EXPECT_TRUE(showsText(window, "Kelvin"));
+		router.focus(window, picker->kelvinField());
+		tap(key_code::enter);
+		EXPECT_EQ(picker->kelvinField()->value(), "");
+		EXPECT_EQ(picker->kelvinField()->message(), "");
+	}
+
 	TEST_F(ColorPicker, TypedKelvinReadsTheSame) {
 		// Blue has no temperature, and no text is no edit there
 		picker->open(colorOf(0x0000FFu));
