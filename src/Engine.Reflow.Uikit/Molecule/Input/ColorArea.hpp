@@ -88,6 +88,8 @@ namespace hg::engine::reflow::uikit {
 
 		void paintHue();
 
+		void paintHandle();
+
 		// Offset and size of the content
 		[[nodiscard]] std::pair<math::vec2, math::vec2> innerBox() const noexcept;
 

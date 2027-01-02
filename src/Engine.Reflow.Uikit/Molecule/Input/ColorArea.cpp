@@ -54,6 +54,7 @@ void uikit::ColorArea::setHue(const f64 degrees_) {
 	if (hue != _hue) {
 		_hue = hue;
 		paintHue();
+		paintHandle();
 	}
 }
 
@@ -84,6 +85,7 @@ void uikit::ColorArea::onStyleStatesChanged() {
 	for (const auto& child : *children()) {
 		child->onStyleStatesChanged();
 	}
+	paintHandle();
 
 	// Last, the handler may drop the widget
 	if (styleStates() & InteractiveStateFlagBits::eDisable) {
@@ -265,6 +267,7 @@ void uikit::ColorArea::build() {
 
 	_handle = makeStateSurface(UikitComponentNames::colorAreaHandle);
 	addChild(_handle);
+	paintHandle();
 }
 
 void uikit::ColorArea::paintHue() {
@@ -273,6 +276,17 @@ void uikit::ColorArea::paintHue() {
 	stops.emplace_back(engine::color { 255.F, 255.F, 255.F, 255.F });
 	stops.emplace_back(opaqueColor(math::hsvToRgb(math::dvec3 { _hue, 1., 1. })));
 	_huePaint->setStops(::hg::move(stops));
+}
+
+void uikit::ColorArea::paintHandle() {
+	// The colour it picks, a disabled one goes back to its style
+	_handle->instance = {};
+	if (not (styleStates() & InteractiveStateFlagBits::eDisable)) {
+		_handle->instance.with<attr::PaintStyle::tint>(
+			opaqueColor(math::hsvToRgb(math::dvec3 { _hue, _position.x, _position.y }))
+		);
+	}
+	_handle->onStyleStatesChanged();
 }
 
 std::pair<math::vec2, math::vec2> uikit::ColorArea::innerBox() const noexcept {
@@ -286,6 +300,7 @@ std::pair<math::vec2, math::vec2> uikit::ColorArea::innerBox() const noexcept {
 void uikit::ColorArea::moveTo(ref<const math::dvec2> position_) {
 	if (_position != position_) {
 		_position = position_;
+		paintHandle();
 		markAsPending(true, true);
 	}
 }

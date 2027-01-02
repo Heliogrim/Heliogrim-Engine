@@ -611,6 +611,11 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 
 		auto areaHandle = surface(clear, t.radius.colorAreaHandle, n.n12);
 		areaHandle.paint.with<attr::PaintStyle::borderWidth>(sz.colorAreaHandleBorder);
+		auto areaHover = layer(StyleStates { eHover }, None, n.n11);
+		// A border colour brings the thin default width with it
+		areaHover.paint.with<attr::PaintStyle::borderWidth>(sz.colorAreaHandleBorder);
+		areaHover.paint.with<attr::PaintStyle::ringWidth>(sz.colorHandleDarkRingHover);
+		areaHandle.states.emplace_back(::hg::move(areaHover));
 		addSliderHandle({
 			.name = Names::colorAreaHandle,
 			.style = ::hg::move(areaHandle),

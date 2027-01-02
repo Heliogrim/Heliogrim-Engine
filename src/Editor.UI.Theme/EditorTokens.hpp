@@ -178,6 +178,7 @@ namespace hg::editor::ui {
 		f32 colorBarHandleHeight = 16.F;
 		// The dark ring which keeps a colour handle visible on any colour
 		f32 colorHandleDarkRing = 1.F;
+		f32 colorHandleDarkRingHover = 2.F;
 		f32 colorSwatchWidth = 22.F;
 		f32 colorSwatchHeight = 20.F;
 		// One half, the pair of before and now is two of them

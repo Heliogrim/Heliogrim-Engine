@@ -6,6 +6,7 @@
 
 import Engine.Common;
 import Engine.Input;
+import Engine.Reflect;
 import Engine.Reflow;
 import Engine.Reflow.Uikit;
 
@@ -37,7 +38,12 @@ namespace hg::test {
 
 				auto theme = theming::Theme {};
 				theme.addComponentStyle(UikitComponentNames::colorArea, sized(100.F, 100.F));
-				theme.addComponentStyle(UikitComponentNames::colorAreaHandle, sized(12.F, 12.F));
+				auto handle = sized(12.F, 12.F);
+				handle.paint.with<attr::PaintStyle::tint>(engine::color { 0.F, 0.F, 0.F, 0.F });
+				auto hovered = theming::StateLayer { .mask = StyleStates { InteractiveStateFlagBits::eHover } };
+				hovered.paint.with<attr::PaintStyle::borderWidth>(5.F);
+				handle.states.emplace_back(::hg::move(hovered));
+				theme.addComponentStyle(UikitComponentNames::colorAreaHandle, ::hg::move(handle));
 
 				// Both gradients faded while disabled, which only reaches them through the area
 				auto faded = theming::StateLayer { .mask = StyleStates { InteractiveStateFlagBits::eDisable } };
@@ -90,6 +96,20 @@ namespace hg::test {
 				tick(window);
 			}
 
+			[[nodiscard]] sptr<Widget> handle() const {
+				return (*area->children())[2];
+			}
+
+			void expectTint(const f32 red_, const f32 green_, const f32 blue_, const f32 alpha_ = 255.F) const {
+				const auto surface = Cast<uikit::Surface>(handle());
+				ASSERT_NE(surface, nullptr);
+				const auto tint = surface->getStyleAttributes().valueOf<attr::PaintStyle::tint>();
+				EXPECT_EQ(tint.x, red_);
+				EXPECT_EQ(tint.y, green_);
+				EXPECT_EQ(tint.z, blue_);
+				EXPECT_EQ(tint.w, alpha_);
+			}
+
 			void expectAt(const math::dvec2 position_, const f64 x_, const f64 y_) const {
 				EXPECT_NEAR(position_.x, x_, 1e-12);
 				EXPECT_NEAR(position_.y, y_, 1e-12);
@@ -125,6 +145,53 @@ namespace hg::test {
 		expectSent(2u, 0.6, 0.65, InputChangePhase::eCommit);
 		EXPECT_EQ(sent.size(), 3u);
 		EXPECT_FALSE(area->isHeld());
+	}
+
+	TEST_F(ColorArea, HandleShowsTheColourBelowItsCentre) {
+		put(0., 1.);
+		expectTint(255.F, 255.F, 255.F);
+		put(1., 1.);
+		expectTint(255.F, 0.F, 0.F);
+		put(0., 0.);
+		expectTint(0.F, 0.F, 0.F);
+		put(1., 0.);
+		expectTint(0.F, 0.F, 0.F);
+
+		put(1., 1.);
+		area->setHue(120.);
+		tick(window);
+		expectTint(0.F, 255.F, 0.F);
+
+		pressArea(0, 0);
+		expectTint(255.F, 255.F, 255.F);
+		releaseArea(0, 0);
+
+		put(1., 1.);
+		area->setStyleState(InteractiveStateFlagBits::eDisable, true);
+		tick(window);
+		expectTint(0.F, 0.F, 0.F, 0.F);
+		area->setHue(0.);
+		tick(window);
+		expectTint(0.F, 0.F, 0.F, 0.F);
+
+		area->setStyleState(InteractiveStateFlagBits::eDisable, false);
+		tick(window);
+		expectTint(255.F, 0.F, 0.F);
+	}
+
+	TEST_F(ColorArea, HoverReachesTheHandle) {
+		put(0.5, 0.5);
+		const auto surface = Cast<uikit::Surface>(handle());
+		ASSERT_NE(surface, nullptr);
+		const auto width = [&] {
+			return surface->getStyleAttributes().valueOf<attr::PaintStyle::borderWidth>();
+		};
+		ASSERT_NE(width(), 5.F);
+
+		// Beside the pin, the handle alone would not be under the pointer
+		::hg::discard = move(20.F, 20.F, 0u);
+		tick(window);
+		EXPECT_EQ(width(), 5.F);
 	}
 
 	TEST_F(ColorArea, CornersAreReached) {
