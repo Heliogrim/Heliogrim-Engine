@@ -827,7 +827,13 @@ ir::ExprRef Parser::name(ref<const ir::Token> name_) {
 		named.kind = ir::ExprKind::eBuiltin;
 
 	} else {
-		error(codes::asl("unknown-name"), name_, "unknown name '" + String(text) + "'");
+		auto message = "unknown name '" + String(text) + "'";
+		if (text == "subgroup_count") {
+			error(codes::asl("unknown-name"), name_, std::move(message), "did you mean 'num_subgroups'?");
+
+		} else {
+			error(codes::asl("unknown-name"), name_, std::move(message));
+		}
 	}
 
 	// a local is never a binding use (usageOf relies on it)

@@ -64,7 +64,7 @@ export namespace hg::engine::accel::lang::ir {
 		u8 writeStages = stageAll;
 	};
 
-	inline constexpr std::array<BuiltinVariable, 21> builtinVariables {
+	inline constexpr std::array<BuiltinVariable, 25> builtinVariables {
 		// @formatter:off
 		{
 			{ "global_invocation_id", TypeKind::eVector, ScalarKind::eUInt, 3uL, stageCompute },
@@ -95,7 +95,15 @@ export namespace hg::engine::accel::lang::ir {
 				false, eNoRequirement, UniformScope::eWorkgroup },
 			{ "primitive_id", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageGeometry },
 			{ "invocation_id", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageGeometry | stageTessCtrl },
-			{ "layer", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageGeometry, true }
+			{ "layer", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageGeometry, true },
+			/* nominal size, `subgroup_count(true)` gives the running invocations */
+			{ "subgroup_size", TypeKind::eScalar, ScalarKind::eUInt, 1uL, stageCompute, false, eNoRequirement,
+				UniformScope::eWorkgroup },
+			{ "num_subgroups", TypeKind::eScalar, ScalarKind::eUInt, 1uL, stageCompute, false, eNoRequirement,
+				UniformScope::eWorkgroup },
+			{ "subgroup_id", TypeKind::eScalar, ScalarKind::eUInt, 1uL, stageCompute, false, eNoRequirement,
+				UniformScope::eSubgroup },
+			{ "subgroup_invocation_index", TypeKind::eScalar, ScalarKind::eUInt, 1uL, stageCompute }
 		}
 		// @formatter:on
 	};
@@ -242,7 +250,7 @@ export namespace hg::engine::accel::lang::ir {
 		StringView extension {};
 	};
 
-	inline constexpr std::array<SpirvBuiltin, 21> builtinVariableSpirv {
+	inline constexpr std::array<SpirvBuiltin, 25> builtinVariableSpirv {
 		{
 			{ "global_invocation_id", spv::BuiltIn::GlobalInvocationId },
 			{ "local_invocation_id", spv::BuiltIn::LocalInvocationId },
@@ -264,7 +272,11 @@ export namespace hg::engine::accel::lang::ir {
 			{ "patch_vertices", spv::BuiltIn::PatchVertices },
 			{ "primitive_id", spv::BuiltIn::PrimitiveId },
 			{ "invocation_id", spv::BuiltIn::InvocationId },
-			{ "layer", spv::BuiltIn::Layer }
+			{ "layer", spv::BuiltIn::Layer },
+			{ "subgroup_size", spv::BuiltIn::SubgroupSize, spv::Capability::GroupNonUniform },
+			{ "num_subgroups", spv::BuiltIn::NumSubgroups, spv::Capability::GroupNonUniform },
+			{ "subgroup_id", spv::BuiltIn::SubgroupId, spv::Capability::GroupNonUniform },
+			{ "subgroup_invocation_index", spv::BuiltIn::SubgroupLocalInvocationId, spv::Capability::GroupNonUniform }
 		}
 	};
 

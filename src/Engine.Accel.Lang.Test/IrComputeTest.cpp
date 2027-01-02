@@ -259,6 +259,62 @@ namespace AccelLang {
 		EXPECT_TRUE(message.contains("'barrier' needs every invocation of a group")) << message;
 	}
 
+	TEST(ComputeTest, BarrierUnderSubgroupConditionIsError) {
+		constexpr StringView source = "fn main() {\n\tif (subgroup_id == 0u) {\n\t\tbarrier();\n\t}\n}\n";
+		const auto d = firstError(source);
+		ASSERT_FALSE(d.empty());
+		EXPECT_EQ(d.code()->key, "divergent-control");
+		EXPECT_EQ(
+			d.message(),
+			"'barrier' needs every invocation of a group together but runs under a condition that is the same only within a subgroup"
+		);
+		ASSERT_EQ(d.labels().size(), 1uz);
+		EXPECT_EQ(d.labels().front().message, "this condition is the same only within a subgroup");
+		expectCovers(d.labels().front().at, source, "subgroup_id == 0u");
+	}
+
+	TEST(ComputeTest, BarrierViaCallUnderSubgroupConditionNamesTheCaller) {
+		constexpr StringView source = "fn sync() {\n\tbarrier();\n}\nfn main() {\n\tif (subgroup_id == 0u) {\n\t\tsync();\n\t}\n}\n";
+		const auto d = firstError(source);
+		ASSERT_FALSE(d.empty());
+		EXPECT_EQ(
+			d.message(),
+			"'barrier' needs every invocation of a group together but runs under a condition that is the same only within a subgroup"
+			" (via sync)"
+		);
+		ASSERT_EQ(d.labels().size(), 1uz);
+		EXPECT_EQ(d.labels().front().message, "this condition is the same only within a subgroup");
+		expectCovers(d.labels().front().at, source, "subgroup_id == 0u");
+	}
+
+	/* the callee's own lane condition is weaker than the subgroup condition around the call */
+	TEST(ComputeTest, LaneConditionInCalleeUnderSubgroupCallWins) {
+		constexpr StringView source =
+			"fn sync() {\n\tif (local_invocation_id.x == 0u) {\n\t\tbarrier();\n\t}\n}\n"
+			"fn main() {\n\tif (subgroup_id == 0u) {\n\t\tsync();\n\t}\n}\n";
+		const auto res = parse(source);
+		ASSERT_FALSE(res.has_value());
+		for (const auto& d : res.error()) {
+			EXPECT_TRUE(d.message().contains("can differ between invocations")) << d.message();
+			ASSERT_EQ(d.labels().size(), 1uz);
+			expectCovers(d.labels().front().at, source, "local_invocation_id.x == 0u");
+		}
+	}
+
+	TEST(ComputeTest, BarrierUnderSubgroupSizeIsValid) {
+		const auto res = parse("fn main() {\n\tif (subgroup_size >= 32u) {\n\t\tbarrier();\n\t}\n}\n");
+		ASSERT_TRUE(res.has_value()) << res.error().front().message();
+		EXPECT_TRUE(res->warnings.empty());
+	}
+
+	TEST(ComputeTest, BareSubgroupCountSuggestsTheVariable) {
+		const auto d = firstError("fn main() {\n\tlet n = subgroup_count;\n}\n");
+		ASSERT_FALSE(d.empty());
+		EXPECT_EQ(d.code()->key, "unknown-name");
+		ASSERT_EQ(d.notes().size(), 1uz);
+		EXPECT_EQ(d.notes().front(), "did you mean 'num_subgroups'?");
+	}
+
 	TEST(VariantKeyTest, LocalSizeChangesKey) {
 		const auto a = parseOk("@compute (local_size = [8, 8, 1])\nfn main() {}\n");
 		const auto b = parseOk("@compute (local_size = [16, 8, 1])\nfn main() {}\n");

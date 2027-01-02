@@ -2185,6 +2185,7 @@ namespace {
 		bool _recurse = false;
 		/* the divergent condition behind the statement being walked */
 		ir::SourceLoc _cause {};
+		ir::UniformScope _causeScope = ir::UniformScope::eWorkgroup;
 
 		/* source-like spelling of an index expression for the `nonuniform(...)` hint */
 		[[nodiscard]] String spell(const ir::ExprRef ref_) const {
@@ -2246,10 +2247,12 @@ namespace {
 			}
 
 			const auto tail = via.empty() ? String {} : " (via " + via + ")";
+			const auto subgroup = _causeScope == ir::UniformScope::eSubgroup;
+			const String differs = subgroup ? "is the same only within a subgroup" : "can differ between invocations";
 			auto message = "'" + e.name + (fatal ?
 					"' needs every invocation of a group together but runs" :
 					"' picks its detail level automatically") +
-				" under a condition that can differ between invocations" + tail;
+				" under a condition that " + differs + tail;
 			String note = fatal ?
 				"invocations that skip it leave the others in the group waiting forever" :
 				"the result is undefined, use 'sample_lod'";
@@ -2257,7 +2260,7 @@ namespace {
 			_diags.emplace_back(
 				(fatal ? ir::Diagnostic::error(code, std::move(message)) : ir::Diagnostic::warning(code, std::move(message))).at(
 					spanIn(_mod, e.loc)
-				).label(spanIn(_mod, _cause), "this condition can differ between invocations").note(std::move(note))
+				).label(spanIn(_mod, _cause), "this condition " + differs).note(std::move(note))
 			);
 		}
 
@@ -2294,12 +2297,17 @@ namespace {
 
 			const auto& s = _mod.stmts[ref_.index];
 			if (whole_ || not _uniformity.uniformStmt[ref_.index]) {
-				/* a whole-body visit keeps the cause of the outermost caller's call statement */
-				if (not whole_) {
+				/* a whole-body visit keeps the caller's cause unless the statement diverges further itself */
+				const auto outer = _cause;
+				const auto outerScope = _causeScope;
+				if (not whole_ || _uniformity.stmtScope[ref_.index] > _causeScope) {
 					_cause = _uniformity.divergedBy[ref_.index];
+					_causeScope = _uniformity.stmtScope[ref_.index];
 				}
 				walkExpr(s.lhs);
 				walkExpr(s.rhs);
+				_cause = outer;
+				_causeScope = outerScope;
 			}
 
 			for (const auto child : s.children) {
@@ -2372,7 +2380,9 @@ namespace {
 						ir::Diagnostic::error(codes::asl("missing-nonuniform"), message).at(where)
 						.label(
 							spanIn(_mod, _uniformity.laneSource[index.index]),
-							"'" + leafName + "' is " + laneWhat(_uniformity.laneKind[index.index]) + ", its value differs per invocation"
+							"'" + leafName + "' is " + (_uniformity.exprScope[index.index] == ir::UniformScope::eSubgroup ?
+								String { "the same only within a subgroup" } :
+								laneWhat(_uniformity.laneKind[index.index]) + ", its value differs per invocation")
 						)
 						.note(hint)
 					);

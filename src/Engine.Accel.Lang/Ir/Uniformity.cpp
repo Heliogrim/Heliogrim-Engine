@@ -180,7 +180,12 @@ namespace {
 						const auto scope = it != divergent.end() ? it->second : ir::UniformScope::eLane;
 						if (scope != ir::UniformScope::eWorkgroup) {
 							const auto isParam = params.contains(e.name);
-							leaf = { isParam ? ir::LaneSource::eParameter : ir::LaneSource::eLocal, ref_ };
+							leaf = {
+								scope == ir::UniformScope::eSubgroup ?
+									ir::LaneSource::eSubgroup :
+									isParam ? ir::LaneSource::eParameter : ir::LaneSource::eLocal,
+								ref_
+							};
 						}
 						return scope;
 					}
@@ -226,7 +231,12 @@ namespace {
 					const auto* variable = ir::findBuiltinVariable(e.name);
 					if (variable != nullptr) {
 						if (variable->scope != ir::UniformScope::eWorkgroup && variable->scope >= joined) {
-							leaf = { ir::LaneSource::eBuiltinVariable, ref_ };
+							leaf = {
+								variable->scope == ir::UniformScope::eSubgroup ?
+									ir::LaneSource::eSubgroup :
+									ir::LaneSource::eBuiltinVariable,
+								ref_
+							};
 						}
 						return std::max(joined, variable->scope);
 					}
