@@ -82,6 +82,7 @@ EventReply SearchField::invokeOnKeyDown(ref<const KeyboardEvent> event_) {
 }
 
 void SearchField::onEdited() {
+	const auto self = shared_from_this();
 	InputText::onEdited();
 	report();
 }

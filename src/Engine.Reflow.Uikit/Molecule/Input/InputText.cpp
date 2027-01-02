@@ -185,21 +185,19 @@ void InputText::updateValueAndValidity(const bool propagate_, const bool emit_) 
 		return;
 	}
 
-	const auto next = StringView { _edit.text() };
-	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
+	// A copy, and the field is held: check may change the text or drop the field
+	const auto self = shared_from_this();
+	const auto next = String { _edit.text() };
 
-	// Limits count code points, as the edit model does
-	const auto length = static_cast<String::size_type>(
-		std::ranges::count_if(next, [](const char byte_) { return (byte_ & 0xC0) != 0x80; })
-	);
-	if (length < limits.min || limits.max < length) {
+	if (check && next == shownText()) {
+		settleStatus(InputControlStatus::eValid);
+		markAsPristine();
+		return;
+	}
+
+	if (const auto reason = refusalOf(next); not reason.empty()) {
 		settleStatus(InputControlStatus::eInvalid);
-		TextEditSteps::rejectEdit(
-			*this,
-			limits.max < length ?
-			std::format("Must have at most {} characters.", limits.max) :
-			std::format("Must have at least {} characters.", limits.min)
-		);
+		TextEditSteps::rejectEdit(*this, reason);
 		return;
 	}
 
@@ -211,7 +209,7 @@ void InputText::updateValueAndValidity(const bool propagate_, const bool emit_) 
 	markAsPristine();
 
 	// Last, a listener reads the settled field and may set it mixed again
-	::hg::discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { shared_from_this() });
+	::hg::discard = _emitter.emit(ReflowEventNames::InputChangeEvent, InputChangeEvent { self });
 }
 
 Widget::listen_handle_type InputText::onInputChange(listen_fn_type<InputChangeEvent> listenFn_) {
@@ -343,10 +341,41 @@ void InputText::onEdited() {
 	}
 
 	markAsDirty();
+
+	if (check) {
+		// check may drop the field
+		const auto self = shared_from_this();
+		const auto refused = _edit.text() != shownText() && not refusalOf(String { _edit.text() }).empty();
+		settleStatus(refused ? InputControlStatus::eInvalid : InputControlStatus::eValid);
+	}
 }
 
 String InputText::shownText() const {
 	return _missing || _mixed ? String {} : String { value() };
+}
+
+String InputText::refusalOf(const StringView text_) const {
+
+	const auto& limits = getDataAttributes().valueOf<attr::InputData::limits>();
+
+	// Limits count code points, as the edit model does
+	const auto length = static_cast<String::size_type>(
+		std::ranges::count_if(text_, [](const char byte_) { return (byte_ & 0xC0) != 0x80; })
+	);
+	if (limits.max < length) {
+		return std::format("Must have at most {} characters.", limits.max);
+	}
+
+	if (length < limits.min) {
+		return std::format("Must have at least {} characters.", limits.min);
+	}
+
+	// A copy: the handler may replace itself
+	if (const auto ask = check) {
+		return ask(text_);
+	}
+
+	return {};
 }
 
 StringView InputText::emptyText() const noexcept {

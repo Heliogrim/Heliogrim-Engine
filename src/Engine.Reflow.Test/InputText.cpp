@@ -2,6 +2,7 @@
 
 /**/
 
+#include "DeathProbe.hpp"
 #include "RouterFixture.hpp"
 #include "WidgetTestKit.hpp"
 
@@ -800,6 +801,36 @@ namespace hg::test {
 		EXPECT_EQ(changes, 1);
 	}
 
+	TEST_F(InputTextMixed, MixedCheckedFieldAsksForAnyText) {
+		auto asked = 0u;
+		input->check = [&asked](const StringView) {
+			++asked;
+			return String { "Refused." };
+		};
+		input->setMixed(true);
+		listen();
+		router.focus(window, input);
+
+		text("a");
+		key(key::backspace);
+		asked = 0u;
+		key(key::enter);
+
+		EXPECT_FALSE(input->isDirty());
+		EXPECT_EQ(input->message(), "");
+		EXPECT_EQ(asked, 0u);
+		expectMixedShown();
+
+		text("abc");
+		asked = 0u;
+		key(key::enter);
+
+		EXPECT_EQ(asked, 1u);
+		EXPECT_TRUE(input->message().starts_with("Refused."));
+		EXPECT_TRUE(input->isMixed());
+		EXPECT_EQ(changes, 0);
+	}
+
 	TEST_F(InputTextMixed, MixedEmptyCommitIsNoOp) {
 		input->setMixed(true);
 		listen();
@@ -1244,6 +1275,217 @@ namespace hg::test {
 		key(::hg::engine::input::key::enter);
 
 		EXPECT_EQ(input->message(), "Must have at least 3 characters. The last valid value is used until fixed.");
+	}
+
+	TEST_F(InputText, CheckRefusesWithItsReason) {
+		focusWith("abc");
+		auto changes = 0u;
+		discard = input->onInputChange([&changes](const auto&) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		auto asked = 0u;
+		input->check = [&asked](const StringView text_) {
+			++asked;
+			return String { text_.contains('x') ? "Not a colour." : "" };
+		};
+
+		key(key::end);
+		text("x");
+		key(key::enter);
+
+		EXPECT_EQ(input->message(), "Not a colour. The last valid value (abc) is used until fixed.");
+		EXPECT_EQ(input->value(), "abc");
+		EXPECT_EQ(input->edit().text(), "abcx");
+		EXPECT_TRUE(input->isDirty());
+		EXPECT_EQ(changes, 0u);
+
+		key(key::end);
+		key(key::backspace);
+		text("d");
+		key(key::enter);
+
+		EXPECT_EQ(input->message(), "");
+		EXPECT_EQ(input->value(), "abcd");
+		EXPECT_EQ(changes, 1u);
+
+		// The length limits come first
+		input->getDataAttributes().update<attr::InputData::limits>(math::vec2_t<String::size_type> { 3uz, 8uz });
+		text("x");
+		asked = 0u;
+		key(key::enter);
+
+		EXPECT_EQ(
+			input->message(),
+			"Must have at least 3 characters. The last valid value (abcd) is used until fixed."
+		);
+		EXPECT_EQ(asked, 0u);
+	}
+
+	TEST_F(InputText, CheckMarksWhileTyping) {
+		focusWith("abc");
+		input->check = [](const StringView text_) { return String { text_.contains('x') ? "Not a colour." : "" }; };
+
+		text("x");
+		EXPECT_TRUE(input->styleStates() & InteractiveStateFlagBits::eInvalid);
+		EXPECT_EQ(input->message(), "");
+
+		key(key::backspace);
+		EXPECT_FALSE(input->styleStates() & InteractiveStateFlagBits::eInvalid);
+		EXPECT_EQ(input->value(), "abc");
+	}
+
+	TEST_F(InputText, SameCheckedTextIsNoEdit) {
+		focusWith("abc");
+		auto changes = 0u;
+		discard = input->onInputChange([&changes](const auto&) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		auto asked = 0u;
+		input->check = [&asked](const StringView) {
+			++asked;
+			return String { "Refused." };
+		};
+
+		const auto expectNoEdit = [this, &changes, &asked] {
+			EXPECT_FALSE(input->isDirty());
+			EXPECT_FALSE(input->styleStates() & InteractiveStateFlagBits::eInvalid);
+			EXPECT_EQ(input->message(), "");
+			EXPECT_EQ(changes, 0u);
+			EXPECT_EQ(asked, 0u);
+		};
+
+		text("abc");
+		key(key::enter);
+		expectNoEdit();
+
+		key(key::end);
+		text("d");
+		key(key::backspace);
+		asked = 0u;
+		router.blur(window);
+		expectNoEdit();
+
+		focusWith("");
+		text("a");
+		key(key::backspace);
+		asked = 0u;
+		key(key::enter);
+		expectNoEdit();
+
+		// Without a check the same text is an edit as before
+		input->check = nullptr;
+		router.blur(window);
+		focusWith("abc");
+		text("abc");
+		key(key::enter);
+		EXPECT_EQ(changes, 1u);
+	}
+
+	TEST_F(InputText, DropInsideTheChangeIsSafe) {
+		struct Row {
+			const char* name;
+			std::function<void(uikit::InputText&)> change;
+		};
+		const auto rows = std::array {
+			Row { "commit", [](uikit::InputText& field_) { field_.updateValueAndValidity(true, true); } },
+			Row { "typing", [](uikit::InputText& field_) {
+				discard = field_.invokeOnTextInput(TextInputEvent { String { "y" }, false });
+			} }
+		};
+
+		for (const auto& row : rows) {
+			SCOPED_TRACE(row.name);
+			input = uikit::makeInputText();
+			mount(input);
+			focusWith("abc");
+			text("x");
+
+			bool running = false;
+			bool diedInside = false;
+			auto probe = make_sptr<ReflowModule::DeathProbe>([&running] { return running; }, diedInside);
+			std::weak_ptr<Widget> dropped = input;
+
+			input->check = [this, &running, &dropped, held = ::hg::move(probe)](const StringView) {
+				auto& inside = running;
+				const auto& weak = dropped;
+				inside = true;
+				input->check = nullptr;
+				mount(c);
+				input.reset();
+				EXPECT_FALSE(weak.expired());
+				inside = false;
+				return String {};
+			};
+
+			// Without the router, which holds the path of an event itself
+			auto* const raw = input.get();
+			row.change(*raw);
+
+			EXPECT_EQ(input, nullptr);
+			EXPECT_TRUE(dropped.expired());
+			EXPECT_FALSE(diedInside);
+		}
+	}
+
+	TEST_F(InputText, ShownTextAfterARefusalIsNoEdit) {
+		focusWith("abc");
+		auto changes = 0u;
+		discard = input->onInputChange([&changes](const auto&) {
+			++changes;
+			return EventResponse::eConsumed;
+		});
+		auto asked = 0u;
+		input->check = [&asked](const StringView) {
+			++asked;
+			return String { "Refused." };
+		};
+
+		text("x");
+		key(key::enter);
+		EXPECT_NE(input->message(), "");
+
+		key(key::end);
+		key(key::backspace);
+		text("abc");
+		asked = 0u;
+		key(key::enter);
+
+		EXPECT_FALSE(input->isDirty());
+		EXPECT_FALSE(input->styleStates() & InteractiveStateFlagBits::eInvalid);
+		EXPECT_EQ(input->message(), "");
+		EXPECT_EQ(changes, 0u);
+		EXPECT_EQ(asked, 0u);
+	}
+
+	TEST_F(InputText, DropInsideTheSearchCheckIsSafe) {
+		auto field = uikit::makeSearchField("");
+		auto searched = 0u;
+		field->onSearch = [&searched](const StringView) {
+			++searched;
+		};
+		input = field;
+		mount(input);
+		router.focus(window, input);
+
+		auto* const raw = field.get();
+		std::weak_ptr<Widget> dropped = input;
+		input->check = [this](const StringView) {
+			input->check = nullptr;
+			mount(c);
+			input.reset();
+			return String {};
+		};
+		// The only holder left is `input`
+		field.reset();
+
+		// Without the router, which holds the path of an event itself
+		discard = raw->invokeOnTextInput(TextInputEvent { String { "y" }, false });
+
+		// A field that died under the check would not report
+		EXPECT_EQ(searched, 1u);
+		EXPECT_TRUE(dropped.expired());
 	}
 
 	TEST_F(InputText, PlaceholderShowsOnlyWhileEmpty) {
