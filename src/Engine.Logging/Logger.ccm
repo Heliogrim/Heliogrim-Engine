@@ -1,4 +1,7 @@
 module;
+
+#include <filesystem>
+
 export module Engine.Logging:Logger;
 
 import Engine.Common;
@@ -23,11 +26,15 @@ export namespace hg {
 
 	private:
 		sptr<void> _native;
+		std::filesystem::path _file;
 
 	public:
 		static void setup();
 
 		static void destroy();
+
+		/** The file of the file sink, empty without a logger. */
+		[[nodiscard]] static std::filesystem::path getFile();
 
 	public:
 		static void log(LogLevel level_, mref<string> msg_, bool flush_ = false);

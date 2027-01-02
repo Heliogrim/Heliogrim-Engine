@@ -1,9 +1,10 @@
-#include <filesystem>
 #include <Engine.Common/String/Utf8String.hpp>
 
 /**/
 
 #include "Commands.hpp"
+
+#include "ReadCommands.hpp"
 
 import Editor.Agent;
 import Editor.Agent.Protocol;
@@ -59,6 +60,17 @@ namespace {
 void hg::editor::agent::registerCommands(ref<CommandRegistry> registry_) {
 	registry_.add<statusCommand, &runStatus>(PermissionLevel::eRead);
 	registry_.add<helpCommand, &runHelp>(PermissionLevel::eRead, false);
+	registerFindCommand(registry_);
+	registerTreeCommand(registry_);
+	registerSelectionCommand(registry_);
+	registerDescribeCommand(registry_);
+	registerRefsFromCommand(registry_);
+	registerRefsToCommand(registry_);
+	registerValidateCommand(registry_);
+	registerProblemsCommand(registry_);
+	registerFixListCommand(registry_);
+	registerSettingsListCommand(registry_);
+	registerLogCommand(registry_);
 }
 
 /**/

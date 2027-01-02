@@ -72,6 +72,7 @@ void Logger::setup() {
 	const auto cwd = std::filesystem::current_path().append(R"(logs)").append(logfile);
 	auto fileSink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(cwd.string());
 	link.add_sink(::hg::move(fileSink));
+	staticLogger->_file = cwd;
 
 	/*
 	#if defined(_DEBUG) && defined(_MSC_VER) && defined(WIN32)
@@ -97,6 +98,10 @@ void Logger::destroy() {
 	}
 
 	staticLogger.reset();
+}
+
+std::filesystem::path Logger::getFile() {
+	return staticLogger != nullptr ? staticLogger->_file : std::filesystem::path {};
 }
 
 void Logger::log(LogLevel level_, mref<string> msg_, bool flush_) {
