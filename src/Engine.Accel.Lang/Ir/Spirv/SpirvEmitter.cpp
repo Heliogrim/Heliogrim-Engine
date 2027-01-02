@@ -60,6 +60,7 @@ namespace hg::engine::accel::lang::ir::spirv {
 		}
 		if (not failed(impl.diagnostics)) {
 			impl.bodies();
+			impl.reconvergence();
 			impl.entryPoint();
 			impl.features();
 		}
@@ -98,6 +99,11 @@ namespace hg::engine::accel::lang::ir::spirv {
 				return EmitResult { {}, std::move(impl.diagnostics) };
 			}
 		}
-		return EmitResult { std::move(words), std::move(impl.diagnostics) };
+		return EmitResult {
+			.words = std::move(words),
+			.diagnostics = std::move(impl.diagnostics),
+			.subgroupOperations = Vector<String>(impl.subgroupOperations.begin(), impl.subgroupOperations.end()),
+			.maximalReconvergence = impl.maximalReconvergence
+		};
 	}
 }

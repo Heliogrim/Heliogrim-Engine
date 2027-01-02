@@ -9,6 +9,7 @@ import Engine.Common;
 import std;
 
 import :Ir.Module;
+import :Ir.Uniformity;
 
 export namespace hg::engine::accel::lang::ir {
 	/* `stages` masks: one bit per `EntryKind` */
@@ -53,8 +54,8 @@ export namespace hg::engine::accel::lang::ir {
 		/* may be assigned (in `stages`) */
 		bool writable = false;
 		u32 requirement = eNoRequirement;
-		/* same value across all invocations of a workgroup/draw (uniform control analysis) */
-		bool uniform = false;
+		/* how far the value is the same across the invocations of a workgroup/draw (uniform control analysis) */
+		UniformScope scope = UniformScope::eLane;
 		/* per-vertex input array (`input_position[i]`); `kind`/`n` describe one element */
 		bool arrayed = false;
 		/* fixed-size array of `kind`/`n` elements (`tess_level_outer`); 0 = not an array */
@@ -63,30 +64,46 @@ export namespace hg::engine::accel::lang::ir {
 		u8 writeStages = stageAll;
 	};
 
-	inline constexpr std::array<BuiltinVariable, 21> builtinVariables {
+	inline constexpr std::array<BuiltinVariable, 25> builtinVariables {
 		// @formatter:off
 		{
 			{ "global_invocation_id", TypeKind::eVector, ScalarKind::eUInt, 3uL, stageCompute },
 			{ "local_invocation_id", TypeKind::eVector, ScalarKind::eUInt, 3uL, stageCompute },
 			{ "local_invocation_index", TypeKind::eScalar, ScalarKind::eUInt, 1uL, stageCompute },
-			{ "workgroup_id", TypeKind::eVector, ScalarKind::eUInt, 3uL, stageCompute, false, eNoRequirement, true },
-			{ "num_workgroups", TypeKind::eVector, ScalarKind::eUInt, 3uL, stageCompute, false, eNoRequirement, true },
+			{ "workgroup_id", TypeKind::eVector, ScalarKind::eUInt, 3uL, stageCompute, false, eNoRequirement,
+				UniformScope::eWorkgroup },
+			{ "num_workgroups", TypeKind::eVector, ScalarKind::eUInt, 3uL, stageCompute, false, eNoRequirement,
+				UniformScope::eWorkgroup },
 			{ "vertex_index", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageVertex },
 			{ "instance_index", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageVertex },
 			{ "position", TypeKind::eVector, ScalarKind::eFloat, 4uL, stageVertex | stageTessEval | stageGeometry, true },
 			{ "frag_depth", TypeKind::eScalar, ScalarKind::eFloat, 1uL, stageFragment, true },
 			{ "frag_coord", TypeKind::eVector, ScalarKind::eFloat, 4uL, stageFragment },
 			{ "front_facing", TypeKind::eScalar, ScalarKind::eBool, 1uL, stageFragment },
-			{ "view_index", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageGraphics, false, eRequireMultiview, false },
-			{ "input_position", TypeKind::eVector, ScalarKind::eFloat, 4uL, stageGeometry | stageTessCtrl | stageTessEval, false, eNoRequirement, false, true },
-			{ "output_position", TypeKind::eVector, ScalarKind::eFloat, 4uL, stageTessCtrl, true, eNoRequirement, false, true },
-			{ "tess_level_outer", TypeKind::eScalar, ScalarKind::eFloat, 1uL, stageTessCtrl | stageTessEval, true, eNoRequirement, false, false, 4uL, stageTessCtrl },
-			{ "tess_level_inner", TypeKind::eScalar, ScalarKind::eFloat, 1uL, stageTessCtrl | stageTessEval, true, eNoRequirement, false, false, 2uL, stageTessCtrl },
+			{ "view_index", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageGraphics, false, eRequireMultiview,
+				UniformScope::eLane },
+			{ "input_position", TypeKind::eVector, ScalarKind::eFloat, 4uL, stageGeometry | stageTessCtrl | stageTessEval,
+				false, eNoRequirement, UniformScope::eLane, true },
+			{ "output_position", TypeKind::eVector, ScalarKind::eFloat, 4uL, stageTessCtrl, true, eNoRequirement,
+				UniformScope::eLane, true },
+			{ "tess_level_outer", TypeKind::eScalar, ScalarKind::eFloat, 1uL, stageTessCtrl | stageTessEval,
+				true, eNoRequirement, UniformScope::eLane, false, 4uL, stageTessCtrl },
+			{ "tess_level_inner", TypeKind::eScalar, ScalarKind::eFloat, 1uL, stageTessCtrl | stageTessEval,
+				true, eNoRequirement, UniformScope::eLane, false, 2uL, stageTessCtrl },
 			{ "tess_coord", TypeKind::eVector, ScalarKind::eFloat, 3uL, stageTessEval },
-			{ "patch_vertices", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageTessCtrl | stageTessEval, false, eNoRequirement, true },
+			{ "patch_vertices", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageTessCtrl | stageTessEval,
+				false, eNoRequirement, UniformScope::eWorkgroup },
 			{ "primitive_id", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageGeometry },
 			{ "invocation_id", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageGeometry | stageTessCtrl },
-			{ "layer", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageGeometry, true }
+			{ "layer", TypeKind::eScalar, ScalarKind::eInt, 1uL, stageGeometry, true },
+			/* nominal size, `subgroup_count(true)` gives the running invocations */
+			{ "subgroup_size", TypeKind::eScalar, ScalarKind::eUInt, 1uL, stageCompute, false, eNoRequirement,
+				UniformScope::eWorkgroup },
+			{ "num_subgroups", TypeKind::eScalar, ScalarKind::eUInt, 1uL, stageCompute, false, eNoRequirement,
+				UniformScope::eWorkgroup },
+			{ "subgroup_id", TypeKind::eScalar, ScalarKind::eUInt, 1uL, stageCompute, false, eNoRequirement,
+				UniformScope::eSubgroup },
+			{ "subgroup_invocation_index", TypeKind::eScalar, ScalarKind::eUInt, 1uL, stageCompute }
 		}
 		// @formatter:on
 	};
@@ -216,7 +233,49 @@ export namespace hg::engine::accel::lang::ir {
 		{ "atomic_exchange", "u32(&u32,u32)" },
 		{ "atomic_exchange", "s32(&s32,s32)" },
 		{ "atomic_comp_swap", "u32(&u32,u32,u32)" },
-		{ "atomic_comp_swap", "s32(&s32,s32,s32)" }
+		{ "atomic_comp_swap", "s32(&s32,s32,s32)" },
+
+		{ "subgroup_elect", "bool()", stageCompute },
+		{ "subgroup_any", "bool(bool)", stageCompute },
+		{ "subgroup_all", "bool(bool)", stageCompute },
+		{ "subgroup_ballot", "u32vec4(bool)", stageCompute },
+		{ "subgroup_broadcast_first", "genF(genF)", stageCompute },
+		{ "subgroup_broadcast_first", "genI(genI)", stageCompute },
+		{ "subgroup_broadcast_first", "genU(genU)", stageCompute },
+		{ "subgroup_broadcast_first", "genB(genB)", stageCompute },
+		{ "subgroup_count", "u32(bool)", stageCompute },
+		{ "subgroup_count", "u32(u32vec4)", stageCompute },
+		{ "subgroup_inclusive_count", "u32(bool)", stageCompute },
+		{ "subgroup_inclusive_count", "u32(u32vec4)", stageCompute },
+		{ "subgroup_exclusive_count", "u32(bool)", stageCompute },
+		{ "subgroup_exclusive_count", "u32(u32vec4)", stageCompute },
+		{ "subgroup_add", "genF(genF)", stageCompute },
+		{ "subgroup_add", "genI(genI)", stageCompute },
+		{ "subgroup_add", "genU(genU)", stageCompute },
+		{ "subgroup_min", "genF(genF)", stageCompute },
+		{ "subgroup_min", "genI(genI)", stageCompute },
+		{ "subgroup_min", "genU(genU)", stageCompute },
+		{ "subgroup_max", "genF(genF)", stageCompute },
+		{ "subgroup_max", "genI(genI)", stageCompute },
+		{ "subgroup_max", "genU(genU)", stageCompute },
+		{ "subgroup_inclusive_add", "genF(genF)", stageCompute },
+		{ "subgroup_inclusive_add", "genI(genI)", stageCompute },
+		{ "subgroup_inclusive_add", "genU(genU)", stageCompute },
+		{ "subgroup_inclusive_min", "genF(genF)", stageCompute },
+		{ "subgroup_inclusive_min", "genI(genI)", stageCompute },
+		{ "subgroup_inclusive_min", "genU(genU)", stageCompute },
+		{ "subgroup_inclusive_max", "genF(genF)", stageCompute },
+		{ "subgroup_inclusive_max", "genI(genI)", stageCompute },
+		{ "subgroup_inclusive_max", "genU(genU)", stageCompute },
+		{ "subgroup_exclusive_add", "genF(genF)", stageCompute },
+		{ "subgroup_exclusive_add", "genI(genI)", stageCompute },
+		{ "subgroup_exclusive_add", "genU(genU)", stageCompute },
+		{ "subgroup_exclusive_min", "genF(genF)", stageCompute },
+		{ "subgroup_exclusive_min", "genI(genI)", stageCompute },
+		{ "subgroup_exclusive_min", "genU(genU)", stageCompute },
+		{ "subgroup_exclusive_max", "genF(genF)", stageCompute },
+		{ "subgroup_exclusive_max", "genI(genI)", stageCompute },
+		{ "subgroup_exclusive_max", "genU(genU)", stageCompute }
 	};
 
 	[[nodiscard]] constexpr const BuiltinFunction* findBuiltinFunction(StringView name_) noexcept {
@@ -233,7 +292,7 @@ export namespace hg::engine::accel::lang::ir {
 		StringView extension {};
 	};
 
-	inline constexpr std::array<SpirvBuiltin, 21> builtinVariableSpirv {
+	inline constexpr std::array<SpirvBuiltin, 25> builtinVariableSpirv {
 		{
 			{ "global_invocation_id", spv::BuiltIn::GlobalInvocationId },
 			{ "local_invocation_id", spv::BuiltIn::LocalInvocationId },
@@ -255,7 +314,11 @@ export namespace hg::engine::accel::lang::ir {
 			{ "patch_vertices", spv::BuiltIn::PatchVertices },
 			{ "primitive_id", spv::BuiltIn::PrimitiveId },
 			{ "invocation_id", spv::BuiltIn::InvocationId },
-			{ "layer", spv::BuiltIn::Layer }
+			{ "layer", spv::BuiltIn::Layer },
+			{ "subgroup_size", spv::BuiltIn::SubgroupSize, spv::Capability::GroupNonUniform },
+			{ "num_subgroups", spv::BuiltIn::NumSubgroups, spv::Capability::GroupNonUniform },
+			{ "subgroup_id", spv::BuiltIn::SubgroupId, spv::Capability::GroupNonUniform },
+			{ "subgroup_invocation_index", spv::BuiltIn::SubgroupLocalInvocationId, spv::Capability::GroupNonUniform }
 		}
 	};
 
@@ -267,7 +330,9 @@ export namespace hg::engine::accel::lang::ir {
 		/* one core instruction, `code` = spv::Op */
 		eCore,
 		/* instruction sequence picked by the emitter, `code` = BuiltinLowering */
-		eLower
+		eLower,
+		/* subgroup instruction, `code` = spv::Op, `group` unless the instruction has none */
+		eSubgroup
 	};
 
 	enum class BuiltinLowering : u32 {
@@ -287,6 +352,7 @@ export namespace hg::engine::accel::lang::ir {
 		u32 code;
 		spv::Capability capability = spv::Capability::Shader;
 		StringView extension {};
+		spv::GroupOperation group = spv::GroupOperation::Max;
 	};
 
 	struct BuiltinSpirv {
@@ -309,6 +375,12 @@ export namespace hg::engine::accel::lang::ir {
 
 		[[nodiscard]] constexpr SpirvForm lower(BuiltinLowering tag_, spv::Capability capability_ = spv::Capability::Shader) noexcept {
 			return { SpirvFormKind::eLower, static_cast<u32>(tag_), capability_ };
+		}
+
+		[[nodiscard]] constexpr SpirvForm subgroup(
+			const spv::Op op_, const spv::Capability capability_, const spv::GroupOperation group_ = spv::GroupOperation::Max
+		) noexcept {
+			return { SpirvFormKind::eSubgroup, static_cast<u32>(op_), capability_, {}, group_ };
 		}
 	}
 
@@ -411,8 +483,302 @@ export namespace hg::engine::accel::lang::ir {
 		{ "atomic_exchange", spirv_form::core(spv::Op::OpAtomicExchange) },
 		{ "atomic_exchange", spirv_form::core(spv::Op::OpAtomicExchange) },
 		{ "atomic_comp_swap", spirv_form::core(spv::Op::OpAtomicCompareExchange) },
-		{ "atomic_comp_swap", spirv_form::core(spv::Op::OpAtomicCompareExchange) }
+		{ "atomic_comp_swap", spirv_form::core(spv::Op::OpAtomicCompareExchange) },
+
+		{ "subgroup_elect", spirv_form::subgroup(spv::Op::OpGroupNonUniformElect, spv::Capability::GroupNonUniform) },
+		{ "subgroup_any", spirv_form::subgroup(spv::Op::OpGroupNonUniformAny, spv::Capability::GroupNonUniformVote) },
+		{ "subgroup_all", spirv_form::subgroup(spv::Op::OpGroupNonUniformAll, spv::Capability::GroupNonUniformVote) },
+		{
+			"subgroup_ballot",
+			spirv_form::subgroup(spv::Op::OpGroupNonUniformBallot, spv::Capability::GroupNonUniformBallot)
+		},
+		{
+			"subgroup_broadcast_first",
+			spirv_form::subgroup(spv::Op::OpGroupNonUniformBroadcastFirst, spv::Capability::GroupNonUniformBallot)
+		},
+		{
+			"subgroup_broadcast_first",
+			spirv_form::subgroup(spv::Op::OpGroupNonUniformBroadcastFirst, spv::Capability::GroupNonUniformBallot)
+		},
+		{
+			"subgroup_broadcast_first",
+			spirv_form::subgroup(spv::Op::OpGroupNonUniformBroadcastFirst, spv::Capability::GroupNonUniformBallot)
+		},
+		{
+			"subgroup_broadcast_first",
+			spirv_form::subgroup(spv::Op::OpGroupNonUniformBroadcastFirst, spv::Capability::GroupNonUniformBallot)
+		},
+		{
+			"subgroup_count",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformBallotBitCount,
+				spv::Capability::GroupNonUniformBallot,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_count",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformBallotBitCount,
+				spv::Capability::GroupNonUniformBallot,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_inclusive_count",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformBallotBitCount,
+				spv::Capability::GroupNonUniformBallot,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_count",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformBallotBitCount,
+				spv::Capability::GroupNonUniformBallot,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_count",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformBallotBitCount,
+				spv::Capability::GroupNonUniformBallot,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_count",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformBallotBitCount,
+				spv::Capability::GroupNonUniformBallot,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformIAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformIAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformSMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformUMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformSMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformUMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::Reduce
+			)
+		},
+		{
+			"subgroup_inclusive_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformIAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformIAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformSMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformUMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformSMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_inclusive_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformUMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::InclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformIAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_add",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformIAdd,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformSMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_min",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformUMin,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformFMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformSMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		},
+		{
+			"subgroup_exclusive_max",
+			spirv_form::subgroup(
+				spv::Op::OpGroupNonUniformUMax,
+				spv::Capability::GroupNonUniformArithmetic,
+				spv::GroupOperation::ExclusiveScan
+			)
+		}
 	};
+
+	/* null for a name without a SPIR-V form */
+	[[nodiscard]] constexpr const SpirvForm* findBuiltinSpirvForm(const StringView name_) noexcept {
+		const auto it = std::ranges::find(builtinFunctionSpirv, name_, &BuiltinSpirv::name);
+		return it == std::end(builtinFunctionSpirv) ? nullptr : &it->form;
+	}
 
 	static_assert(std::size(builtinFunctionSpirv) == std::size(builtinFunctions));
 	static_assert(

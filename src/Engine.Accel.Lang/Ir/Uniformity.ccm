@@ -19,8 +19,12 @@ export namespace hg::engine::accel::lang::ir {
 		eStorageRead,
 		eLocal,
 		eWorkgroup,
-		eResource
+		eResource,
+		eSubgroup
 	};
+
+	/* how far a value is known to be the same, strongest first; joining two scopes takes the larger */
+	enum class UniformScope : u8 { eWorkgroup, eSubgroup, eLane };
 
 	struct Uniformity {
 		/* by StmtRef: false when the statement may run under lane-dependent control */
@@ -37,6 +41,10 @@ export namespace hg::engine::accel::lang::ir {
 		Vector<LaneSource> laneKind;
 		/* by ExprRef: that leaf's expression, for its name */
 		Vector<ExprRef> laneLeaf;
+		/* by StmtRef: scope of the control around the statement; `uniformStmt[i]` == (`stmtScope[i]` == eWorkgroup) */
+		Vector<UniformScope> stmtScope;
+		/* by ExprRef: scope of the value; `uniformExpr[i]` == (`exprScope[i]` == eWorkgroup) */
+		Vector<UniformScope> exprScope;
 	};
 
 	/* whole source range of an expression: its head token widened over its operands */

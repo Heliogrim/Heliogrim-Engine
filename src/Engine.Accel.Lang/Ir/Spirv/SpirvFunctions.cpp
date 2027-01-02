@@ -472,6 +472,24 @@ namespace hg::engine::accel::lang::ir::spirv {
 
 				return op(code_, type(e.type), args(code_ == spv::Op::OpFMod));
 			}
+			case SpirvFormKind::eSubgroup: {
+				subgroupOperations.emplace(e.name);
+				const auto code_ = static_cast<spv::Op>(form.code);
+				const auto subgroup = u32Constant(w32(spv::Scope::Subgroup));
+				auto ops = Ops { subgroup };
+				if (form.group != spv::GroupOperation::Max) {
+					ops.emplace_back(w32(form.group));
+				}
+
+				for (auto v : args(false)) {
+					/* the bit count reads a ballot mask */
+					if (code_ == spv::Op::OpGroupNonUniformBallotBitCount && operandDesc(0uL).scalar == ScalarKind::eBool) {
+						v = op(spv::Op::OpGroupNonUniformBallot, shaped(ScalarKind::eUInt, 32uL, 4uL), Ops { subgroup, v });
+					}
+					ops.emplace_back(v);
+				}
+				return op(code_, type(e.type), std::move(ops));
+			}
 			case SpirvFormKind::eLower: {
 				break;
 			}

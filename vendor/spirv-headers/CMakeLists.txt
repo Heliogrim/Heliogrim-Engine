@@ -16,7 +16,7 @@ function(library_spirv_headers_init)
 	CachedFetchContent_Declare(
 			libspirv-headers
 			GIT_REPOSITORY https://github.com/KhronosGroup/SPIRV-Headers.git
-			GIT_TAG vulkan-sdk-1.4.321.0
+			GIT_TAG vulkan-sdk-1.4.335.0
 			GIT_SHALLOW ON
 			GIT_PROGRESS ON
 			SOURCE_DIR "${vendor_src_path}"

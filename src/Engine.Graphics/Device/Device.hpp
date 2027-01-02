@@ -43,6 +43,18 @@ namespace hg::engine::graphics {
 		ref<const vk::PhysicalDeviceLimits> limits_
 	);
 
+	/** The subgroup operations a compute stage may use; the basic ones are guaranteed by Vulkan. */
+	struct SubgroupSupport {
+		bool compute = false;
+		bool vote = false;
+		bool ballot = false;
+		bool arithmetic = false;
+		bool maximalReconvergence = false;
+	};
+
+	/** The support the properties report; reconvergence is a feature and stays false. */
+	[[nodiscard]] SubgroupSupport subgroupSupportOf(ref<const vk::PhysicalDeviceVulkan11Properties> v11_) noexcept;
+
 	class Device final :
 		public std::enable_shared_from_this<Device> {
 	public:
@@ -110,6 +122,9 @@ namespace hg::engine::graphics {
 
 		/** Cached once at setup. */
 		[[nodiscard]] ref<const vk::PhysicalDeviceLimits> limits() const noexcept;
+
+		/** Cached once at setup. */
+		[[nodiscard]] ref<const SubgroupSupport> subgroupSupport() const noexcept;
 
 	private:
 		uptr<memory::GlobalPooledAllocator> _alloc;
@@ -197,6 +212,7 @@ namespace hg::engine::graphics {
 		u64 _maxBufferSize = 0uLL;
 		/* heap-held: Device.hpp only sees forward declarations of vk:: structs */
 		uptr<vk::PhysicalDeviceLimits> _limits;
+		SubgroupSupport _subgroupSupport {};
 
 	private:
 		/**

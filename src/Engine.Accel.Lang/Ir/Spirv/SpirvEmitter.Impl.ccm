@@ -117,6 +117,8 @@ namespace hg::engine::accel::lang::ir::spirv {
 		/* OpString id per `Module::sources` entry (Tier::eDev on) */
 		Vector<u32> debugFiles {};
 		std::set<String> extensions {};
+		std::set<String> subgroupOperations {}; // NOLINT(ordered-container): reported sorted
+		bool maximalReconvergence = false;
 		/* builtin variables declared so far, by source name */
 		std::map<String, Place> builtinVars {};
 
@@ -177,6 +179,9 @@ namespace hg::engine::accel::lang::ir::spirv {
 
 		/* SpirvFunctions.cpp: bodies of every reached function */
 		void bodies();
+
+		/* SpirvSubgroups.cpp: whether invocations of one subgroup can part ways in a reached function */
+		void reconvergence();
 
 		/* SpirvFeatures.cpp: capabilities and execution modes implied by the emitted module; diagnoses what is outside the profile */
 		void features();

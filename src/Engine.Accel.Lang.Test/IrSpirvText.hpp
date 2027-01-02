@@ -17,10 +17,15 @@ namespace AccelLang {
 		hg::engine::accel::lang::ir::Diagnostics diagnostics;
 		/* disassembly of the validated module; empty when there are diagnostics */
 		hg::String text;
+		/* what the emitter returned beside its diagnostics; empty when it did not get that far */
+		hg::engine::accel::lang::ir::spirv::EmitResult result {};
 	};
 
-	/* lowers references, lays out and emits at the Dev tier (which validates); a parsed module goes in */
-	[[nodiscard]] inline SpirvText spirvOf(hg::ref<const hg::engine::accel::lang::ir::Module> parsed_) {
+	/* lowers references, lays out and emits at `tier_`; a parsed module goes in */
+	[[nodiscard]] inline SpirvText spirvAt(
+		hg::ref<const hg::engine::accel::lang::ir::Module> parsed_,
+		const hg::engine::accel::lang::ir::Tier tier_
+	) {
 		using namespace hg::engine::accel::lang::ir;
 		auto lowered = lowerReferences(parsed_);
 		if (not lowered.has_value()) {
@@ -29,7 +34,7 @@ namespace AccelLang {
 
 		auto layout = assignLayout(computeInterface(*lowered), lowered->types, {});
 		layout.specConstants = assignSpecConstants(lowered->constants);
-		auto res = spirv::emit(*lowered, layout, Tier::eDev);
+		auto res = spirv::emit(*lowered, layout, tier_);
 		if (not res.diagnostics.empty()) {
 			return SpirvText { std::move(res.diagnostics), {} };
 		}
@@ -37,7 +42,12 @@ namespace AccelLang {
 		spvtools::SpirvTools tools { SPV_ENV_VULKAN_1_3 };
 		std::string text {};
 		EXPECT_TRUE(tools.Disassemble(res.words, &text, SPV_BINARY_TO_TEXT_OPTION_NO_HEADER | SPV_BINARY_TO_TEXT_OPTION_FRIENDLY_NAMES));
-		return SpirvText { {}, hg::String { text } };
+		return SpirvText { {}, hg::String { text }, std::move(res) };
+	}
+
+	/* emits at the Dev tier (which validates) */
+	[[nodiscard]] inline SpirvText spirvOf(hg::ref<const hg::engine::accel::lang::ir::Module> parsed_) {
+		return spirvAt(parsed_, hg::engine::accel::lang::ir::Tier::eDev);
 	}
 
 	/* disassembly of a module that must emit cleanly */
@@ -85,6 +95,15 @@ namespace AccelLang {
 
 		const auto begin = text_.rfind('\n', at) + 1uz;
 		return text_.substr(begin, at - begin);
+	}
+
+	/* matches of `needle_` that do not overlap */
+	[[nodiscard]] inline std::size_t countOf(const hg::StringView text_, const hg::StringView needle_) {
+		auto count = std::size_t {};
+		for (auto at = text_.find(needle_); at != hg::StringView::npos; at = text_.find(needle_, at + needle_.size())) {
+			++count;
+		}
+		return count;
 	}
 
 	/* every member value of `structReturnSource` flows from uv through the returned struct into color */

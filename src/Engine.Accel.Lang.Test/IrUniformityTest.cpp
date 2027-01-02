@@ -72,6 +72,16 @@ namespace AccelLang {
 			"@input (mode = forward, id = \"material\") u32 material;\n"
 			"const C: u32 = 2u;\n@spec (id = \"s\") const S: u32 = 1u;\n";
 
+		constexpr auto subgroupHead =
+			"@input (mode = bind, id = \"p\", class = push) block p { f32 x; };\n"
+			"fn a() {}\n";
+
+		/* scope and cause of the call to `a` in a compute `main` with `body_` */
+		void expectScopeOfCall(const StringView body_, const UniformScope scope_, const StringView cause_);
+
+		/* the only diagnostic of `textures[index_]` is missing-nonuniform, its label covers `leaf_` inside the index */
+		void expectIndexLabel(const StringView index_, const StringView pre_, const StringView leaf_, const StringView message_);
+
 		[[nodiscard]] String sampled(const StringView index_, const StringView pre_ = "") {
 			return String { desc } + "fn main() {\n" + String { pre_ } + "\tlet c = sample(textures[" + String { index_ } +
 				"], smp, f32vec2(0.5, 0.5));\n}\n";
@@ -390,6 +400,91 @@ namespace AccelLang {
 		EXPECT_EQ(keyOfFirst(diagsOf(sampled("u32(fwidth(p.x))"))), "missing-nonuniform");
 	}
 
+	TEST(UniformityTest, ScopesMirrorTheUniformFlags) {
+		const auto m = parseOk(
+			"fn a() {}\nfn b() {}\nfn main() {\n"
+			"\tif (workgroup_id.x == 0u) { a(); }\n\tif (local_invocation_id.x == 0u) { b(); }\n}\n",
+			EntryKind::eCompute
+		);
+		const auto u = analyzeUniformity(m);
+		ASSERT_EQ(u.stmtScope.size(), m.stmts.size());
+		ASSERT_EQ(u.exprScope.size(), m.exprs.size());
+		auto calls = 0uz;
+		for (auto i = 0uz; i < m.stmts.size(); ++i) {
+			EXPECT_EQ(u.uniformStmt[i], u.stmtScope[i] == UniformScope::eWorkgroup) << i;
+
+			const auto& s = m.stmts[i];
+			if (s.kind == StmtKind::eExpr) {
+				const auto expected = m.exprs[s.lhs.index].name == "a" ? UniformScope::eWorkgroup : UniformScope::eLane;
+				EXPECT_EQ(u.stmtScope[i], expected) << m.exprs[s.lhs.index].name;
+				++calls;
+			}
+		}
+		EXPECT_EQ(calls, 2uz);
+		for (auto i = 0uz; i < m.exprs.size(); ++i) {
+			EXPECT_EQ(u.uniformExpr[i], u.exprScope[i] == UniformScope::eWorkgroup) << i;
+		}
+	}
+
+	/* a user function may write anything into a `&mut` argument */
+	TEST(UniformityTest, MutArgumentOfUserCallIsLaneDependent) {
+		const String helpers =
+			"struct S { u32 a; }\n"
+			"fn write(x: &mut u32) { x = local_invocation_index; }\n"
+			"fn read(x: &u32) {}\n";
+		const auto keyOf = [&helpers](const StringView body_) {
+			const auto source = helpers + String { body_ };
+			return keyOfFirst(diagsOf(source, EntryKind::eCompute));
+		};
+		constexpr auto use = "if (x > 0u) { barrier(); } }\n";
+
+		EXPECT_EQ(keyOf(String { "fn main() { let x = 0u; write(x); " } + use), "divergent-control");
+		EXPECT_EQ(keyOf(String { "fn main() { let x = 0u; let r = &mut x; write(r); " } + use), "divergent-control");
+		EXPECT_EQ(keyOf("fn main() { let s = S(0u); write(s.a); if (s.a > 0u) { barrier(); } }\n"), "divergent-control");
+		EXPECT_EQ(keyOf("fn main() { u32[2] a; write(a[1]); if (a[0] > 0u) { barrier(); } }\n"), "divergent-control");
+		EXPECT_EQ(
+			keyOf(String { "fn pass(x: &mut u32) { write(x); " } + use + "fn main() {}\n"),
+			"divergent-control"
+		);
+		EXPECT_EQ(keyOf(String { "fn main() { let x = 0u; read(x); " } + use), "");
+		EXPECT_EQ(
+			keyOf(String { "fn main() { let x = 0u; let r = &mut x; let q = &mut r; write(q); " } + use),
+			"divergent-control"
+		);
+		/* the use stands before the call in the loop body */
+		EXPECT_EQ(
+			keyOf(
+				"fn main() { let x = 0u; let i = 0u; while (i < 2u) { "
+				"if (x > 0u) { barrier(); } write(x); i = i + 1u; } }\n"
+			),
+			"divergent-control"
+		);
+		/* an inner alias of the same name must not hide the outer one */
+		constexpr auto shadowed = "fn main() { let x = 0u; let y = 0u; let r = &mut x; { let r = &mut y; } ";
+		EXPECT_EQ(keyOf(String { shadowed } + "write(r); " + use), "divergent-control");
+		EXPECT_EQ(keyOf(String { shadowed } + "r = local_invocation_index; " + use), "divergent-control");
+		EXPECT_EQ(
+			keyOf(
+				"fn main() { let y = 0u; { let r = &mut y; } let r = 0u; let q = &mut r; q = local_invocation_index; "
+				"if (r > 0u) { barrier(); } }\n"
+			),
+			"divergent-control"
+		);
+		/* a lane-dependent index decides which element is written, directly or through a reference */
+		EXPECT_EQ(
+			keyOf("fn main() { u32[2] a; a[local_invocation_index & 1u] = 1u; if (a[0] > 0u) { barrier(); } }\n"),
+			"divergent-control"
+		);
+		EXPECT_EQ(
+			keyOf(
+				"fn main() { u32[2] a; let r = &mut a[local_invocation_index & 1u]; r = 1u; "
+				"if (a[0] > 0u) { barrier(); } }\n"
+			),
+			"divergent-control"
+		);
+		EXPECT_EQ(keyOf("fn main() { u32[2] a; a[1] = 1u; if (a[0] > 0u) { barrier(); } }\n"), "");
+	}
+
 	/* multiview gives no dynamic-uniformity guarantee within an invocation group */
 	TEST(UniformityTest, ViewIndexIndexIsLaneDependent) {
 		EXPECT_EQ(keyOfFirst(diagsOf(sampled("u32(view_index)"))), "missing-nonuniform");
@@ -417,5 +512,184 @@ namespace AccelLang {
 		const auto out = exprRange(m, ExprRef { static_cast<u32>(m.exprs.size()) }, fallback);
 		EXPECT_EQ(out.offset, 7uL);
 		EXPECT_EQ(out.length, 3uL);
+	}
+
+	TEST(UniformityTest, SubgroupValueKeepsItsScope) {
+		expectScopeOfCall(
+			"let s = 0u;\nif (subgroup_id == 1u) { s = 1u; }\nif (s == 1u) { a(); }\n",
+			UniformScope::eSubgroup,
+			""
+		);
+	}
+
+	TEST(UniformityTest, LaneBreakAfterSubgroupBreakWins) {
+		expectScopeOfCall(
+			"while (p.x > 0.0) {\na();\nif (subgroup_id == 0u) { break; }\n"
+			"if (local_invocation_id.x == 0u) { break; }\n}\n",
+			UniformScope::eLane,
+			"local_invocation_id.x == 0u"
+		);
+	}
+
+	TEST(UniformityTest, SubgroupBreakStaysSubgroup) {
+		expectScopeOfCall(
+			"while (p.x > 0.0) {\na();\nif (subgroup_id == 0u) { break; }\n}\n",
+			UniformScope::eSubgroup,
+			"subgroup_id == 0u"
+		);
+	}
+
+	TEST(UniformityTest, LaneInsideSubgroupNamesTheLaneCondition) {
+		expectScopeOfCall(
+			"if (subgroup_id == 0u) {\nif (local_invocation_id.x == 0u) { a(); }\n}\n",
+			UniformScope::eLane,
+			"local_invocation_id.x == 0u"
+		);
+	}
+
+	TEST(UniformityTest, SubgroupLocalReadIsASubgroupLeaf) {
+		const auto m = parseOk("fn main() {\n\tlet s = subgroup_id;\n\tlet t = s;\n}\n", EntryKind::eCompute);
+		const auto u = analyzeUniformity(m);
+		auto reads = 0uz;
+		for (auto i = 0uz; i < m.exprs.size(); ++i) {
+			if (m.exprs[i].kind == ExprKind::eNameRef && m.exprs[i].name == "s") {
+				EXPECT_EQ(u.laneKind[i], LaneSource::eSubgroup);
+				++reads;
+			}
+		}
+		EXPECT_EQ(reads, 1uz);
+	}
+
+	TEST(UniformityTest, SubgroupIndexNeedsNonuniform) {
+		expectIndexLabel("subgroup_id", "", "subgroup_id", "'subgroup_id' is the same only within a subgroup");
+	}
+
+	TEST(UniformityTest, SubgroupLocalIndexNamesTheSubgroup) {
+		expectIndexLabel("s", "\tlet s = subgroup_id;\n", "s", "'s' is the same only within a subgroup");
+	}
+
+	TEST(UniformityTest, LocalWithSubgroupAndLaneValueIsLaneDependent) {
+		expectIndexLabel(
+			"s",
+			"\tlet s = subgroup_id;\n\ts = local_invocation_index;\n",
+			"s",
+			"'s' is a local that holds a per-invocation value, its value differs per invocation"
+		);
+	}
+
+	TEST(UniformityTest, LaneOperandBesideSubgroupOperandIsNamed) {
+		expectIndexLabel(
+			"subgroup_id + local_invocation_index",
+			"",
+			"local_invocation_index",
+			"'local_invocation_index' is a builtin variable, its value differs per invocation"
+		);
+	}
+
+	TEST(UniformityTest, SubgroupCallIsNamedAsTheCause) {
+		constexpr auto call = StringView { "subgroup_count(local_invocation_index > 3u)" };
+		expectIndexLabel(call, "", "subgroup_count", "'subgroup_count' is the same only within a subgroup");
+	}
+
+	TEST(UniformityTest, LaneMaskOfSubgroupCountIsNamed) {
+		expectIndexLabel(
+			"subgroup_count(u32vec4(local_invocation_index, 0u, 0u, 0u))",
+			"",
+			"local_invocation_index",
+			"'local_invocation_index' is a builtin variable, its value differs per invocation"
+		);
+	}
+
+	TEST(UniformityTest, SubgroupResultScopes) {
+		constexpr std::pair<StringView, UniformScope> calls[] {
+			{ "subgroup_any(local_invocation_index > 3u)", UniformScope::eSubgroup },
+			{ "subgroup_all(local_invocation_index > 3u)", UniformScope::eSubgroup },
+			{ "subgroup_ballot(local_invocation_index > 3u)", UniformScope::eSubgroup },
+			{ "subgroup_count(local_invocation_index > 3u)", UniformScope::eSubgroup },
+			{ "subgroup_broadcast_first(local_invocation_index)", UniformScope::eSubgroup },
+			{ "subgroup_any(p.k > 0u)", UniformScope::eWorkgroup },
+			{ "subgroup_all(p.k > 0u)", UniformScope::eWorkgroup },
+			{ "subgroup_broadcast_first(p.k)", UniformScope::eWorkgroup },
+			{ "subgroup_ballot(p.k > 0u)", UniformScope::eSubgroup },
+			{ "subgroup_count(p.k > 0u)", UniformScope::eSubgroup },
+			{ "subgroup_elect()", UniformScope::eLane },
+			{ "subgroup_inclusive_count(p.k > 0u)", UniformScope::eLane },
+			{ "subgroup_exclusive_count(p.k > 0u)", UniformScope::eLane },
+			{ "subgroup_count(subgroup_ballot(local_invocation_index > 3u))", UniformScope::eSubgroup },
+			{ "subgroup_count(u32vec4(1u << (local_invocation_index & 31u), 0u, 0u, 0u))", UniformScope::eLane },
+			{ "subgroup_add(p.k)", UniformScope::eSubgroup },
+			{ "subgroup_min(p.k)", UniformScope::eWorkgroup },
+			{ "subgroup_max(p.k)", UniformScope::eWorkgroup },
+			{ "subgroup_min(s32(p.k))", UniformScope::eWorkgroup },
+			{ "subgroup_max(s32(p.k))", UniformScope::eWorkgroup },
+			{ "subgroup_min(s32vec2(s32(p.k)))", UniformScope::eWorkgroup },
+			{ "subgroup_max(s32vec2(s32(p.k)))", UniformScope::eWorkgroup },
+			{ "subgroup_min(p.x)", UniformScope::eSubgroup },
+			{ "subgroup_max(local_invocation_index)", UniformScope::eSubgroup },
+			{ "subgroup_inclusive_add(p.k)", UniformScope::eLane },
+			{ "subgroup_inclusive_min(p.k)", UniformScope::eLane },
+			{ "subgroup_exclusive_add(p.k)", UniformScope::eLane },
+			{ "subgroup_exclusive_max(p.k)", UniformScope::eLane }
+		};
+		for (const auto& [call, scope] : calls) {
+			const auto source = String { desc } + "fn main() {\n\tlet r = " + String { call } + ";\n}\n";
+			const auto m = parseOk(source, EntryKind::eCompute);
+			const auto u = analyzeUniformity(m);
+			const auto name = call.substr(0uz, call.find('('));
+			const auto it = std::ranges::find_if(m.exprs, [&](ref<const Expr> e_) { return e_.name == name; });
+			ASSERT_NE(it, m.exprs.end()) << source;
+			EXPECT_EQ(u.exprScope[static_cast<size_t>(it - m.exprs.begin())], scope) << source;
+		}
+	}
+
+	TEST(UniformityTest, BarrierUnderVoteIsError) {
+		const auto source = [](const StringView condition_) {
+			return String { desc } + "fn main() {\n\tif (" + String { condition_ } + ") { barrier(); }\n}\n";
+		};
+
+		const auto diags = diagsOf(source("subgroup_any(local_invocation_index > 3u)"), EntryKind::eCompute);
+		ASSERT_EQ(diags.size(), 1uz);
+		EXPECT_EQ(keyOfFirst(diags), "divergent-control");
+		EXPECT_TRUE(diags.front().message().ends_with("under a condition that is the same only within a subgroup"))
+			<< diags.front().message();
+		EXPECT_TRUE(diagsOf(source("subgroup_any(p.k > 0u)"), EntryKind::eCompute).empty());
+	}
+}
+
+/**/
+
+namespace AccelLang {
+	namespace {
+		void expectScopeOfCall(const StringView body_, const UniformScope scope_, const StringView cause_) {
+			const auto source = String { subgroupHead } + "fn main() {\n" + String { body_ } + "}\n";
+			const auto m = parseOk(source, EntryKind::eCompute);
+			const auto u = analyzeUniformity(m);
+			for (auto i = 0uz; i < m.stmts.size(); ++i) {
+				const auto& s = m.stmts[i];
+				if (s.kind == StmtKind::eExpr && s.lhs.index < m.exprs.size() && m.exprs[s.lhs.index].name == "a") {
+					EXPECT_EQ(u.stmtScope[i], scope_) << source;
+					if (not cause_.empty()) {
+						expectSpans(u.divergedBy[i], source, cause_);
+					}
+					return;
+				}
+			}
+			ADD_FAILURE() << "no call statement a";
+		}
+
+		void expectIndexLabel(const StringView index_, const StringView pre_, const StringView leaf_, const StringView message_) {
+			const auto source = String { desc } + "fn main() {\n" + String { pre_ } + "\tlet c = sample_lod(textures[" +
+				String { index_ } + "], smp, f32vec2(0.5, 0.5), 0.0);\n}\n";
+			const auto diags = diagsOf(source, EntryKind::eCompute);
+			ASSERT_EQ(diags.size(), 1uz) << source;
+			ASSERT_EQ(keyOfFirst(diags), "missing-nonuniform") << source;
+			ASSERT_EQ(diags.front().labels().size(), 1uz) << source;
+			const auto& label = diags.front().labels().front();
+			EXPECT_EQ(label.message, message_) << source;
+			const auto* span = std::get_if<engine::diag::SourceSpan>(&label.at);
+			ASSERT_NE(span, nullptr);
+			EXPECT_EQ(span->begin, source.find(leaf_, source.rfind("textures[") + StringView { "textures[" }.size())) << source;
+			EXPECT_EQ(span->end - span->begin, leaf_.size()) << source;
+		}
 	}
 }

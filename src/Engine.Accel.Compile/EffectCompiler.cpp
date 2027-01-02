@@ -14,6 +14,13 @@ using namespace hg;
 
 namespace {
 	[[nodiscard]] bool usable(ref<const PipelineArtifact> artifact_);
+
+	/** Whether the device cannot run the artifact; logs why. */
+	[[nodiscard]] bool rejected(
+		ref<const PassCompiler> compiler_,
+		ref<const EffectCompileRequest> request_,
+		ref<const PipelineArtifact> artifact_
+	);
 }
 
 EffectCompiler::EffectCompiler() noexcept = default;
@@ -85,6 +92,11 @@ EffectCompileResult EffectCompiler::compile(
 
 	if (hit_ != nullptr) {
 		if (usable(*hit_)) {
+			/* composing again would give the same needs */
+			if (rejected(*_passCompiler, request_, *hit_)) {
+				return { .flag = EffectCompileResultFlag::eFailed };
+			}
+
 			auto hitPass = buildPass();
 			if (hitPass == nullptr) {
 				return { .flag = EffectCompileResultFlag::eFailed };
@@ -147,6 +159,10 @@ EffectCompileResult EffectCompiler::compile(
 		return { .flag = EffectCompileResultFlag::eFailed };
 	}
 
+	if (rejected(*_passCompiler, request_, artifact.value())) {
+		return { .flag = EffectCompileResultFlag::eFailed };
+	}
+
 	/* Finalize acceleration pipeline from the artifact */
 
 	auto pipeline = _passCompiler->compile(request_.spec, std::move(pass), artifact.value(), feedback_);
@@ -169,6 +185,19 @@ EffectCompileResult EffectCompiler::compile(
 /**/
 
 namespace {
+	bool rejected(
+		ref<const PassCompiler> compiler_,
+		ref<const EffectCompileRequest> request_,
+		ref<const PipelineArtifact> artifact_
+	) {
+		const auto reason = compiler_.unsupported(artifact_);
+		if (reason.has_value()) {
+			Logger::error("Effect '{}' cannot run: {}", request_.effect->getName(), *reason);
+		}
+
+		return reason.has_value();
+	}
+
 	/** The directory is user-writable and drivers do not validate: check every stored stage at every tier (the cache never builds at eDev). */
 	[[nodiscard]] bool usable(ref<const PipelineArtifact> artifact_) {
 		if (not isValidArtifact(artifact_)) {

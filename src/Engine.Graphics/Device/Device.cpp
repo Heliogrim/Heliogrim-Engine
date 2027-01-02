@@ -103,6 +103,17 @@ Opt<String> hg::engine::graphics::checkDeviceRequirements(
 	return None;
 }
 
+SubgroupSupport hg::engine::graphics::subgroupSupportOf(ref<const vk::PhysicalDeviceVulkan11Properties> v11_) noexcept {
+	const auto operations = v11_.subgroupSupportedOperations;
+	return SubgroupSupport {
+		.compute = static_cast<bool>(v11_.subgroupSupportedStages & vk::ShaderStageFlagBits::eCompute),
+		.vote = static_cast<bool>(operations & vk::SubgroupFeatureFlagBits::eVote),
+		.ballot = static_cast<bool>(operations & vk::SubgroupFeatureFlagBits::eBallot),
+		.arithmetic = static_cast<bool>(operations & vk::SubgroupFeatureFlagBits::eArithmetic),
+		.maximalReconvergence = false
+	};
+}
+
 Device::Device(cref<Application> application_, const ptr<Surface> surface_) noexcept :
 	_alloc(nullptr),
 	_computeQueue(nullptr),
@@ -254,10 +265,16 @@ void Device::setup() {
 	}
 
 	{
-		auto chain = vk::StructureChain<vk::PhysicalDeviceProperties2, vk::PhysicalDeviceVulkan13Properties> {};
+		auto chain = vk::StructureChain<
+			vk::PhysicalDeviceProperties2,
+			vk::PhysicalDeviceVulkan11Properties,
+			vk::PhysicalDeviceVulkan13Properties
+		> {};
 		vk::PhysicalDevice { _physicalDevice }.getProperties2(&chain.get<vk::PhysicalDeviceProperties2>());
 		_maxBufferSize = chain.get<vk::PhysicalDeviceVulkan13Properties>().maxBufferSize;
 		_limits = make_uptr<vk::PhysicalDeviceLimits>(chain.get<vk::PhysicalDeviceProperties2>().properties.limits);
+
+		_subgroupSupport = subgroupSupportOf(chain.get<vk::PhysicalDeviceVulkan11Properties>());
 	}
 
 	{
@@ -329,9 +346,32 @@ void Device::setup() {
 	//deviceExtensions.push_back(VK_EXT_DEBUG_MARKER_EXTENSION_NAME);
 	#endif
 
-	if (!deviceExtensions.empty()) {
-		dCi.enabledExtensionCount = static_cast<uint32_t>(deviceExtensions.size());
-		dCi.ppEnabledExtensionNames = deviceExtensions.data();
+	// Optional features add to a copy, the global list is what every GPU must have
+	auto extensions = deviceExtensions;
+
+	auto reconvergence = vk::PhysicalDeviceShaderMaximalReconvergenceFeaturesKHR {};
+	const auto listsReconvergence = std::ranges::any_of(
+		physicalDevice.enumerateDeviceExtensionProperties(nullptr),
+		[](ref<const vk::ExtensionProperties> entry_) {
+			return std::string_view { entry_.extensionName.data() } == VK_KHR_SHADER_MAXIMAL_RECONVERGENCE_EXTENSION_NAME;
+		}
+	);
+	if (listsReconvergence) {
+		const auto chain {
+			physicalDevice.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceShaderMaximalReconvergenceFeaturesKHR>()
+		};
+		_subgroupSupport.maximalReconvergence =
+			chain.get<vk::PhysicalDeviceShaderMaximalReconvergenceFeaturesKHR>().shaderMaximalReconvergence;
+	}
+
+	if (_subgroupSupport.maximalReconvergence) {
+		extensions.emplace_back(VK_KHR_SHADER_MAXIMAL_RECONVERGENCE_EXTENSION_NAME);
+		reconvergence.shaderMaximalReconvergence = VK_TRUE;
+	}
+
+	if (!extensions.empty()) {
+		dCi.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
+		dCi.ppEnabledExtensionNames = extensions.data();
 	}
 
 	if (!validationLayers.empty()) {
@@ -341,6 +381,7 @@ void Device::setup() {
 
 	vk::PhysicalDeviceMultiviewFeatures pdmf {};
 	pdmf.multiview = VK_TRUE;
+	pdmf.pNext = _subgroupSupport.maximalReconvergence ? &reconvergence : nullptr;
 
 	// With descriptorIndexing, shaderSampledImageArrayNonUniformIndexing and runtimeDescriptorArray are required by Vulkan; only
 	// shaderStorageImageArrayNonUniformIndexing stays optional, and the engine requires it because the ASL emitter uses it.
@@ -601,6 +642,10 @@ u64 Device::maxBufferSize() const noexcept {
 
 ref<const vk::PhysicalDeviceLimits> Device::limits() const noexcept {
 	return *_limits;
+}
+
+ref<const SubgroupSupport> Device::subgroupSupport() const noexcept {
+	return _subgroupSupport;
 }
 
 nmpt<memory::GlobalPooledAllocator> Device::allocator() const noexcept {

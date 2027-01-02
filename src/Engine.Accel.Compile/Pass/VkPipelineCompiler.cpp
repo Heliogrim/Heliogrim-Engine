@@ -2,6 +2,7 @@
 
 #include <Engine.Common/__macro.hpp>
 
+#include "SubgroupCheck.hpp"
 #include "../VkApi.hpp"
 #include "../Spec/EffectSpecification.hpp"
 
@@ -78,6 +79,17 @@ smr<const AccelerationPipeline> VkPipelineCompiler::compile(
 			return nullptr;
 		}
 	}
+}
+
+Opt<String> VkPipelineCompiler::unsupported(ref<const PipelineArtifact> artifact_) const {
+	const auto device = engine::Graphics::get()->getCurrentDevice();
+	for (const auto& interface_ : artifact_.interfaces) {
+		if (auto missing = missingSubgroupSupport(interface_, device->subgroupSupport())) {
+			return missing;
+		}
+	}
+
+	return None;
 }
 
 /** Stages are eAll and the maxDescriptorSet* limits cover the whole pipeline layout, so both are compared with the totals over every set. */

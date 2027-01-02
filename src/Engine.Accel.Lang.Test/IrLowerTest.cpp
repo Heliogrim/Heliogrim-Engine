@@ -109,6 +109,33 @@ namespace AccelLang {
 		EXPECT_EQ(im.interface.specConstantIds, (Vector<String> { "b", "a" }));
 	}
 
+	TEST(LowerTest, LoweredInterfaceNamesSubgroupOperations) {
+		const auto mod = resolved(
+			"@input (mode = bind, id = \"buf\", class = storage, access = read_write) block buf { u32[] data; };\n"
+			"@compute (local_size = [64, 1, 1])\nfn main() {\n"
+			"\tif (local_invocation_index == 0u) { buf.data[0] = 1u; }\n"
+			"\tbuf.data[1] = u32(subgroup_any(buf.data[2] > 3u)) + subgroup_add(1u);\n}\n",
+			EntryKind::eCompute
+		);
+		auto im = lower(mod, layoutOf(mod));
+		EXPECT_EQ(im.interface.subgroupOperations, (Vector<String> { "subgroup_add", "subgroup_any" }));
+		EXPECT_TRUE(im.interface.maximalReconvergence);
+
+		const auto hash = im.contentHash();
+		im.interface.maximalReconvergence = false;
+		EXPECT_NE(im.contentHash(), hash);
+		im.interface.maximalReconvergence = true;
+		im.interface.subgroupOperations.pop_back();
+		EXPECT_NE(im.contentHash(), hash);
+
+		im.interface.subgroupOperations.clear();
+		im.interface.specConstantIds = { "subgroup_add" };
+		const auto asSpecId = im.contentHash();
+		im.interface.specConstantIds.clear();
+		im.interface.subgroupOperations = { "subgroup_add" };
+		EXPECT_NE(im.contentHash(), asSpecId);
+	}
+
 	TEST(LowerTest, EmitsStd140Packing) {
 		const auto mod = resolved(
 			"@input (mode = bind, id = \"m\", class = uniform, packing = std140) block m { f32[2] a; f32vec4 b; };\n"

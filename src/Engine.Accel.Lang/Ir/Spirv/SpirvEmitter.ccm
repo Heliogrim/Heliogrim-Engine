@@ -15,6 +15,9 @@ export namespace hg::engine::accel::lang::ir::spirv {
 	struct EmitResult {
 		Vector<u32> words;
 		Diagnostics diagnostics;
+		/* source names of the emitted subgroup functions, sorted, each once */
+		Vector<String> subgroupOperations {};
+		bool maximalReconvergence = false;
 	};
 
 	/**
