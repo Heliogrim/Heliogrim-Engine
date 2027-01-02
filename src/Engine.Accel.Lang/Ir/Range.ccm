@@ -1,0 +1,21 @@
+module;
+
+export module Engine.Accel.Lang:Ir.Range;
+
+import Engine.Common;
+import std;
+
+import :Ir.Module;
+
+export namespace hg::engine::accel::lang::ir {
+	/* both bounds inclusive */
+	struct ValueRange {
+		s64 lo = 0;
+		s64 hi = 0;
+		/* derives from a subgroup builtin */
+		bool subgroup = false;
+	};
+
+	/* by ExprRef; none for everything but 32-bit integer scalars, the whole type when unknown */
+	[[nodiscard]] Vector<Opt<ValueRange>> analyzeRanges(ref<const Module> mod_);
+}
