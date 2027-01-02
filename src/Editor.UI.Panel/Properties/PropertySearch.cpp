@@ -16,8 +16,6 @@ using namespace hg;
 namespace {
 	/**/
 
-	[[nodiscard]] StringView trimmed(const StringView text_) noexcept;
-
 	/* The row of a child, which a context menu may wrap. */
 	[[nodiscard]] ptr<uikit::FieldRow> rowOf(ref<Widget> child_) noexcept;
 
@@ -238,15 +236,6 @@ void hg::editor::ui::attachSearch(
 /**/
 
 namespace {
-	StringView trimmed(const StringView text_) noexcept {
-		const auto first = text_.find_first_not_of(" \t");
-		if (first == StringView::npos) {
-			return {};
-		}
-
-		return text_.substr(first, text_.find_last_not_of(" \t") - first + 1u);
-	}
-
 	ptr<uikit::FieldRow> rowOf(ref<Widget> child_) noexcept {
 		if (auto* const provider = Cast<ContextMenuProvider>(std::addressof(child_))) {
 			return Cast<uikit::FieldRow>((*provider->children())[0].get());

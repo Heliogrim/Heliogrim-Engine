@@ -540,35 +540,221 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		addBar(Names::sliderBar, n.n6, t.radius.sliderBar, sz.sliderBar);
 		addBar(Names::sliderFill, t.frost.v700, t.radius.sliderBar, sz.sliderBar);
 
-		const auto addSliderHandle = [&](
-			const StringView name_,
-			ComponentStyle handle_,
-			const engine::color disabledFill_,
-			const Opt<engine::color> disabledBorder_
-		) {
-			fixedSize(handle_, sz.sliderHandle, sz.sliderHandle);
-			handle_.paint.with<attr::PaintStyle::ringColor>(n.n3);
-			handle_.paint.with<attr::PaintStyle::ringWidth>(sz.sliderHandleRing);
+		struct SliderHandle {
+			StringView name {};
+			ComponentStyle style {};
+			f32 width = 0.F;
+			f32 height = 0.F;
+			engine::color ring {};
+			f32 ringWidth = 0.F;
+			engine::color disabledFill {};
+			Opt<engine::color> disabledBorder = None;
+			// Of the disabled border only
+			f32 borderWidth = 0.F;
+		};
+
+		const auto addSliderHandle = [&](SliderHandle handle_) {
+			auto style = ::hg::move(handle_.style);
+			fixedSize(style, handle_.width, handle_.height);
+			style.paint.with<attr::PaintStyle::ringColor>(handle_.ring);
+			style.paint.with<attr::PaintStyle::ringWidth>(handle_.ringWidth);
 			auto focus = layer(StyleStates { eFocus }, None, None, t.frost.v500);
 			focus.paint.with<attr::PaintStyle::ringWidth>(sz.sliderHandleRing);
-			handle_.states.emplace_back(::hg::move(focus));
-			// Disable outranks focus, so a locked handle keeps its n3 ring
-			auto locked = layer(StyleStates { eDisable }, disabledFill_, disabledBorder_, n.n3);
-			locked.paint.with<attr::PaintStyle::ringWidth>(sz.sliderHandleRing);
-			handle_.states.emplace_back(::hg::move(locked));
-			theme.addComponentStyle(name_, ::hg::move(handle_));
+			style.states.emplace_back(::hg::move(focus));
+			// Disable outranks focus, so a locked handle keeps its idle ring
+			auto locked = layer(StyleStates { eDisable }, handle_.disabledFill, handle_.disabledBorder, handle_.ring);
+			locked.paint.with<attr::PaintStyle::ringWidth>(handle_.ringWidth);
+			if (handle_.disabledBorder.has_value()) {
+				locked.paint.with<attr::PaintStyle::borderWidth>(handle_.borderWidth);
+			}
+			style.states.emplace_back(::hg::move(locked));
+			theme.addComponentStyle(handle_.name, ::hg::move(style));
 		};
 
 		auto handle = surface(n.n12, t.radius.sliderHandle);
 		handle.states.emplace_back(layer(StyleStates { eHover }, n.n11));
 		// Fill and border opaque, or the bar shows through a locked handle
-		addSliderHandle(Names::sliderHandle, ::hg::move(handle), blended(dimmed(n.n12), n.n3), None);
-		addSliderHandle(
-			Names::sliderHandleMixed,
-			surface(n.n3, t.radius.sliderHandle, n.n12),
-			n.n3,
-			blended(dimmed(n.n12), n.n3)
+		addSliderHandle({
+			.name = Names::sliderHandle,
+			.style = ::hg::move(handle),
+			.width = sz.sliderHandle,
+			.height = sz.sliderHandle,
+			.ring = n.n3,
+			.ringWidth = sz.sliderHandleRing,
+			.disabledFill = blended(dimmed(n.n12), n.n3)
+		});
+		addSliderHandle({
+			.name = Names::sliderHandleMixed,
+			.style = surface(n.n3, t.radius.sliderHandle, n.n12),
+			.width = sz.sliderHandle,
+			.height = sz.sliderHandle,
+			.ring = n.n3,
+			.ringWidth = sz.sliderHandleRing,
+			.disabledFill = n.n3,
+			.disabledBorder = blended(dimmed(n.n12), n.n3),
+			.borderWidth = sz.border
+		});
+
+		/* Colour picker: gradient area, colour bars and swatches */
+
+		auto colorArea = ComponentStyle {};
+		fixedSize(colorArea, None, sz.colorAreaHeight);
+		colorArea.box.with<attr::BoxLayout::widthGrow>(1.F);
+		theme.addComponentStyle(Names::colorArea, ::hg::move(colorArea));
+		// A gradient draws its own colours, of the tint only the alpha scales them
+		const auto opaque = engine::color { 255.F, 255.F, 255.F, 255.F };
+		for (const auto name : { Names::colorAreaHue, Names::colorAreaShade }) {
+			auto gradient = surface(opaque, t.radius.colorArea);
+			gradient.states.emplace_back(layer(StyleStates { eDisable }, dimmed(opaque)));
+			theme.addComponentStyle(name, ::hg::move(gradient));
+		}
+
+		auto areaHandle = surface(clear, t.radius.colorAreaHandle, n.n12);
+		areaHandle.paint.with<attr::PaintStyle::borderWidth>(sz.colorAreaHandleBorder);
+		auto areaHover = layer(StyleStates { eHover }, None, n.n11);
+		// A border colour brings the thin default width with it
+		areaHover.paint.with<attr::PaintStyle::borderWidth>(sz.colorAreaHandleBorder);
+		areaHover.paint.with<attr::PaintStyle::ringWidth>(sz.colorHandleDarkRingHover);
+		areaHandle.states.emplace_back(::hg::move(areaHover));
+		addSliderHandle({
+			.name = Names::colorAreaHandle,
+			.style = ::hg::move(areaHandle),
+			.width = sz.colorAreaHandle,
+			.height = sz.colorAreaHandle,
+			.ring = t.edge.handle,
+			.ringWidth = sz.colorHandleDarkRing,
+			.disabledFill = clear,
+			.disabledBorder = blended(dimmed(n.n12), n.n3),
+			.borderWidth = sz.colorAreaHandleBorder
+		});
+
+		auto barTrack = ComponentStyle {};
+		fixedSize(barTrack, None, sz.colorBarHandleHeight + 2.F * sz.sliderHandleRing);
+		barTrack.box.with<attr::BoxLayout::widthGrow>(1.F);
+		barTrack.box.with<attr::BoxLayout::padding>(Padding { sz.sliderHandleRing, 0.F, sz.sliderHandleRing, 0.F });
+		theme.addComponentStyle(Names::colorBarTrack, ::hg::move(barTrack));
+		addBar(Names::colorBar, opaque, t.radius.colorBar, sz.colorBarHeight);
+
+		auto barHandle = surface(n.n12, t.radius.colorBarHandle);
+		barHandle.states.emplace_back(layer(StyleStates { eHover }, n.n11));
+		addSliderHandle({
+			.name = Names::colorBarHandle,
+			.style = ::hg::move(barHandle),
+			.width = sz.colorBarHandleWidth,
+			.height = sz.colorBarHandleHeight,
+			.ring = t.edge.handle,
+			.ringWidth = sz.colorHandleDarkRing,
+			.disabledFill = blended(dimmed(n.n12), n.n3)
+		});
+
+		const auto addSwatch = [&](
+			const StringView name_,
+			ComponentStyle swatch_,
+			const f32 width_,
+			const f32 height_
+		) {
+			fixedSize(swatch_, width_, height_);
+			theme.addComponentStyle(name_, ::hg::move(swatch_));
+		};
+
+		for (const auto name : { Names::colorSwatch, Names::colorSwatchRecent }) {
+			auto swatch = surface(clear, t.radius.colorSwatch, t.edge.swatch);
+			swatch.states.emplace_back(layer(StyleStates { eHover }, None, n.n12));
+			auto focus = layer(StyleStates { eFocus }, None, None, t.frost.v500);
+			focus.paint.with<attr::PaintStyle::ringWidth>(sz.sliderHandleRing);
+			swatch.states.emplace_back(::hg::move(focus));
+			addSwatch(name, ::hg::move(swatch), sz.colorSwatchWidth, sz.colorSwatchHeight);
+		}
+
+		// A disabled button, so it shows neither hover nor focus
+		theme.addComponentStyle(Names::colorSwatchEmpty, surface(n.n3, t.radius.colorSwatch, t.edge.swatch));
+
+		const auto addHalf = [&](const StringView name_, const math::fvec4 radius_) {
+			auto half = surface(clear, 0.F);
+			half.paint.with<attr::PaintStyle::borderRadius>(radius_);
+			addSwatch(name_, ::hg::move(half), sz.colorPairHalfWidth, sz.colorPairHeight);
+		};
+		addHalf(Names::colorSwatchBefore, { t.radius.colorSwatch, 0.F, 0.F, t.radius.colorSwatch });
+		addHalf(Names::colorSwatchNow, { 0.F, t.radius.colorSwatch, t.radius.colorSwatch, 0.F });
+
+		auto pair = surface(clear, t.radius.colorSwatch, t.edge.swatch);
+		fixedSize(pair, 2.F * sz.colorPairHalfWidth, sz.colorPairHeight);
+		theme.addComponentStyle(Names::colorSwatchPair, ::hg::move(pair));
+
+		/* The colour picker itself. Rows and columns cut at their own box, so parts with a ring keep its room inside */
+
+		const auto ring = sz.fieldRingSpace;
+		const auto edge = sz.border + sz.colorPickerPadding;
+		const auto trackHeight = sz.colorBarHandleHeight + 2.F * sz.sliderHandleRing;
+		const auto barRoom = 0.5F * (trackHeight - sz.colorBarHeight);
+		const auto numbersGap = sz.colorPickerGap - barRoom - ring;
+
+		auto picker = surface(n.n4, t.radius.popup, n.n6);
+		fixedSize(picker, sz.colorPickerWidth, None);
+		picker.box.with<attr::BoxLayout::widthGrow>(1.F);
+		picker.box.with<attr::BoxLayout::heightGrow>(1.F);
+		theme.addComponentStyle(Names::colorPicker, ::hg::move(picker));
+
+		const auto addInset = [&](const StringView name_, const Padding padding_) {
+			auto inset = ComponentStyle {};
+			fixedSize(inset, sz.colorPickerWidth, None);
+			inset.box.with<attr::BoxLayout::padding>(padding_);
+			theme.addComponentStyle(name_, ::hg::move(inset));
+		};
+		addInset(Names::colorPickerTabs, { edge, edge, edge, 0.F });
+		addInset(Names::colorPickerInset, { edge, 0.F, edge, 0.F });
+		addInset(Names::colorPickerRingInset, { edge - ring, 0.F, edge - ring, 0.F });
+		// Every cell ends with the gap to the next letter, the last one takes its gap out of the right side
+		addInset(Names::colorPickerNumbersInset, { edge, 0.F, edge - sz.colorPickerFieldGap, 0.F });
+
+		// Every page is as high as the HSV one, the highest
+		auto page = ComponentStyle {};
+		fixedSize(
+			page,
+			sz.colorPickerWidth,
+			sz.colorPickerGap + sz.colorAreaHeight + (sz.colorPickerGap - barRoom) + trackHeight + numbersGap +
+			sz.fieldHostHeight
 		);
+		page.box.with<attr::BoxLayout::placement>(ReflowPlacement::eTopLeft);
+		theme.addComponentStyle(Names::colorPickerPage, ::hg::move(page));
+
+		auto kelvin = ComponentStyle {};
+		fixedSize(kelvin, sz.colorPickerKelvinWidth + 2.F * ring, None);
+		theme.addComponentStyle(Names::colorPickerKelvin, ::hg::move(kelvin));
+
+		addSpace(theme, clear, Names::colorPickerGapTabs, None, sz.colorPickerGap);
+		addSpace(theme, clear, Names::colorPickerGapRows, None, sz.colorPickerGap - ring);
+		addSpace(theme, clear, Names::colorPickerGapBar, None, sz.colorPickerGap - barRoom);
+		addSpace(theme, clear, Names::colorPickerGapCaption, None, sz.colorPickerTightGap - barRoom);
+		addSpace(theme, clear, Names::colorPickerGapNumbers, None, numbersGap);
+		addSpace(theme, clear, Names::colorPickerGapSliders, None, sz.colorPickerFieldGap - 2.F * ring);
+		addSpace(theme, clear, Names::colorPickerGapSwatches, None, sz.colorPickerGap - 2.F * ring);
+		addSpace(theme, clear, Names::colorPickerGapRecent, None, sz.colorPickerGap - ring);
+		addSpace(theme, clear, Names::colorPickerGapRecents, None, sz.colorPickerTightGap);
+		addSpace(theme, clear, Names::colorPickerGapBottom, None, edge);
+		addSpace(theme, clear, Names::colorPickerGapRing, ring, None);
+		addSpace(theme, clear, Names::colorPickerGapBesideRing, sz.colorPickerFieldGap - ring, None);
+		addSpace(theme, clear, Names::colorPickerGapBetweenRings, sz.colorPickerFieldGap - 2.F * ring, None);
+		addSpace(theme, clear, Names::colorPickerGapBeside, sz.colorPickerRecentGap, None);
+
+		// Room below the line for g, p and y, and the same above so the text stays in the middle
+		const auto pickerText = paddedText(
+			font_,
+			t.type.caps,
+			TextAlign::eMiddleLeft,
+			n.n8,
+			Padding { 0.F, sz.fieldTextDescent, 0.F, sz.fieldTextDescent }
+		);
+		theme.addComponentStyle(Names::colorPickerCaption, ComponentStyle { pickerText });
+		auto letter = ComponentStyle { pickerText };
+		fixedSize(letter, sz.colorPickerLetterWidth, None);
+		theme.addComponentStyle(Names::colorPickerLabel, ::hg::move(letter));
+
+		auto eyedropper = surface(clear, t.radius.field);
+		fixedSize(eyedropper, sz.iconButton, sz.iconButton);
+		eyedropper.states.emplace_back(layer(StyleStates { eHover }, n.n5));
+		eyedropper.states.emplace_back(layer(StyleStates { ePress }, n.n4));
+		theme.addComponentStyle(Names::colorPickerEyedropper, ::hg::move(eyedropper));
 
 		/* The cascade split: ranges on an axis, and a border as the line in the middle of a handle */
 

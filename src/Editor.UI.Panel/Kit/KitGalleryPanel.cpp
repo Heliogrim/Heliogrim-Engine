@@ -138,6 +138,12 @@ namespace {
 		wptr<TooltipService> tooltips_
 	);
 
+	void addGradientRows(ref<VerticalLayout> section_);
+
+	void addSwatchRows(ref<VerticalLayout> section_);
+
+	void addColorPickers(ref<VerticalLayout> section_, ref<const sptr<TooltipService>> tooltips_);
+
 	[[nodiscard]] sptr<VerticalLayout> makeNumberRows(std::span<const std::pair<StringView, f64>> rows_);
 
 	[[nodiscard]] sptr<VerticalLayout> makeCascadeRows(wptr<TooltipService> tooltips_);
@@ -242,6 +248,18 @@ sptr<Widget> editor::ui::makeKitGalleryPanel(ref<const sptr<TooltipService>> too
 	addSliders(*sliders, tooltips_);
 	column->addChild(::hg::move(sliders));
 
+	auto gradients = makeGallerySection("Gradients");
+	addGradientRows(*gradients);
+	column->addChild(::hg::move(gradients));
+
+	auto swatches = makeGallerySection("Swatches");
+	addSwatchRows(*swatches);
+	column->addChild(::hg::move(swatches));
+
+	auto colorPickers = makeGallerySection("Color picker");
+	addColorPickers(*colorPickers, tooltips_);
+	column->addChild(::hg::move(colorPickers));
+
 	auto componentTree = makeGallerySection("Component tree");
 	addComponentTree(*componentTree);
 	column->addChild(::hg::move(componentTree));
@@ -297,8 +315,11 @@ namespace {
 			if constexpr (requires { widget_.disable(); }) {
 				widget_.disable();
 
-			} else {
+			} else if constexpr (requires { widget_.setEnabled(false); }) {
 				widget_.setEnabled(false);
+
+			} else {
+				widget_.setStyleState(InteractiveStateFlagBits::eDisable, true);
 			}
 
 		} else if (state_ == GalleryState::eHover) {
@@ -1065,7 +1086,159 @@ namespace {
 		rejected->axis(1u)->updateValueAndValidity(true, true);
 
 		const auto colour = makeVector(3u, {}, one, { 1., 0.5, 0.25 }, nullptr, "RGB");
-		add("Letters: the tabs of a colour read R, G and B.", "Colour", colour);
+		add("Letters: the tabs of a color read R, G and B.", "Color", colour);
+	}
+
+	void addGradientRows(ref<VerticalLayout> section_) {
+		struct Variant {
+			StringView label;
+			GalleryState state;
+		};
+
+		const auto variants = [](const StringView part_) {
+			return std::array {
+				Variant { part_, GalleryState::eIdle },
+				Variant { "Hover", GalleryState::eHover },
+				Variant { "Focus", GalleryState::eFocus },
+				Variant { "Disabled", GalleryState::eDisabled }
+			};
+		};
+
+		const auto fixWidth = [](auto& widget_) {
+			widget_.template set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, galleryFieldWidth });
+			widget_.template set<attr::BoxLayout::maxWidth>({ ReflowUnitType::eAbsolute, galleryFieldWidth });
+		};
+
+		const auto addBars = [&](const StringView part_, const auto make_) {
+			for (const auto& variant : variants(part_)) {
+				auto bar = make_();
+				fixWidth(*bar);
+				// Hover and focus show on the handle, disabled comes down from the track
+				if (variant.state == GalleryState::eDisabled) {
+					applyState(*bar, variant.state);
+
+				} else {
+					applyState(*bar->handle(0u), variant.state);
+				}
+				section_.addChild(makeFormRow(variant.label, {}, ::hg::move(bar)));
+			}
+		};
+		addBars("Hue bar", makeHueBar);
+		addBars("Kelvin bar", makeKelvinBar);
+
+		// The handle hangs over the edges of an area, and its ring further
+		const auto room = editorTokens.size.colorAreaHandle * 0.5F + editorTokens.size.sliderHandleRing;
+		for (const auto& variant : variants("Area")) {
+			auto area = makeColorArea();
+			fixWidth(*area);
+			area->setAreaPosition({ 0.62, 0.86 });
+			applyState(*area, variant.state);
+
+			auto row = makeRow();
+			row->set<attr::BoxLayout::padding>(Padding { room });
+			row->addChild(::hg::move(area));
+			section_.addChild(makeFormRow(variant.label, {}, ::hg::move(row)));
+		}
+	}
+
+	void addSwatchRows(ref<VerticalLayout> section_) {
+		const auto addRow = [&](
+			const StringView label_,
+			const StringView component_,
+			ref<const Opt<math::dvec3>> color_,
+			std::initializer_list<GalleryState> states_
+		) {
+			auto row = makeRow();
+			// The row cuts at its own box, the focus ring needs the room
+			row->set<attr::BoxLayout::padding>(Padding { editorTokens.size.sliderHandleRing });
+			for (const auto state : states_) {
+				auto swatch = makeColorSwatch(component_);
+				// Only a swatch which picks takes hover and focus
+				swatch->onPick = [](math::dvec3) {};
+				swatch->setColor(color_);
+				applyState(*swatch, state);
+				row->addChild(::hg::move(swatch));
+			}
+			section_.addChild(makeFormRow(label_, {}, ::hg::move(row)));
+		};
+
+		const auto sample = math::dvec3 { 1., 0.5, 0.25 };
+		const auto states = { GalleryState::eIdle, GalleryState::eHover, GalleryState::eFocus };
+		addRow("Color", UikitComponentNames::colorSwatch, sample, states);
+		addRow("Empty", UikitComponentNames::colorSwatch, None, { GalleryState::eIdle });
+		addRow("Recent", UikitComponentNames::colorSwatchRecent, sample, states);
+	}
+
+	void addColorPickers(ref<VerticalLayout> section_, ref<const sptr<TooltipService>> tooltips_) {
+		const auto recents = make_sptr<RecentColors>();
+		for (const auto& color : {
+			math::dvec3 { 0.8, 0.05, 0.05 },
+			math::dvec3 { 0.05, 0.5, 0.1 },
+			math::dvec3 { 0.9, 0.7, 0.1 },
+			math::dvec3 { 0.2, 0.2, 0.2 }
+		}) {
+			recents->add(color);
+		}
+
+		const auto width = ReflowUnit { ReflowUnitType::eAbsolute, editorTokens.size.colorPickerWidth };
+		auto grid = make_sptr<UniformGridLayout>();
+		grid->set<attr::BoxLayout::widthGrow>(1.F);
+		grid->set<attr::GridCell::cellMinWidth>(width);
+		grid->set<attr::GridCell::cellMaxWidth>(width);
+		grid->set<attr::FlexLayout::colGap>(editorTokens.size.colorPickerGap);
+		grid->set<attr::FlexLayout::rowGap>(editorTokens.size.colorPickerGap);
+
+		auto event = makeCaption("Last event: none");
+
+		const auto options = ColorPickerOptions {
+			.recent = recents,
+			.eyedropperIcon = [](ref<const Widget> button_) {
+				return makeIcon("picker.eyedropper", EditorUiComponentNames::iconButtonGlyph, button_);
+			},
+			.tooltips = tooltips_
+		};
+		const auto addPicker = [&](const ColorPickerTab tab_, ref<const math::dvec3> color_) {
+			auto picker = makeColorPicker(options);
+			picker->setTab(tab_);
+			picker->open(color_);
+			::hg::discard = picker->onInputChange(
+				[weak = wptr<ColorPicker> { picker }, line = wptr<Text> { event }, recents, start = color_](
+				ref<const InputChangeEvent> event_
+			) mutable {
+					const auto source = weak.lock();
+					const auto text = line.lock();
+					if (source == nullptr || text == nullptr) {
+						return EventResponse::eUnhandled;
+					}
+
+					auto phase = "change"sv;
+					if (event_.phase == InputChangePhase::eCommit) {
+						phase = "commit"sv;
+						start = source->value();
+						recents->add(start);
+
+					} else if (event_.phase == InputChangePhase::eCancel) {
+						phase = "cancel"sv;
+						// The picker leaves the restore to its owner; ahead of the line, which shows that color
+						source->open(start);
+					}
+					const auto hex = math::formatHexColor(math::linearToSrgb(source->value()));
+					text->setText(String { std::format("Last event: {} {}", phase, std::string_view { hex }) });
+					return EventResponse::eConsumed;
+				}
+			);
+			grid->addChild(picker);
+			picker->setParent(grid);
+		};
+		addPicker(ColorPickerTab::eTemperature, math::kelvinToLinear(3200.));
+		addPicker(ColorPickerTab::eRgb, math::dvec3 { 0.05, 0.3, 1. });
+		addPicker(ColorPickerTab::eHsv, math::dvec3 { 1., 0.2, 0.02 });
+
+		section_.addChild(
+			makeCaption("Enter confirms a color and adds it to the recent ones, Esc takes the change back")
+		);
+		section_.addChild(::hg::move(grid));
+		section_.addChild(::hg::move(event));
 	}
 
 	void addSliders(ref<VerticalLayout> section_, wptr<TooltipService> tooltips_) {

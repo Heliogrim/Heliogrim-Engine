@@ -338,6 +338,49 @@ namespace hg::test {
 		EXPECT_EQ(track->position(0u), 0.);
 	}
 
+	TEST_F(SliderTrack, ADisabledTrackFadesItsBarAndFills) {
+		slider();
+		auto theme = sliderTheme(112.F, 0.F);
+		auto faded = theming::StateLayer { .mask = StyleStates { InteractiveStateFlagBits::eDisable } };
+		faded.paint.with<attr::PaintStyle::tint>(engine::color { 255.F, 255.F, 255.F, 102.F });
+		for (const auto name : { UikitComponentNames::sliderBar, UikitComponentNames::sliderFill }) {
+			auto style = theming::ComponentStyle {};
+			style.paint.with<attr::PaintStyle::tint>(engine::color { 255.F, 255.F, 255.F, 255.F });
+			style.states.emplace_back(faded);
+			theme.addComponentStyle(name, ::hg::move(style));
+		}
+		useTheme(::hg::move(theme));
+		provider->cascadeContextChange(false);
+		track->setFill(0u, 0., 1.);
+		tick(window);
+
+		const auto strongest = [this](const size_t index_) {
+			auto buffer = ReflowCommandBuffer {};
+			(*track->children())[index_]->render(&buffer);
+			auto alpha = 0u;
+			for (const auto& vertex : buffer._alpha.vertices) {
+				alpha = std::max<u32>(alpha, vertex.color.w);
+			}
+			for (const auto& vertex : buffer._opaque.vertices) {
+				alpha = std::max<u32>(alpha, vertex.color.w);
+			}
+			return alpha;
+		};
+
+		EXPECT_EQ(strongest(0u), 255u);
+		EXPECT_EQ(strongest(1u), 255u);
+
+		track->setStyleState(InteractiveStateFlagBits::eDisable, true);
+		tick(window);
+		EXPECT_NEAR(strongest(0u), 102u, 1u);
+		EXPECT_NEAR(strongest(1u), 102u, 1u);
+
+		track->setStyleState(InteractiveStateFlagBits::eDisable, false);
+		tick(window);
+		EXPECT_EQ(strongest(0u), 255u);
+		EXPECT_EQ(strongest(1u), 255u);
+	}
+
 	TEST_F(SliderTrack, FillRunsBetweenCentresAndToTheEnds) {
 		slider();
 
@@ -516,6 +559,28 @@ namespace hg::test {
 		track->setPosition(1u, 0.1 + 0.1 + 0.1);
 		tick(window);
 		EXPECT_EQ(picked(xAt(0.3) + 4).value(), 1u);
+	}
+
+	TEST_F(SliderTrack, HeldBeforeItMoves) {
+		slider();
+		EXPECT_FALSE(track->isHeld());
+
+		pressAt(xAt(0.));
+		EXPECT_TRUE(track->isHeld());
+		EXPECT_FALSE(track->isDragging());
+
+		releaseAt(xAt(0.));
+		EXPECT_FALSE(track->isHeld());
+		EXPECT_FALSE(track->isDragging());
+
+		pressAt(xAt(0.));
+		track->cancelDrag();
+		EXPECT_FALSE(track->isHeld());
+		releaseAt(xAt(0.));
+
+		pressAt(xAt(0.));
+		router.blur(window);
+		EXPECT_FALSE(track->isHeld());
 	}
 
 	TEST_F(SliderTrack, MixedSwapsTheHandleStyle) {

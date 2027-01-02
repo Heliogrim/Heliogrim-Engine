@@ -102,12 +102,16 @@ void uikit::SliderTrack::setLocked(const bool locked_) {
 	}
 }
 
+bool uikit::SliderTrack::isHeld() const noexcept {
+	return _drag.has_value();
+}
+
 bool uikit::SliderTrack::isDragging() const noexcept {
 	return dragged().has_value();
 }
 
 Opt<u32> uikit::SliderTrack::dragged() const noexcept {
-	return _drag.has_value() && _drag->active ? Opt<u32> { _drag->handle } : None;
+	return _drag.has_value() && _drag->gesture.isActive() ? Opt<u32> { _drag->handle } : None;
 }
 
 void uikit::SliderTrack::cancelDrag() {
@@ -134,6 +138,11 @@ void uikit::SliderTrack::onStyleStatesChanged() {
 	const auto disabled = static_cast<bool>(styleStates() & InteractiveStateFlagBits::eDisable);
 	for (const auto& handle : _handles) {
 		handle->setStyleState(InteractiveStateFlagBits::eDisable, disabled);
+	}
+	// The bar and the fills draw by these states, and a Stack does not tell its children
+	_bar->onStyleStatesChanged();
+	for (const auto& fill : _fillSurfaces) {
+		fill->onStyleStatesChanged();
 	}
 
 	// Last, the handler of the eCancel may drop the widget
@@ -195,15 +204,14 @@ EventReply uikit::SliderTrack::invokeOnMouseButtonDown(ref<const MouseEvent> eve
 	const auto x = static_cast<f32>(event_._pointer.x);
 	const auto index = pickHandle(x);
 	const auto target = _handles[index];
-	_drag = Drag { .handle = index, .pressX = x };
+	_drag = Drag { .handle = index };
+	_drag->gesture.press({ x, 0.F });
 
 	if (std::abs(x - centreOf(_positions[index])) > handleWidth() / 2.F) {
 		// Beside the handles: the centre jumps to the mouse and the drag is on
 		// Unbounded, so a handle stopped by its bound waits until the pointer is back
 		const auto jumped = static_cast<f64>(x - centreOf(0.)) / static_cast<f64>(span);
-		_drag->active = true;
-		_drag->start = _positions[index];
-		_drag->anchor = { .from = jumped, .factor = scrubFactor(event_._modifier) };
+		_drag->gesture.jump({ _positions[index], 0. }, { jumped, 0. }, event_._modifier);
 		moveDragged(jumped);
 
 		// The handler of the jump ended the gesture, e.g. by disabling the track
@@ -236,29 +244,25 @@ EventReply uikit::SliderTrack::invokeOnMouseMove(ref<const MouseMoveEvent> event
 		return EventReply::consumed().withRelease();
 	}
 
-	const auto dx = static_cast<f32>(event_._pointer.x) - _drag->pressX;
-	if (not _drag->active) {
-		if (std::abs(dx) < scrubThreshold) {
-			return EventResponse::eConsumed;
-		}
-
-		// Read here and not at the press, the owner may have moved the handle since
-		_drag->active = true;
-		_drag->start = _positions[_drag->handle];
-		_drag->anchor = { .from = _drag->start, .factor = scrubFactor(event_._modifier) };
-	}
-
 	const auto span = travel();
-	if (span > 0.F) {
-		moveDragged(scrubTarget(_drag->anchor, dx, 10. / static_cast<f64>(span), event_._modifier, 0., 1.));
+	const auto target = _drag->gesture.move(
+		{ static_cast<f32>(event_._pointer.x), 0.F },
+		{ _positions[_drag->handle], 0. },
+		{ span, 0.F },
+		event_._modifier
+	);
+
+	// Without travel the handle stays, also where it is outside its bounds
+	if (target.has_value() && span > 0.F) {
+		moveDragged(target->x);
 	}
 
 	return EventResponse::eConsumed;
 }
 
-void uikit::SliderTrack::build() {
+void uikit::SliderTrack::build(SharedPtr<Surface> bar_) {
 
-	_bar = makeStateSurface(_names.bar);
+	_bar = bar_ != nullptr ? ::hg::move(bar_) : makeStateSurface(_names.bar);
 	addChild(_bar);
 
 	for (const auto& name : _names.fills) {
@@ -320,7 +324,7 @@ void uikit::SliderTrack::moveDragged(const f64 position_) {
 	}
 
 	moveTo(index, next);
-	_drag->live = true;
+	_drag->gesture.markLive();
 	emit(index, next, InputChangePhase::eLive);
 }
 
@@ -334,17 +338,18 @@ void uikit::SliderTrack::endDrag(const bool commit_) {
 	const auto drag = *_drag;
 	_drag = None;
 
-	if (not drag.live) {
+	if (not drag.gesture.isLive()) {
 		return;
 	}
 
-	if (commit_ && _positions[drag.handle] != drag.start) {
+	const auto start = drag.gesture.start().x;
+	if (commit_ && _positions[drag.handle] != start) {
 		emit(drag.handle, _positions[drag.handle], InputChangePhase::eCommit);
 		return;
 	}
 
-	moveTo(drag.handle, drag.start);
-	emit(drag.handle, drag.start, InputChangePhase::eCancel);
+	moveTo(drag.handle, start);
+	emit(drag.handle, start, InputChangePhase::eCancel);
 }
 
 void uikit::SliderTrack::emit(const u32 handle_, const f64 position_, const InputChangePhase phase_) {
@@ -417,9 +422,13 @@ EventReply uikit::SliderTrack::keyDown(ref<const SliderHandle> handle_, ref<cons
 	return EventReply::consumed();
 }
 
-SharedPtr<uikit::SliderTrack> uikit::makeSliderTrack(ref<const SliderTrackNames> names_, const u32 handles_) {
+SharedPtr<uikit::SliderTrack> uikit::makeSliderTrack(
+	ref<const SliderTrackNames> names_,
+	const u32 handles_,
+	SharedPtr<Surface> bar_
+) {
 	auto track = make_sptr<SliderTrack>(names_, handles_);
-	track->build();
+	track->build(::hg::move(bar_));
 	return track;
 }
 

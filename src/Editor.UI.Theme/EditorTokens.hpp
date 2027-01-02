@@ -61,6 +61,11 @@ namespace hg::editor::ui {
 		f32 toggleKnob = 6.F;
 		f32 sliderBar = 2.F;
 		f32 sliderHandle = 6.F;
+		f32 colorArea = 6.F;
+		f32 colorAreaHandle = 6.F;
+		f32 colorBar = 6.F;
+		f32 colorBarHandle = 3.F;
+		f32 colorSwatch = 4.F;
 		f32 cascadeAxis = 3.F;
 		f32 cascadeBorder = 1.F;
 		f32 tabSlot = 4.F;
@@ -165,6 +170,30 @@ namespace hg::editor::ui {
 		f32 sliderBar = 4.F;
 		f32 sliderHandle = 12.F;
 		f32 sliderHandleRing = 3.F;
+		f32 colorAreaHeight = 140.F;
+		f32 colorAreaHandle = 12.F;
+		f32 colorAreaHandleBorder = 2.F;
+		f32 colorBarHeight = 12.F;
+		f32 colorBarHandleWidth = 8.F;
+		f32 colorBarHandleHeight = 16.F;
+		// The dark ring which keeps a colour handle visible on any colour
+		f32 colorHandleDarkRing = 1.F;
+		f32 colorHandleDarkRingHover = 2.F;
+		f32 colorSwatchWidth = 22.F;
+		f32 colorSwatchHeight = 20.F;
+		// One half, the pair of before and now is two of them
+		f32 colorPairHalfWidth = 20.F;
+		f32 colorPairHeight = 28.F;
+		// The colour picker: its outer width, the padding inside its border and the gaps between visible edges
+		f32 colorPickerWidth = 250.F;
+		f32 colorPickerPadding = 12.F;
+		f32 colorPickerGap = 10.F;
+		f32 colorPickerTightGap = 6.F;
+		f32 colorPickerFieldGap = 8.F;
+		f32 colorPickerRecentGap = 5.F;
+		f32 colorPickerKelvinWidth = 70.F;
+		// Fixed, so H, S, V get equal parts and the sliders of R, G, B start in one line
+		f32 colorPickerLetterWidth = 9.F;
 		// The cascade split: its track, the axis and the ranges in it, and the line of a border
 		f32 cascadeTrack = 30.F;
 		f32 cascadeAxis = 14.F;
@@ -265,6 +294,12 @@ namespace hg::editor::ui {
 		engine::color infoFill = hex(0x0d3a57);
 	};
 
+	/** Lines which lie on any colour, so no ramp fits them. */
+	struct EdgeColors {
+		engine::color swatch = hex(0xffffff, 0.15F);
+		engine::color handle = hex(0x000000, 0.53F);
+	};
+
 	struct EditorTokens {
 		CoalRamp coal;
 		AccentRamp ember;
@@ -277,6 +312,7 @@ namespace hg::editor::ui {
 		TintTokens tint;
 		BadgeColors badge;
 		WindowCloseColors windowClose;
+		EdgeColors edge;
 	};
 
 	inline constexpr EditorTokens editorTokens {
@@ -298,6 +334,7 @@ namespace hg::editor::ui {
 		.type = {},
 		.size = {},
 		.tint = {},
-		.badge = {}
+		.badge = {},
+		.edge = {}
 	};
 }

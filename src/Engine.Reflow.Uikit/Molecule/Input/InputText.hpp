@@ -67,6 +67,11 @@ namespace hg::engine::reflow::uikit {
 		String _placeholder;
 
 	public:
+		// A reason to refuse the text, empty if it is fine. While set, the shown text typed again is no edit.
+		// It only judges the text: it must not move the focus or end the edit
+		std::function<String(StringView text_)> check;
+
+	public:
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::Stack> getContent() const noexcept;
 
 		[[nodiscard]] SharedPtr<engine::reflow::uikit::Text> valueText() const noexcept;
@@ -124,6 +129,9 @@ namespace hg::engine::reflow::uikit {
 	private:
 		// The text the edit model holds while pristine: empty while mixed
 		[[nodiscard]] String shownText() const;
+
+		// Why the text cannot be committed, empty if it can: the length limits, then check
+		[[nodiscard]] String refusalOf(const StringView text_) const;
 
 		// What shows instead of an empty text: the mixed word, else the placeholder
 		[[nodiscard]] StringView emptyText() const noexcept;

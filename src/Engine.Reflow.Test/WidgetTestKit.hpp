@@ -23,6 +23,11 @@ namespace hg::test {
 		#endif
 	}
 
+	[[nodiscard]] inline math::vec2 centreOf(ref<const sptr<engine::reflow::Widget>> widget_) {
+		const auto& state = widget_->getLayoutState();
+		return state.layoutOffset + state.layoutSize * 0.5F;
+	}
+
 	/* The first text at or below from_ which shows text_, null without one. */
 	[[nodiscard]] inline sptr<engine::reflow::uikit::Text> textIn(
 		ref<const sptr<engine::reflow::Widget>> from_,

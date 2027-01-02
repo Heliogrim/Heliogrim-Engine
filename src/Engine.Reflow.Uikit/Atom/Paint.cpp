@@ -2,6 +2,8 @@
 
 #include <Engine.Common/Math/MathDefaultDefine.hpp>
 
+#include "ArcSegments.hpp"
+
 import Engine.Reflow;
 import std;
 
@@ -365,7 +367,7 @@ namespace {
 		// shortcut: segments follow the inner radius so the inner chords match the tint fan drawn by drawArc and the outer edge stays
 		// inscribed, upgrade when the outer edge needs a smoother curve than the inner.
 		const auto basis = innerRadius_ > 0.F ? innerRadius_ : outerRadius_;
-		const auto segments = math::clamp(static_cast<u32>(basis * (toTheta_ - fromTheta_) * 0.5F), 3u, 50u);
+		const auto segments = arcSegments(basis, toTheta_ - fromTheta_);
 		const auto step = (toTheta_ - fromTheta_) / static_cast<f32>(segments);
 
 		for (u32 i = 0u; i < segments; ++i) {
@@ -403,7 +405,7 @@ namespace {
 			const auto centre = math::vec2 { offset_.x + r_, sy_ > 0.F ? offset_.y + r_ : offset_.y + size_.y - r_ };
 			const auto apex = math::vec2 { offset_.x + width_, centre.y };
 			const auto from = width_ < r_ ? 2.F * math::pi - std::acos((width_ - r_) / r_) : 1.5F * math::pi;
-			const auto segments = math::clamp(static_cast<u32>(r_ * (from - math::pi) * 0.5F), 3u, 50u);
+			const auto segments = arcSegments(r_, from - math::pi);
 			const auto step = (math::pi - from) / static_cast<f32>(segments);
 			const auto at = [&](const f32 t_) { return centre + math::vec2 { math::cosf(t_), sy_ * math::sinf(t_) } * r_; };
 

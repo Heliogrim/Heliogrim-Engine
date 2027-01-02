@@ -167,6 +167,42 @@ namespace hg::test::gpu {
 		EXPECT_EQ((*texel >> 24) & 0xFFuL, 255uL);
 	}
 
+	TEST_F(UiGpu, GradientBlendsLikeHsv) {
+		constexpr auto side = static_cast<float>(sceneSide);
+		const math::Extent2f32 full { side, side, 0.F, 0.F };
+		const auto white = color { 255.F, 255.F, 255.F, 255.F };
+		const auto red = color { 255.F, 0.F, 0.F, 255.F };
+		const auto clear = color { 0.F, 0.F, 0.F, 0.F };
+		const auto black = color { 0.F, 0.F, 0.F, 255.F };
+		reflow::ReflowCommandBuffer records {};
+		records.pushRootScissor(full);
+		records.pushScissor(full);
+		// the colour area of the picker: saturation from left to right, value over it from top to bottom
+		records.drawQuad({ 0.F, 0.F }, { side, 0.F }, { side, side }, { 0.F, side }, { white, red, red, white });
+		records.drawQuad({ 0.F, 0.F }, { side, 0.F }, { side, side }, { 0.F, side }, { clear, clear, black, black });
+		records.pushRootScissor(full);
+
+		UiInputs inputs {};
+		FrameSync sync { .waits = {}, .waitStages = {}, .signals = {} };
+		ReflowCapture capture { device() };
+		capture.fill(targetKey, records, inputs, sync);
+
+		const auto texels = renderTexels(inputs);
+		ASSERT_TRUE(texels.has_value());
+		const auto expectTexel = [&](const u32 x_, const u32 y_, const int r_, const int g_, const int b_) {
+			const auto texel = (*texels)[y_ * sceneSide + x_];
+			EXPECT_NEAR(static_cast<int>((texel >> 16) & 0xFFuL), r_, 3) << x_ << ", " << y_;
+			EXPECT_NEAR(static_cast<int>((texel >> 8) & 0xFFuL), g_, 3) << x_ << ", " << y_;
+			EXPECT_NEAR(static_cast<int>(texel & 0xFFuL), b_, 3) << x_ << ", " << y_;
+		};
+		expectTexel(sceneSide / 2uL, sceneSide / 2uL, 125, 62, 62);
+		expectTexel(0uL, sceneSide / 2uL, 125, 125, 125);
+		expectTexel(sceneSide - 1uL, 0uL, 255, 0, 0);
+		for (auto x = 0uL; x < sceneSide; ++x) {
+			expectTexel(x, sceneSide - 1uL, 0, 0, 0);
+		}
+	}
+
 	TEST_F(UiGpu, FillAppendsImageSemaphoreWait) {
 		const auto semaphore = device()->vkDevice().createSemaphore({});
 		reflow::ReflowCommandBuffer records {};

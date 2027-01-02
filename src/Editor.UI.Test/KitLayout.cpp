@@ -91,7 +91,7 @@ namespace hg::test {
 				sptr<uikit::ThemeProvider> provider;
 				EventRouter router;
 				ReflowState state;
-				LayoutContext context { math::vec2 { 0.F }, math::vec2 { 800.F, 8000.F }, 1.F };
+				LayoutContext context { math::vec2 { 0.F }, math::vec2 { 800.F, 12000.F }, 1.F };
 
 				void tick() {
 					now += std::chrono::milliseconds { 16 };
@@ -117,11 +117,12 @@ namespace hg::test {
 				}
 			};
 
-			uptr<Mounted> mountWindow(ref<const sptr<Widget>> content_) {
+			uptr<Mounted> mountWindow(ref<const sptr<Widget>> content_, const f32 width_ = 800.F) {
 				auto mounted = make_uptr<Mounted>();
+				mounted->context.localSize.x = width_;
 				mounted->provider = mount(content_);
 				mounted->window = make_sptr<Window>();
-				mounted->window->setClientSize(math::vec2 { 800.F, 8000.F });
+				mounted->window->setClientSize(math::vec2 { width_, 12000.F });
 				mounted->window->setBindingScheduler(&mounted->scheduler);
 				mounted->window->setContent(mounted->provider);
 				mounted->tick();
@@ -1194,6 +1195,307 @@ namespace hg::test {
 		}
 	}
 
+	TEST_F(KitLayout, ColourHandleRingsAreNotCut) {
+		using Names = uikit::UikitComponentNames;
+
+		const auto expectInside = [](
+			ref<const Widget> handle_,
+			ref<const Widget> clip_,
+			const f32 ring_,
+			const auto what_
+		) {
+			const auto& inner = handle_.getLayoutState();
+			const auto& outer = clip_.getLayoutState();
+			EXPECT_GE(inner.layoutOffset.x - ring_, outer.layoutOffset.x) << what_;
+			EXPECT_GE(inner.layoutOffset.y - ring_, outer.layoutOffset.y) << what_;
+			EXPECT_LE(inner.layoutOffset.x + inner.layoutSize.x + ring_, outer.layoutOffset.x + outer.layoutSize.x)
+				<< what_;
+			EXPECT_LE(inner.layoutOffset.y + inner.layoutSize.y + ring_, outer.layoutOffset.y + outer.layoutSize.y)
+				<< what_;
+		};
+
+		ctx.localSize = math::vec2 { 160.F, 40.F };
+		for (const auto make : { &uikit::makeHueBar, &uikit::makeKelvinBar }) {
+			for (const auto end : { 0., 1. }) {
+				const auto bar = make();
+				bar->setPosition(0u, end);
+				const auto handle = bar->handle(0u);
+				// Ahead of the mount, which resolves the style of the state
+				handle->setStyleState(InteractiveStateFlagBits::eFocus, true);
+				const auto provider = mount(bar);
+
+				const auto ring = handle->getStyleAttributes().valueOf<attr::PaintStyle::ringWidth>();
+				EXPECT_FLOAT_EQ(ring, editor::ui::editorTokens.size.sliderHandleRing) << end;
+				expectInside(*handle, *bar, ring, end);
+			}
+		}
+
+		// The handle of an area hangs over its edges, so the gallery row around it has to leave the room
+		ctx.localSize = math::vec2 { 800.F, 600.F };
+		const auto corners = std::array {
+			math::dvec2 { 0., 0. }, math::dvec2 { 1., 0. }, math::dvec2 { 0., 1. }, math::dvec2 { 1., 1. }
+		};
+		for (const auto& corner : corners) {
+			const auto service = make_sptr<uikit::TooltipService>();
+			const auto gallery = editor::ui::makeKitGalleryPanel(service);
+			auto all = Vector<sptr<Widget>> {};
+			collect(gallery, all);
+			const auto areas = allOf<uikit::ColorArea>(all);
+			ASSERT_EQ(areas.size(), 4uz);
+			for (const auto& area : areas) {
+				area->setAreaPosition(corner);
+				area->setStyleState(InteractiveStateFlagBits::eFocus, true);
+			}
+			const auto provider = mount(gallery);
+
+			for (const auto& area : areas) {
+				const auto handle = surfaceOf(area, Names::colorAreaHandle);
+				ASSERT_NE(handle, nullptr);
+				const auto ring = handle->getStyleAttributes().valueOf<attr::PaintStyle::ringWidth>();
+				// The focus ring shows that the handle took the state of its area, a disabled one keeps the dark ring
+				const auto disabled = static_cast<bool>(area->styleStates() & InteractiveStateFlagBits::eDisable);
+				const auto& sizes = editor::ui::editorTokens.size;
+				EXPECT_FLOAT_EQ(ring, disabled ? sizes.colorHandleDarkRing : sizes.sliderHandleRing);
+				ASSERT_NE(area->parent(), nullptr);
+				expectInside(*handle, *area->parent(), ring, corner.x * 10. + corner.y);
+			}
+		}
+	}
+
+	TEST_F(KitLayout, DisabledColourGradientsFade) {
+		const auto alphaOf = [](ref<const sptr<Widget>> paint_) {
+			auto buffer = ReflowCommandBuffer {};
+			paint_->render(&buffer);
+			auto alpha = 0u;
+			for (const auto* commands : { &buffer._alpha, &buffer._opaque }) {
+				for (const auto& vertex : commands->vertices) {
+					alpha = std::max<u32>(alpha, vertex.color.w);
+				}
+			}
+			return alpha;
+		};
+
+		const auto expectFade = [&](ref<const sptr<Widget>> part_, const std::size_t paints_) {
+			const auto provider = mount(part_);
+			auto idle = Vector<u32> {};
+			for (auto i = 0uz; i < paints_; ++i) {
+				idle.emplace_back(alphaOf((*part_->children())[i]));
+				EXPECT_GT(idle.back(), 0u) << i;
+			}
+			part_->setStyleState(InteractiveStateFlagBits::eDisable, true);
+			for (auto i = 0uz; i < paints_; ++i) {
+				EXPECT_LT(alphaOf((*part_->children())[i]), idle[i]) << i;
+			}
+		};
+
+		ctx.localSize = math::vec2 { 160.F, 140.F };
+		expectFade(uikit::makeColorArea(), 2uz);
+		ctx.localSize = math::vec2 { 160.F, 40.F };
+		expectFade(uikit::makeHueBar(), 1uz);
+		expectFade(uikit::makeKelvinBar(), 1uz);
+	}
+
+	TEST_F(KitLayout, GalleryColourPartsKeepTheirRects) {
+		const auto& sz = editor::ui::editorTokens.size;
+		ctx.localSize = math::vec2 { 800.F, 600.F };
+
+		const auto service = make_sptr<uikit::TooltipService>();
+		const auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto provider = mount(gallery);
+
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto gradients = sectionOf(all, "Gradients");
+		const auto swatches = sectionOf(all, "Swatches");
+
+		const auto bars = allOf<uikit::SliderTrack>(gradients);
+		const auto areas = allOf<uikit::ColorArea>(gradients);
+		const auto colours = allOf<uikit::ColorSwatch>(swatches);
+		// Hue and Kelvin in 4 states, the area in 4; the colour and the recent in 3 states, one empty
+		ASSERT_EQ(bars.size(), 8uz);
+		ASSERT_EQ(areas.size(), 4uz);
+		ASSERT_EQ(colours.size(), 7uz);
+
+		const auto expectSize = [](ref<const Widget> widget_, const math::vec2 size_, const std::size_t index_) {
+			const auto& layout = widget_.getLayoutState();
+			EXPECT_FLOAT_EQ(layout.layoutSize.x, size_.x) << index_;
+			EXPECT_FLOAT_EQ(layout.layoutSize.y, size_.y) << index_;
+		};
+
+		// Every state has the rect of the idle one
+		const auto barSize = bars[0]->getLayoutState().layoutSize;
+		EXPECT_FLOAT_EQ(barSize.y, sz.colorBarHandleHeight + 2.F * sz.sliderHandleRing);
+		EXPECT_GT(barSize.x, 0.F);
+		for (auto i = 0uz; i < bars.size(); ++i) {
+			expectSize(*bars[i], barSize, i);
+		}
+
+		const auto areaSize = areas[0]->getLayoutState().layoutSize;
+		EXPECT_FLOAT_EQ(areaSize.y, sz.colorAreaHeight);
+		EXPECT_GT(areaSize.x, 0.F);
+		for (auto i = 0uz; i < areas.size(); ++i) {
+			expectSize(*areas[i], areaSize, i);
+		}
+
+		for (auto i = 0uz; i < colours.size(); ++i) {
+			expectSize(*colours[i], math::vec2 { sz.colorSwatchWidth, sz.colorSwatchHeight }, i);
+		}
+
+		for (auto i = 0uz; i < bars.size(); ++i) {
+			const auto handle = bars[i]->handle(0u);
+			expectSize(*handle, math::vec2 { sz.colorBarHandleWidth, sz.colorBarHandleHeight }, i);
+		}
+
+		for (auto i = 0uz; i < areas.size(); ++i) {
+			const auto handle = surfaceOf(areas[i], uikit::UikitComponentNames::colorAreaHandle);
+			ASSERT_NE(handle, nullptr);
+			expectSize(*handle, math::vec2 { sz.colorAreaHandle, sz.colorAreaHandle }, i);
+		}
+
+		// The surfaces inside a part keep the rects of those of the idle one
+		const auto expectInner = [&](const auto& parts_) {
+			for (auto i = 1uz; i < parts_.size(); ++i) {
+				const auto& inner = *parts_[i]->children();
+				const auto& idle = *parts_[0]->children();
+				ASSERT_EQ(inner.size(), idle.size()) << i;
+				for (auto j = 0uz; j < inner.size(); ++j) {
+					expectSize(*inner[j], idle[j]->getLayoutState().layoutSize, i * 10uz + j);
+				}
+			}
+		};
+		expectInner(bars);
+		expectInner(areas);
+		expectInner(colours);
+	}
+
+	TEST_F(KitLayout, GalleryColorPickersWrapWithThePage) {
+		// The other sections keep the gallery wider than a picker, so one column needs the section on its own
+		struct Page {
+			f32 width;
+			std::size_t columns;
+			bool alone;
+		};
+		for (const auto [width, columns, alone] : {
+			Page { 1200.F, 3uz, false },
+			Page { 700.F, 2uz, false },
+			Page { 400.F, 1uz, true }
+		}) {
+			SCOPED_TRACE(width);
+			const auto service = make_sptr<uikit::TooltipService>();
+			const auto gallery = editor::ui::makeKitGalleryPanel(service);
+			auto all = Vector<sptr<Widget>> {};
+			collect(gallery, all);
+			const auto root = sectionOf(all, "Color picker");
+			ASSERT_FALSE(root.empty());
+
+			const auto mounted = mountWindow(alone ? root.front() : sptr<Widget> { gallery }, width);
+			// The pages are built on a tick, and laid out on the next one
+			mounted->tick();
+			mounted->tick();
+
+			auto section = Vector<sptr<Widget>> {};
+			collect(root.front(), section);
+			const auto pickers = allOf<uikit::ColorPicker>(section);
+			ASSERT_EQ(pickers.size(), 3uz);
+
+			for (const auto& picker : pickers) {
+				EXPECT_FLOAT_EQ(picker->getLayoutState().layoutSize.x, 250.F);
+				ASSERT_GT(picker->getLayoutState().layoutSize.y, 0.F);
+			}
+
+			const auto& first = pickers[0]->getLayoutState();
+			for (auto i = 1uz; i < pickers.size(); ++i) {
+				const auto& next = pickers[i]->getLayoutState();
+				const auto& left = pickers[i - i % columns]->getLayoutState();
+				if (i % columns == 0uz) {
+					EXPECT_FLOAT_EQ(next.layoutOffset.x, first.layoutOffset.x) << i;
+					const auto& above = pickers[i - columns]->getLayoutState();
+					EXPECT_GE(next.layoutOffset.y, above.layoutOffset.y + above.layoutSize.y) << i;
+
+				} else {
+					EXPECT_FLOAT_EQ(next.layoutOffset.y, left.layoutOffset.y) << i;
+					const auto& prev = pickers[i - 1uz]->getLayoutState();
+					EXPECT_GE(next.layoutOffset.x, prev.layoutOffset.x + prev.layoutSize.x) << i;
+				}
+			}
+
+			for (const auto& widget : section) {
+				const auto& layout = widget->getLayoutState();
+				EXPECT_LE(layout.layoutOffset.x + layout.layoutSize.x, width + 0.5F) << widget->getTag();
+			}
+		}
+	}
+
+	TEST_F(KitLayout, GalleryColorPickersShowTheEventAndShareRecents) {
+		const auto service = make_sptr<uikit::TooltipService>();
+		const auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto mounted = mountWindow(gallery, 1200.F);
+		mounted->tick();
+		mounted->tick();
+
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto pickers = allOf<uikit::ColorPicker>(sectionOf(all, "Color picker"));
+		ASSERT_EQ(pickers.size(), 3uz);
+		EXPECT_EQ(pickers[0]->tab(), uikit::ColorPickerTab::eTemperature);
+		EXPECT_EQ(pickers[1]->tab(), uikit::ColorPickerTab::eRgb);
+		EXPECT_EQ(pickers[2]->tab(), uikit::ColorPickerTab::eHsv);
+		EXPECT_FALSE(pickers[0]->kelvinField()->value().empty());
+
+		const auto hexOf = [&] { return String { math::formatHexColor(math::linearToSrgb(pickers[2]->value())) }; };
+		const auto shows = [&](const String& hex_) {
+			return hexOf() == hex_ && pickers[2]->hexField()->value() == hex_;
+		};
+		const auto line = [&](const StringView phase_) {
+			const auto hex = math::formatHexColor(math::linearToSrgb(pickers[2]->value()));
+			const auto text = std::format("Last event: {} {}", phase_, std::string_view { hex });
+			return findText(gallery, text) != nullptr;
+		};
+		const auto press = [&](const auto key_) {
+			// Enter on a recent swatch would pick it instead
+			mounted->router.focus(mounted->window, pickers[2]->hexField());
+			mounted->router.route(mounted->window, engine::input::event::KeyboardEvent { key_, true, 0u });
+			mounted->tick();
+		};
+		const auto filled = [&](const std::size_t picker_) {
+			return std::ranges::count_if(
+				pickers[picker_]->recents(),
+				[](const auto& swatch_) { return swatch_->color().has_value(); }
+			);
+		};
+		const auto before = filled(0uz);
+		ASSERT_LT(before, static_cast<std::ptrdiff_t>(pickers[0]->recents().size()));
+
+		const auto pick = [&](const u32 recent_) { mounted->click(Mounted::centerOf(pickers[2]->recents()[recent_])); };
+		const auto start = hexOf();
+		pick(1u);
+		ASSERT_NE(hexOf(), start);
+		press(engine::input::key::escape);
+		EXPECT_TRUE(shows(start));
+		EXPECT_TRUE(line("cancel"));
+
+		// No recent color, so the commit adds one
+		mounted->click(Mounted::centerOf(pickers[2]->area()));
+		const auto committed = hexOf();
+		ASSERT_NE(committed, start);
+		press(engine::input::key::enter);
+		EXPECT_TRUE(line("commit"));
+		mounted->tick();
+		for (auto i = 0uz; i < pickers.size(); ++i) {
+			EXPECT_EQ(filled(i), before + 1) << i;
+		}
+
+		pick(2u);
+		ASSERT_NE(hexOf(), committed);
+		EXPECT_TRUE(line("change"));
+		EXPECT_EQ(filled(0uz), before + 1);
+
+		press(engine::input::key::escape);
+		EXPECT_TRUE(shows(committed));
+		EXPECT_TRUE(line("cancel"));
+		EXPECT_EQ(filled(0uz), before + 1);
+	}
+
 	TEST_F(KitLayout, GalleryBuildsEveryPrimitive) {
 		using enum InteractiveStateFlagBits;
 		using Names = uikit::UikitComponentNames;
@@ -1210,9 +1512,9 @@ namespace hg::test {
 		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 73 field rows,
 		 * the link button, 4 fold headers, add and remove of the dependent list and 3 icon buttons
 		 * 3 clickable chips and, in each of the 2 overflow rows, 6 chips and "+N", 2 chevrons of the component tree,
-		 * the 2 words of 4 cascade splits. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 151uz);
-		EXPECT_EQ(count<uikit::SegmentGroup>(all), 11uz);
+		 * the 2 words of 4 cascade splits, the eyedropper of 3 color pickers. */
+		EXPECT_EQ(count<uikit::ActionButton>(all), 154uz);
+		EXPECT_EQ(count<uikit::SegmentGroup>(all), 14uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
 		EXPECT_EQ(count<uikit::Slider>(all), 28uz);
@@ -1271,7 +1573,7 @@ namespace hg::test {
 		 * 29 vector axes and the mass, the number and the vector of the searched rows,
 		 * and the 6 sliders with numbers and 2 for each of the 8 ranges. */
 		EXPECT_EQ(count<uikit::InputFloat>(all), 74uz);
-		EXPECT_EQ(count<uikit::InputText>(all), 12uz);
+		EXPECT_EQ(count<uikit::InputText>(all), 18uz);
 		EXPECT_EQ(count<uikit::FieldLabel>(all), 73uz);
 
 		const auto fieldRows = rowsOf<uikit::InputFloat>(all);
@@ -1291,10 +1593,14 @@ namespace hg::test {
 			EXPECT_FLOAT_EQ(host->getLayoutAttributes().template valueOf<attr::BoxLayout::minWidth>().value, width_);
 			EXPECT_FLOAT_EQ(host->getLayoutAttributes().template valueOf<attr::BoxLayout::maxWidth>().value, width_);
 		};
-		// A field row sizes its control itself, the component tree its search field
+		// A field row sizes its control itself, the component tree its search field, the color picker its fields
 		auto inRows = Vector<sptr<Widget>> {};
 		auto inTree = Vector<sptr<Widget>> {};
+		auto inPicker = Vector<sptr<Widget>> {};
 		for (const auto& widget : all) {
+			if (Cast<uikit::ColorPicker>(widget) != nullptr) {
+				collect(widget, inPicker);
+			}
 			if (Cast<uikit::FieldRow>(widget) != nullptr) {
 				collect(widget, inRows);
 			}
@@ -1304,7 +1610,11 @@ namespace hg::test {
 		}
 
 		for (const auto& widget : all) {
-			if (std::ranges::contains(inRows, widget) || std::ranges::contains(inTree, widget)) {
+			if (
+				std::ranges::contains(inRows, widget) ||
+				std::ranges::contains(inTree, widget) ||
+				std::ranges::contains(inPicker, widget)
+			) {
 				continue;
 			}
 
@@ -1428,8 +1738,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 147 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 147uz + 35uz + 14uz + 2uz + 5uz + 3uz);
+		/* 150 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 150uz + 35uz + 14uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {
@@ -1443,8 +1753,9 @@ namespace hg::test {
 
 		/* 8 form rows, 7 mixed, 7 without value, 14 disabled or read-only and the rejected entry,
 		 * then 5 rows in the folds, 4 searched ones and 10 of the vector and dependent sections,
-		 * and the 6 sliders with numbers, the 8 ranges and the 4 cascade splits. */
-		EXPECT_EQ(count<uikit::FieldRow>(all), 74uz);
+		 * and the 6 sliders with numbers, the 8 ranges and the 4 cascade splits,
+		 * and the 12 gradient and 3 swatch rows. */
+		EXPECT_EQ(count<uikit::FieldRow>(all), 89uz);
 		EXPECT_EQ(count<uikit::InputSegment>(all), 8uz);
 		EXPECT_EQ(count<uikit::InputCheckbox>(all), 5uz);
 		EXPECT_EQ(count<uikit::InputSwitch>(all), 6uz);
@@ -1457,7 +1768,7 @@ namespace hg::test {
 			std::back_inserter(rows),
 			[](const auto& w_) { return Cast<uikit::FieldRow>(w_) != nullptr; }
 		);
-		ASSERT_EQ(rows.size(), 74uz);
+		ASSERT_EQ(rows.size(), 89uz);
 
 		// Only the number starts off its default, so only its label is marked
 		const auto form = allOf<uikit::FieldRow>(sectionOf(all, "Form rows"));
@@ -3138,5 +3449,515 @@ namespace hg::test {
 			"Point Light",
 			"Point Light 6"
 		);
+	}
+
+	namespace {
+		constexpr auto pickerTabs = std::array {
+			uikit::ColorPickerTab::eTemperature, uikit::ColorPickerTab::eRgb, uikit::ColorPickerTab::eHsv
+		};
+
+		// Left, top, right and bottom of a box
+		[[nodiscard]] math::fvec4 edgesOf(ref<const Widget> widget_) {
+			const auto& box = widget_.getLayoutState();
+			return {
+				box.layoutOffset.x, box.layoutOffset.y,
+				box.layoutOffset.x + box.layoutSize.x, box.layoutOffset.y + box.layoutSize.y
+			};
+		}
+	}
+
+	/* The colour picker in a window, shown on one of its tabs */
+	class ColourPickerLayout : public KitLayout {
+	protected:
+		struct Shown {
+			sptr<uikit::ColorPicker> picker;
+			uptr<Mounted> window;
+			// The surface of the picker, the text fields and the eyedropper
+			sptr<Widget> surface;
+			sptr<Widget> pair;
+			sptr<Widget> hex;
+			sptr<Widget> kelvin;
+			sptr<Widget> eyedropper;
+			Vector<sptr<uikit::Text>> texts;
+
+		public:
+			[[nodiscard]] sptr<uikit::Text> text(const StringView text_) const {
+				const auto found = hg::FindIf(texts, [&](const auto& it_) { return it_->getText() == text_; });
+				return found != texts.end() ? *found : nullptr;
+			}
+
+			// The part of the row of the letter, the given number of places behind it
+			[[nodiscard]] sptr<Widget> behind(const StringView letter_, const std::size_t places_) const {
+				const auto letter = text(letter_);
+				const auto& row = *letter->parent()->children();
+				auto at = 0uz;
+				while (row[at] != letter) {
+					++at;
+				}
+				return row[at + places_];
+			}
+		};
+
+	protected:
+		[[nodiscard]] Shown show(const uikit::ColorPickerTab tab_) {
+			using Names = uikit::UikitComponentNames;
+
+			auto result = Shown {};
+			result.picker = uikit::makeColorPicker(
+				{
+					.recent = make_sptr<uikit::RecentColors>(),
+					.eyedropperIcon = [](ref<const Widget> button_) {
+						return editor::ui::makeIcon(
+							"picker.eyedropper"sv,
+							editor::ui::EditorUiComponentNames::iconButtonGlyph,
+							button_
+						);
+					}
+				}
+			);
+			// As window content the picker would fill the window, a column leaves it its own height
+			auto host = make_sptr<uikit::VerticalLayout>();
+			host->addChild(result.picker);
+			result.window = mountWindow(host);
+			result.picker->setTab(tab_);
+			result.window->tick();
+			result.window->tick();
+
+			const auto root = sptr<Widget> { result.picker };
+			result.surface = surfaceOf(root, Names::colorPicker);
+			result.pair = surfaceOf(root, Names::colorSwatchPair);
+			result.hex = surfaceOf(result.picker->hexField(), Names::field);
+			result.kelvin = surfaceOf(result.picker->kelvinField(), Names::field);
+			result.eyedropper = surfaceOf(root, Names::colorPickerEyedropper);
+
+			auto all = Vector<sptr<Widget>> {};
+			collect(root, all);
+			result.texts = allOf<uikit::Text>(all);
+			return result;
+		}
+
+		// Every part the page of the tab should have is there and has a height, so no test passes on an empty page
+		static void assertPage(ref<const Shown> shown_, const uikit::ColorPickerTab tab_) {
+			using Names = uikit::UikitComponentNames;
+
+			const auto there = [](ref<const sptr<Widget>> part_, const StringView what_) {
+				ASSERT_NE(part_, nullptr) << what_;
+				EXPECT_GT(edgesOf(*part_).w - edgesOf(*part_).y, 0.F) << what_;
+			};
+			const auto words = [&](const StringView text_) { there(shown_.text(text_), text_); };
+
+			ASSERT_NE(shown_.picker, nullptr);
+			ASSERT_NO_FATAL_FAILURE(there(shown_.surface, "picker"));
+			ASSERT_NO_FATAL_FAILURE(there(shown_.pair, "pair"));
+			ASSERT_NO_FATAL_FAILURE(there(shown_.hex, "hex"));
+			ASSERT_NO_FATAL_FAILURE(there(shown_.kelvin, "kelvin"));
+			ASSERT_NO_FATAL_FAILURE(there(shown_.eyedropper, "eyedropper"));
+			ASSERT_NO_FATAL_FAILURE(words("RECENT"));
+
+			ASSERT_GE(shown_.picker->recents().size(), 2uz);
+			for (const auto& swatch : shown_.picker->recents()) {
+				ASSERT_NO_FATAL_FAILURE(there(swatch, "recent"));
+			}
+
+			if (tab_ != uikit::ColorPickerTab::eRgb) {
+				ASSERT_NO_FATAL_FAILURE(there(shown_.picker->area(), "area"));
+				ASSERT_NE(shown_.picker->bar(), nullptr);
+				ASSERT_FALSE(shown_.picker->bar()->children()->empty());
+				ASSERT_NO_FATAL_FAILURE(there((*shown_.picker->bar()->children())[0], "bar"));
+			}
+
+			if (tab_ == uikit::ColorPickerTab::eTemperature) {
+				for (const auto* const caption : { "1900 K candle", "5600 K day", "10 000 K sky" }) {
+					ASSERT_NO_FATAL_FAILURE(words(caption));
+				}
+				return;
+			}
+
+			for (auto i = 0u; i < 3u; ++i) {
+				ASSERT_NE(shown_.picker->number(i), nullptr) << i;
+				ASSERT_NO_FATAL_FAILURE(there(surfaceOf(shown_.picker->number(i), Names::field), "number"));
+			}
+
+			const auto rgb = tab_ == uikit::ColorPickerTab::eRgb;
+			for (const auto* const letter : rgb ?
+					std::array { "R", "G", "B" } :
+					std::array { "H", "S", "V" }) {
+				ASSERT_NO_FATAL_FAILURE(words(letter));
+				if (rgb) {
+					ASSERT_NO_FATAL_FAILURE(there(surfaceOf(shown_.behind(letter, 2uz), Names::sliderBar), letter));
+				}
+			}
+		}
+	};
+
+	TEST_F(ColourPickerLayout, DisabledEyedropperHasADimmedGlyph) {
+		const auto shown = show(uikit::ColorPickerTab::eRgb);
+		ASSERT_NE(shown.eyedropper, nullptr);
+
+		const auto& parts = *shown.eyedropper->parent()->children();
+		ASSERT_EQ(parts.size(), 2uz);
+		const auto glyph = hg::Cast<uikit::Surface>(parts[1]);
+		ASSERT_NE(glyph, nullptr);
+		EXPECT_EQ(
+			glyph->getStyleAttributes().valueOf<attr::PaintStyle::tint>(),
+			editor::ui::dimmed(editor::ui::editorTokens.coal.n9)
+		);
+	}
+
+	TEST_F(ColourPickerLayout, MessageStartsWithTheHexRowAndWraps) {
+		const auto shown = show(uikit::ColorPickerTab::eHsv);
+		const auto field = shown.picker->hexField();
+		auto reason = String { "No." };
+		field->check = [&reason](const StringView) {
+			return reason;
+		};
+
+		// The text which shows the reason after it was refused
+		const auto refused = [&shown, &field, &reason] {
+			auto& router = shown.window->router;
+			router.blur(shown.window->window);
+			router.focus(shown.window->window, field);
+			router.route(shown.window->window, engine::input::event::TextInputEvent { String { "zz" }, false });
+			router.blur(shown.window->window);
+			shown.window->tick();
+			shown.window->tick();
+
+			auto all = Vector<sptr<Widget>> {};
+			collect(shown.picker, all);
+			const auto texts = allOf<uikit::Text>(all);
+			const auto found = hg::FindIf(texts, [&](const auto& it_) { return it_->getText().starts_with(reason); });
+			return found != texts.end() ? *found : nullptr;
+		};
+
+		reason = "This is not a color which the picker can read, so type six hex digits, for example #FFE1BD.";
+		const auto message = refused();
+		ASSERT_NE(message, nullptr);
+
+		const auto outer = edgesOf(*shown.surface);
+		const auto box = edgesOf(*message);
+		EXPECT_FLOAT_EQ(outer.z - outer.x, 250.F);
+		EXPECT_FLOAT_EQ(box.x - outer.x, 13.F);
+		// Without a font a text has no size, so the width of its column and its wrap are all which can be checked
+		EXPECT_FLOAT_EQ(edgesOf(*message->parent()).z, outer.z - 13.F);
+		EXPECT_EQ(message->getStyleAttributes().valueOf<attr::TextStyle::textWrap>(), ReflowWrap::eWrap);
+		// Below the row with the hex field
+		EXPECT_GE(box.y, edgesOf(*shown.hex).w);
+		EXPECT_LE(box.w, outer.w);
+	}
+
+	TEST_F(ColourPickerLayout, ColourPickerTabsKeepTheirHeight) {
+		auto height = Opt<f32> {};
+		for (const auto tab : pickerTabs) {
+			const auto shown = show(tab);
+			ASSERT_NO_FATAL_FAILURE(assertPage(shown, tab));
+			const auto outer = edgesOf(*shown.surface);
+			EXPECT_FLOAT_EQ(outer.z - outer.x, 250.F);
+			if (height != None) {
+				EXPECT_FLOAT_EQ(outer.w - outer.y, *height);
+			}
+			height = outer.w - outer.y;
+
+			auto all = Vector<sptr<Widget>> {};
+			collect(shown.picker, all);
+			for (const auto& surface : allOf<uikit::Surface>(all)) {
+				const auto box = edgesOf(*surface);
+				if (box.z <= box.x || box.w <= box.y) {
+					continue;
+				}
+
+				EXPECT_GE(box.x, outer.x) << surface->component;
+				EXPECT_GE(box.y, outer.y) << surface->component;
+				EXPECT_LE(box.z, outer.z) << surface->component;
+				EXPECT_LE(box.w, outer.w) << surface->component;
+			}
+		}
+	}
+
+	TEST_F(ColourPickerLayout, ColourPickerEdgesLineUp) {
+		for (const auto tab : pickerTabs) {
+			const auto shown = show(tab);
+			ASSERT_NO_FATAL_FAILURE(assertPage(shown, tab));
+			const auto outer = edgesOf(*shown.surface);
+			const auto left = [&](ref<const Widget> part_, ptr<const char> what_) {
+				EXPECT_NEAR(edgesOf(part_).x - outer.x, 13.F, 0.01F) << what_ << " " << static_cast<u32>(tab);
+			};
+			const auto right = [&](ref<const Widget> part_, ptr<const char> what_) {
+				EXPECT_NEAR(outer.z - edgesOf(part_).z, 13.F, 0.01F) << what_ << " " << static_cast<u32>(tab);
+			};
+
+			// The column of the picker holds the tabs first, inside their inset
+			const auto column = (*shown.surface->parent()->children())[1];
+			const auto tabs = (*(*column->children())[0]->children())[0];
+			left(*tabs, "tabs");
+			right(*tabs, "tabs");
+			left(*shown.pair, "pair");
+			right(*shown.kelvin, "kelvin");
+			left(*shown.text("RECENT"), "recent");
+			left(*shown.picker->recents()[0], "first recent");
+			EXPECT_NEAR(outer.w - edgesOf(*shown.eyedropper).w, 13.F, 0.01F) << "bottom " << static_cast<u32>(tab);
+
+			if (tab == uikit::ColorPickerTab::eRgb) {
+				for (const auto* const letter : { "R", "G", "B" }) {
+					left(*shown.text(letter), letter);
+				}
+				for (auto i = 0u; i < 3u; ++i) {
+					ASSERT_NE(shown.picker->number(i), nullptr);
+					right(*surfaceOf(shown.picker->number(i), uikit::UikitComponentNames::field), "number");
+				}
+				continue;
+			}
+
+			const auto area = shown.picker->area();
+			const auto bar = shown.picker->bar();
+			ASSERT_NE(area, nullptr);
+			ASSERT_NE(bar, nullptr);
+			left(*area, "area");
+			right(*area, "area");
+			left(*(*bar->children())[0], "bar");
+			right(*(*bar->children())[0], "bar");
+			if (tab == uikit::ColorPickerTab::eHsv) {
+				left(*shown.text("H"), "H");
+				right(*surfaceOf(shown.picker->number(2u), uikit::UikitComponentNames::field), "V");
+
+			} else {
+				left(*shown.text("1900 K candle"), "first caption");
+				// Without a font a caption has no width, so its row stands for the right end
+				right(*shown.text("10 000 K sky")->parent(), "captions");
+			}
+		}
+	}
+
+	TEST_F(ColourPickerLayout, ColourPickerKeepsItsGaps) {
+		using Names = uikit::UikitComponentNames;
+
+		for (const auto tab : pickerTabs) {
+			const auto shown = show(tab);
+			ASSERT_NO_FATAL_FAILURE(assertPage(shown, tab));
+			const auto column = (*shown.surface->parent()->children())[1];
+			const auto tabs = edgesOf(*(*(*column->children())[0]->children())[0]);
+			const auto well = [&](const u32 index_) {
+				return edgesOf(*surfaceOf(shown.picker->number(index_), Names::field));
+			};
+			const auto recent = edgesOf(*shown.text("RECENT"));
+			const auto& recents = shown.picker->recents();
+
+			EXPECT_FLOAT_EQ(edgesOf(*shown.hex).x - edgesOf(*shown.pair).z, 8.F);
+			EXPECT_FLOAT_EQ(edgesOf(*shown.kelvin).x - edgesOf(*shown.hex).z, 8.F);
+			EXPECT_FLOAT_EQ(edgesOf(*shown.eyedropper).y - recent.w, 6.F);
+			EXPECT_FLOAT_EQ(edgesOf(*recents[0]).y - recent.w, 9.F);
+			EXPECT_FLOAT_EQ(edgesOf(*recents[1]).x - edgesOf(*recents[0]).z, 5.F);
+			EXPECT_FLOAT_EQ(edgesOf(*shown.eyedropper).x - edgesOf(*recents.back()).z, 5.F);
+
+			if (tab == uikit::ColorPickerTab::eRgb) {
+				ASSERT_NE(shown.picker->number(0u), nullptr);
+				EXPECT_FLOAT_EQ(well(0u).y - tabs.w, 10.F);
+				EXPECT_FLOAT_EQ(well(1u).y - well(0u).w, 8.F);
+				EXPECT_FLOAT_EQ(well(2u).y - well(1u).w, 8.F);
+				for (const auto* const letter : { "R", "G", "B" }) {
+					const auto track = surfaceOf(shown.behind(letter, 2uz), Names::sliderBar);
+					ASSERT_NE(track, nullptr);
+					EXPECT_FLOAT_EQ(edgesOf(*track).x - edgesOf(*shown.text(letter)).z, 8.F) << letter;
+				}
+				continue;
+			}
+
+			ASSERT_NE(shown.picker->area(), nullptr);
+			ASSERT_NE(shown.picker->bar(), nullptr);
+			const auto area = edgesOf(*shown.picker->area());
+			const auto bar = edgesOf(*(*shown.picker->bar()->children())[0]);
+			EXPECT_FLOAT_EQ(bar.w - bar.y, 12.F);
+			EXPECT_FLOAT_EQ(area.y - tabs.w, 10.F);
+			EXPECT_FLOAT_EQ(bar.y - area.w, 10.F);
+
+			if (tab == uikit::ColorPickerTab::eTemperature) {
+				EXPECT_FLOAT_EQ(edgesOf(*shown.text("5600 K day")).y - bar.w, 6.F);
+				continue;
+			}
+
+			EXPECT_FLOAT_EQ(well(0u).y - bar.w, 10.F);
+			EXPECT_FLOAT_EQ(edgesOf(*shown.hex).y - well(0u).w, 10.F);
+			EXPECT_FLOAT_EQ(recent.y - edgesOf(*shown.hex).w, 10.F);
+			EXPECT_FLOAT_EQ(well(0u).x - edgesOf(*shown.text("H")).z, 8.F);
+			EXPECT_FLOAT_EQ(edgesOf(*shown.text("S")).x - well(0u).z, 8.F);
+			EXPECT_FLOAT_EQ(edgesOf(*shown.text("V")).x - well(1u).z, 8.F);
+		}
+	}
+
+	TEST_F(ColourPickerLayout, ColourPickerTextsLeaveRoomForDescenders) {
+		for (const auto tab : pickerTabs) {
+			const auto shown = show(tab);
+			ASSERT_NO_FATAL_FAILURE(assertPage(shown, tab));
+			auto checked = 0uz;
+			for (const auto* const words : {
+					"RECENT", "R", "G", "B", "H", "S", "V", "1900 K candle", "5600 K day", "10 000 K sky"
+				}) {
+				const auto text = shown.text(words);
+				if (text == nullptr) {
+					continue;
+				}
+
+				++checked;
+				// Without a font a line is 0 high, so the box is its padding
+				const auto box = edgesOf(*text);
+				const auto& padding = text->getLayoutAttributes().valueOf<attr::BoxLayout::padding>();
+				EXPECT_GE(padding.w, editor::ui::editorTokens.size.fieldTextDescent) << words;
+				EXPECT_GE(box.w - box.y, padding.y + padding.w) << words;
+				const auto row = edgesOf(*text->parent());
+				EXPECT_GE(box.y, row.y) << words;
+				EXPECT_LE(box.w, row.w) << words;
+			}
+			EXPECT_GE(checked, 4uz);
+		}
+	}
+
+	TEST_F(ColourPickerLayout, ColourPickerRowsAreCentred) {
+		using Names = uikit::UikitComponentNames;
+
+		const auto middle = [](ref<const sptr<Widget>> part_) {
+			const auto span = paintedSpan(part_);
+			return (span.x + span.y) * 0.5F;
+		};
+		const auto boxMiddle = [](ref<const sptr<Widget>> part_) {
+			const auto box = edgesOf(*part_);
+			return (box.y + box.w) * 0.5F;
+		};
+
+		for (const auto tab : pickerTabs) {
+			const auto shown = show(tab);
+			ASSERT_NO_FATAL_FAILURE(assertPage(shown, tab));
+			EXPECT_NEAR(middle(shown.picker->hexField()), middle(shown.pair), 0.5F);
+			EXPECT_NEAR(middle(shown.picker->kelvinField()), middle(shown.pair), 0.5F);
+			for (const auto& swatch : shown.picker->recents()) {
+				EXPECT_NEAR(middle(swatch), middle(shown.eyedropper), 0.5F);
+			}
+
+			const auto button = shown.eyedropper->parent();
+			const auto outer = edgesOf(*button);
+			const auto glyph = edgesOf(*(*button->children())[1]);
+			EXPECT_FLOAT_EQ(glyph.x - outer.x, outer.z - glyph.z);
+			EXPECT_FLOAT_EQ(glyph.y - outer.y, outer.w - glyph.w);
+			EXPECT_FLOAT_EQ(glyph.z - glyph.x, 14.F);
+
+			if (tab == uikit::ColorPickerTab::eRgb) {
+				auto i = 0u;
+				for (const auto* const letter : { "R", "G", "B" }) {
+					const auto number = shown.picker->number(i++);
+					ASSERT_NE(number, nullptr);
+					const auto track = surfaceOf(shown.behind(letter, 2uz), Names::sliderBar);
+					ASSERT_NE(track, nullptr);
+					EXPECT_NEAR(boxMiddle(shown.text(letter)), middle(number), 0.5F) << letter;
+					EXPECT_NEAR(boxMiddle(track), middle(number), 0.5F) << letter;
+				}
+
+			} else if (tab == uikit::ColorPickerTab::eHsv) {
+				auto i = 0u;
+				for (const auto* const letter : { "H", "S", "V" }) {
+					const auto number = shown.picker->number(i++);
+					ASSERT_NE(number, nullptr);
+					EXPECT_NEAR(boxMiddle(shown.text(letter)), middle(number), 0.5F) << letter;
+				}
+			}
+		}
+	}
+
+	TEST_F(ColourPickerLayout, ColourPickerNumbersKeepTheirPlaces) {
+		using Names = uikit::UikitComponentNames;
+
+		const auto shown = show(uikit::ColorPickerTab::eHsv);
+		ASSERT_NO_FATAL_FAILURE(assertPage(shown, uikit::ColorPickerTab::eHsv));
+		const auto wells = [&] {
+			auto result = std::array<math::fvec4, 3> {};
+			for (auto i = 0u; i < 3u; ++i) {
+				result[i] = edgesOf(*surfaceOf(shown.picker->number(i), Names::field));
+			}
+			return result;
+		};
+		const auto before = wells();
+
+		// Without a font no text has a width, so one value gets a width which still fits its cell
+		auto all = Vector<sptr<Widget>> {};
+		collect(shown.picker->number(0u), all);
+		const auto texts = allOf<uikit::Text>(all);
+		ASSERT_FALSE(texts.empty());
+		texts.front()->set<attr::BoxLayout::minWidth>({ ReflowUnitType::eAbsolute, 30.F });
+		shown.window->tick();
+		shown.window->tick();
+
+		const auto after = wells();
+		for (auto i = 0u; i < 3u; ++i) {
+			EXPECT_NEAR(after[i].x, before[i].x, 0.01F) << i;
+			EXPECT_NEAR(after[i].z - after[i].x, after[0].z - after[0].x, 0.01F) << i;
+		}
+	}
+
+	TEST_F(ColourPickerLayout, ColourPickerRingsAreNotCut) {
+		using Names = uikit::UikitComponentNames;
+
+		const auto ringSize = editor::ui::editorTokens.size.sliderHandleRing;
+		const auto fieldRing = editor::ui::editorTokens.size.fieldRingSpace;
+		// Every row, column, grid and box cuts at its own box, a stack and a track do not
+		const auto expectRing = [](
+			ref<const sptr<Widget>> part_,
+			const f32 ring_,
+			ref<const Widget> picker_,
+			const auto what_
+		) {
+			const auto inner = edgesOf(*part_);
+			for (auto parent = part_->parent(); parent != nullptr && parent.get() != &picker_; parent = parent->parent()) {
+				if (Cast<uikit::HorizontalLayout>(parent) == nullptr && Cast<uikit::VerticalLayout>(parent) == nullptr &&
+					!parent->getTag().starts_with("UniformGridPanel")) {
+					continue;
+				}
+
+				const auto outer = edgesOf(*parent);
+				EXPECT_GE(inner.x - ring_, outer.x) << what_ << parent->getTag();
+				EXPECT_GE(inner.y - ring_, outer.y) << what_ << parent->getTag();
+				EXPECT_LE(inner.z + ring_, outer.z) << what_ << parent->getTag();
+				EXPECT_LE(inner.w + ring_, outer.w) << what_ << parent->getTag();
+			}
+		};
+
+		for (const auto tab : pickerTabs) {
+			const auto shown = show(tab);
+			ASSERT_NO_FATAL_FAILURE(assertPage(shown, tab));
+			const auto& recents = shown.picker->recents();
+			for (const auto& swatch : { recents.front(), recents.back() }) {
+				expectRing(swatch, ringSize, *shown.picker, "swatch ");
+			}
+			expectRing(shown.hex, fieldRing, *shown.picker, "hex ");
+			expectRing(shown.kelvin, fieldRing, *shown.picker, "kelvin ");
+			for (auto i = 0u; i < 3u && tab != uikit::ColorPickerTab::eTemperature; ++i) {
+				expectRing(
+					surfaceOf(shown.picker->number(i), Names::field),
+					fieldRing,
+					*shown.picker,
+					"number "
+				);
+			}
+
+			if (tab == uikit::ColorPickerTab::eRgb) {
+				continue;
+			}
+
+			const auto area = shown.picker->area();
+			const auto bar = shown.picker->bar();
+			ASSERT_NE(area, nullptr);
+			ASSERT_NE(bar, nullptr);
+			for (const auto& corner : {
+					math::dvec2 { 0., 0. }, math::dvec2 { 1., 0. }, math::dvec2 { 0., 1. }, math::dvec2 { 1., 1. }
+				}) {
+				area->setAreaPosition(corner);
+				area->setStyleState(InteractiveStateFlagBits::eFocus, true);
+				shown.window->tick();
+				const auto handle = surfaceOf(area, Names::colorAreaHandle);
+				ASSERT_NE(handle, nullptr);
+				expectRing(handle, ringSize, *shown.picker, "area ");
+			}
+			for (const auto end : { 0., 1. }) {
+				bar->setPosition(0u, end);
+				shown.window->tick();
+				expectRing(bar->handle(0u), ringSize, *shown.picker, "bar ");
+			}
+		}
 	}
 }

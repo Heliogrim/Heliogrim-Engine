@@ -177,6 +177,47 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto sliderGap = "slider-gap"sv;
 		constexpr static auto sliderNumber = "slider-number"sv;
 
+		constexpr static auto colorArea = "color-area"sv;
+		constexpr static auto colorAreaHue = "color-area-hue"sv;
+		constexpr static auto colorAreaShade = "color-area-shade"sv;
+		constexpr static auto colorAreaHandle = "color-area-handle"sv;
+
+		constexpr static auto colorBarTrack = "color-bar-track"sv;
+		constexpr static auto colorBar = "color-bar"sv;
+		constexpr static auto colorBarHandle = "color-bar-handle"sv;
+
+		constexpr static auto colorSwatch = "color-swatch"sv;
+		constexpr static auto colorSwatchRecent = "color-swatch-recent"sv;
+		constexpr static auto colorSwatchEmpty = "color-swatch-empty"sv;
+
+		constexpr static auto colorPicker = "color-picker"sv;
+		constexpr static auto colorPickerPage = "color-picker-page"sv;
+		constexpr static auto colorPickerCaption = "color-picker-caption"sv;
+		constexpr static auto colorPickerLabel = "color-picker-label"sv;
+		constexpr static auto colorPickerEyedropper = "color-picker-eyedropper"sv;
+		constexpr static auto colorSwatchPair = "color-swatch-pair"sv;
+		constexpr static auto colorSwatchBefore = "color-swatch-before"sv;
+		constexpr static auto colorSwatchNow = "color-swatch-now"sv;
+		constexpr static auto colorPickerTabs = "color-picker-tabs"sv;
+		constexpr static auto colorPickerInset = "color-picker-inset"sv;
+		constexpr static auto colorPickerRingInset = "color-picker-ring-inset"sv;
+		constexpr static auto colorPickerNumbersInset = "color-picker-numbers-inset"sv;
+		constexpr static auto colorPickerKelvin = "color-picker-kelvin"sv;
+		constexpr static auto colorPickerGapTabs = "color-picker-gap-tabs"sv;
+		constexpr static auto colorPickerGapRows = "color-picker-gap-rows"sv;
+		constexpr static auto colorPickerGapBar = "color-picker-gap-bar"sv;
+		constexpr static auto colorPickerGapCaption = "color-picker-gap-caption"sv;
+		constexpr static auto colorPickerGapNumbers = "color-picker-gap-numbers"sv;
+		constexpr static auto colorPickerGapSliders = "color-picker-gap-sliders"sv;
+		constexpr static auto colorPickerGapSwatches = "color-picker-gap-swatches"sv;
+		constexpr static auto colorPickerGapRecent = "color-picker-gap-recent"sv;
+		constexpr static auto colorPickerGapRecents = "color-picker-gap-recents"sv;
+		constexpr static auto colorPickerGapBottom = "color-picker-gap-bottom"sv;
+		constexpr static auto colorPickerGapRing = "color-picker-gap-ring"sv;
+		constexpr static auto colorPickerGapBesideRing = "color-picker-gap-beside-ring"sv;
+		constexpr static auto colorPickerGapBetweenRings = "color-picker-gap-between-rings"sv;
+		constexpr static auto colorPickerGapBeside = "color-picker-gap-beside"sv;
+
 		constexpr static auto cascadeTrack = "cascade-track"sv;
 		constexpr static auto cascadeAxis = "cascade-axis"sv;
 		constexpr static auto cascadeSegment = "cascade-segment"sv;
