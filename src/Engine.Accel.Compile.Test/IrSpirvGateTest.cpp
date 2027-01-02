@@ -540,27 +540,106 @@ namespace AccelCompile {
 	}
 
 	TEST(IrSpirvGateTest, SubgroupComputeGate) {
-		const std::array stages {
-			GateStage {
+		struct Shader {
+			hg::StringView source;
+			hg::Vector<hg::String> operations;
+			/* sorted, one entry for each instruction which the optimizer has to keep */
+			hg::Vector<hg::String> instructions;
+		};
+
+		/* after the first: the sources of the subgroup tests in Engine.Graphics.Gpu.Test, which CI cannot run */
+		const std::array shaders {
+			Shader {
 				"@input (mode = bind, id = \"buf\", class = storage, access = read_write) block buf { u32[] data; };\n"
 				"@compute (local_size = [64, 1, 1])\nfn main() {\n"
 				"\tif (local_invocation_index == 0u) { buf.data[0] = 1u; }\n"
 				"\tbuf.data[1] = u32(subgroup_any(buf.data[2] > 3u)) + subgroup_add(1u);\n}\n",
-				EntryKind::eCompute
+				{ "subgroup_add", "subgroup_any" },
+				{ "OpGroupNonUniformAny", "OpGroupNonUniformIAdd" }
+			},
+			/* `subgroupBranchSource` of ComputeKindTest.cpp */
+			Shader {
+				"@input (mode = bind, id = \"src\", class = storage, access = read) block src { u32[] values; };\n"
+				"@output (mode = bind, id = \"dst\", class = storage, access = write) block dst { u32[] values; };\n"
+				"@compute (local_size = [256, 1, 1])\n"
+				"fn main() {\n"
+				"\tlet at = local_invocation_index * 4u;\n"
+				"\tlet same = 0u;\n"
+				"\tif ((local_invocation_index & 1u) == 0u) { same = subgroup_add(1u); } else { same = subgroup_add(1u); }\n"
+				"\tdst.values[at] = subgroup_id;\n"
+				"\tdst.values[at + 1u] = same;\n"
+				"\tdst.values[at + 2u] = subgroup_count(true);\n"
+				"\tdst.values[at + 3u] = src.values[local_invocation_index];\n"
+				"}\n",
+				{ "subgroup_add", "subgroup_count" },
+				{
+					"OpGroupNonUniformBallot", "OpGroupNonUniformBallotBitCount",
+					"OpGroupNonUniformIAdd", "OpGroupNonUniformIAdd"
+				}
+			},
+			/* `subgroupPrefixSumSource` of ComputeKindTest.cpp */
+			Shader {
+				"@input (mode = bind, id = \"src\", class = storage, access = read) block src { u32[] values; };\n"
+				"@output (mode = bind, id = \"dst\", class = storage, access = write) block dst { u32[] values; };\n"
+				"workgroup counts: u32[256];\n"
+				"workgroup sums: u32[256];\n"
+				"@compute (local_size = [256, 1, 1])\n"
+				"fn main() {\n"
+				"\tlet running = subgroup_count(true);\n"
+				"\tif (subgroup_elect()) { counts[subgroup_id] = running; }\n"
+				"\tbarrier();\n"
+				"\tlet slot = subgroup_exclusive_count(true);\n"
+				"\tfor (let s = 0u; s < subgroup_id; ++s) { slot += counts[s]; }\n"
+				"\tlet value = src.values[slot];\n"
+				"\tlet total = subgroup_add(value);\n"
+				"\tif (subgroup_elect()) { sums[subgroup_id] = total; }\n"
+				"\tbarrier();\n"
+				"\tlet sum = subgroup_inclusive_add(value);\n"
+				"\tfor (let s = 0u; s < subgroup_id; ++s) { sum += sums[s]; }\n"
+				"\tdst.values[slot] = sum;\n"
+				"}\n",
+				{
+					"subgroup_add", "subgroup_count", "subgroup_elect",
+					"subgroup_exclusive_count", "subgroup_inclusive_add"
+				},
+				{
+					"OpGroupNonUniformBallot", "OpGroupNonUniformBallot",
+					"OpGroupNonUniformBallotBitCount", "OpGroupNonUniformBallotBitCount",
+					"OpGroupNonUniformElect", "OpGroupNonUniformElect",
+					"OpGroupNonUniformIAdd", "OpGroupNonUniformIAdd"
+				}
 			}
 		};
 		const GateResolver resolver = [](hg::StringView) -> hg::Opt<hg::String> { return hg::None; };
-		for (const auto tier : { Tier::eDev, Tier::eBuild }) {
-			const auto composed = composeStages(stages, {}, resolver, tier);
-			ASSERT_TRUE(composed.has_value()) << composed.error();
+		const std::regex groupInstruction { "OpGroupNonUniform\\w+" };
+		for (const auto& [source, operations, instructions] : shaders) {
+			for (const auto tier : { Tier::eDev, Tier::eBuild }) {
+				const std::array stages { GateStage { source, EntryKind::eCompute } };
+				const auto composed = composeStages(stages, {}, resolver, tier);
+				ASSERT_TRUE(composed.has_value()) << composed.error();
 
-			const auto& lowered = *composed->front()->getIntermediate();
-			EXPECT_TRUE(spirvValid(lowered));
-			EXPECT_EQ(
-				lowered.interface.subgroupOperations,
-				(hg::Vector<hg::String> { "subgroup_add", "subgroup_any" })
-			);
-			EXPECT_TRUE(lowered.interface.maximalReconvergence);
+				const auto& lowered = *composed->front()->getIntermediate();
+				EXPECT_TRUE(spirvValid(lowered));
+				EXPECT_EQ(lowered.interface.subgroupOperations, operations);
+				EXPECT_TRUE(lowered.interface.maximalReconvergence);
+
+				std::string text {};
+				ASSERT_TRUE(
+					spvtools::SpirvTools { SPV_ENV_VULKAN_1_3 }.Disassemble(
+						lowered.spirv,
+						&text,
+						SPV_BINARY_TO_TEXT_OPTION_NO_HEADER | SPV_BINARY_TO_TEXT_OPTION_FRIENDLY_NAMES
+					)
+				);
+				EXPECT_NE(text.find(" MaximallyReconvergesKHR"), std::string::npos) << text;
+
+				hg::Vector<hg::String> found {};
+				for (std::sregex_iterator at { text.begin(), text.end(), groupInstruction }, end {}; at != end; ++at) {
+					found.emplace_back(at->str().c_str());
+				}
+				std::ranges::sort(found);
+				EXPECT_EQ(found, instructions) << text;
+			}
 		}
 	}
 
