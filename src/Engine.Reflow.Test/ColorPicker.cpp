@@ -6,6 +6,7 @@
 
 #include "SliderFixture.hpp"
 #include "TestWindowManager.hpp"
+#include "WidgetTestKit.hpp"
 
 import Engine.Common;
 import Engine.Input;
@@ -54,6 +55,7 @@ namespace hg::test {
 				theme.addComponentStyle(UikitComponentNames::sliderHandle, handleStyle());
 				theme.addComponentStyle(UikitComponentNames::fieldHost, sized(40.F, 20.F));
 				theme.addComponentStyle(UikitComponentNames::colorPickerEyedropper, sized(24.F, 24.F));
+				theme.addComponentStyle(UikitComponentNames::fieldRowMessage, sized(40.F, 12.F));
 				return theme;
 			}
 
@@ -132,11 +134,8 @@ namespace hg::test {
 
 			// Presses the number of the hue and moves past the threshold of a scrub
 			void scrubHue() {
-				const auto& layout = picker->number(0u)->getLayoutState();
-				const auto at = std::pair {
-					static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x / 2.F),
-					static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y / 2.F)
-				};
+				const auto centre = centreOf(picker->number(0u));
+				const auto at = std::pair { static_cast<s32>(centre.x), static_cast<s32>(centre.y) };
 				mouseAt(at, true);
 				moveTo({ at.first + 30, at.second });
 			}
@@ -183,22 +182,8 @@ namespace hg::test {
 			return static_cast<bool>(widget_->styleStates() & InteractiveStateFlagBits::eFocus);
 		}
 
-		[[nodiscard]] sptr<Widget> findWidget(
-			ref<const sptr<Widget>> root_,
-			ref<const std::function<bool(ref<const sptr<Widget>>)>> matches_
-		) {
-			if (matches_(root_)) {
-				return root_;
-			}
-
-			if (const auto children = root_->children(); children != nullptr) {
-				for (const auto& child : *children) {
-					if (auto found = findWidget(child, matches_); found != nullptr) {
-						return found;
-					}
-				}
-			}
-			return nullptr;
+		[[nodiscard]] bool showsText(ref<const sptr<Widget>> root_, const StringView text_) {
+			return textIn(root_, text_) != nullptr;
 		}
 	}
 
@@ -260,11 +245,8 @@ namespace hg::test {
 
 			} else if (part == Part::eRed || part == Part::eHue) {
 				const auto target = part == Part::eRed ? picker->entry() : sptr<Widget> { picker->number(0u) };
-				const auto& layout = target->getLayoutState();
-				const auto at = std::pair {
-					static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x / 2.F),
-					static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y / 2.F)
-				};
+				const auto centre = centreOf(target);
+				const auto at = std::pair { static_cast<s32>(centre.x), static_cast<s32>(centre.y) };
 				mouseAt(at, true);
 				moveTo({ at.first + 30, at.second });
 
@@ -303,8 +285,10 @@ namespace hg::test {
 		EXPECT_EQ(picker->area(), nullptr);
 
 		// The segments change the tab, too
-		const auto layout = picker->children()->front();
-		const auto tabs = Cast<uikit::SegmentGroup>(layout->children()->front());
+		const auto root = picker->children()->front()->children()->front();
+		const auto column = (*root->children())[1];
+		const auto inset = column->children()->front();
+		const auto tabs = Cast<uikit::SegmentGroup>(inset->children()->front());
 		ASSERT_NE(tabs, nullptr);
 		tabs->onChange(0u);
 		runBindings();
@@ -990,12 +974,10 @@ namespace hg::test {
 	}
 
 	TEST_F(ColorPicker, EyedropperSaysWhy) {
-		const auto button = findWidget(
-			picker,
-			[](ref<const sptr<Widget>> widget_) { return Cast<uikit::ActionButton>(widget_) != nullptr; }
-		);
-		ASSERT_NE(button, nullptr);
-		EXPECT_FALSE(Cast<uikit::ActionButton>(button)->isEnabled());
+		const auto buttons = allOf<uikit::ActionButton>(picker);
+		ASSERT_FALSE(buttons.empty());
+		const auto& button = buttons.front();
+		EXPECT_FALSE(button->isEnabled());
 
 		const auto& layout = button->getLayoutState();
 		::hg::discard = move(layout.layoutOffset.x + 5.F, layout.layoutOffset.y + 5.F);
@@ -1004,14 +986,7 @@ namespace hg::test {
 		tooltips->tick(start + std::chrono::milliseconds { 500 });
 		ASSERT_TRUE(tooltips->isOpen());
 
-		const auto reason = findWidget(
-			window,
-			[](ref<const sptr<Widget>> widget_) {
-				const auto text = Cast<uikit::Text>(widget_);
-				return text != nullptr && text->getText() == "Not available yet.";
-			}
-		);
-		EXPECT_NE(reason, nullptr);
+		EXPECT_TRUE(showsText(window, "Not available yet."));
 	}
 
 	TEST_F(ColorPicker, SameTextIsNoEdit) {
@@ -1145,11 +1120,9 @@ namespace hg::test {
 			type(red, "999");
 			EXPECT_TRUE(red->isDirty());
 
-			const auto group = findWidget(
-				picker,
-				[](ref<const sptr<Widget>> widget_) { return Cast<uikit::SegmentGroup>(widget_) != nullptr; }
-			);
-			ASSERT_NE(group, nullptr);
+			const auto groups = allOf<uikit::SegmentGroup>(picker);
+			ASSERT_FALSE(groups.empty());
+			const auto& group = groups.front();
 			if (click) {
 				// The third of three segments
 				const auto& layout = group->getLayoutState();
@@ -1286,16 +1259,13 @@ namespace hg::test {
 	}
 
 	TEST_F(ColorPicker, EnterOnATabCommits) {
-		const auto group = findWidget(
-			picker,
-			[](ref<const sptr<Widget>> widget_) { return Cast<uikit::SegmentGroup>(widget_) != nullptr; }
-		);
-		ASSERT_NE(group, nullptr);
-		const auto stop = findWidget(
-			group,
-			[](ref<const sptr<Widget>> widget_) { return widget_->isFocusable(); }
-		);
-		ASSERT_NE(stop, nullptr);
+		const auto groups = allOf<uikit::SegmentGroup>(picker);
+		ASSERT_FALSE(groups.empty());
+		const auto& group = groups.front();
+		const auto widgets = allOf<Widget>(group);
+		const auto found = std::ranges::find_if(widgets, [](ref<const sptr<Widget>> it_) { return it_->isFocusable(); });
+		ASSERT_NE(found, widgets.end());
+		const auto& stop = *found;
 
 		for (const auto enter : { key_code::enter, key_code::kpEnter }) {
 			SCOPED_TRACE(static_cast<s32>(enter));
@@ -1520,14 +1490,14 @@ namespace hg::test {
 					mouseAt(inArea(20, 20), false);
 
 				} else {
-					auto index = 0;
-					const auto track = findWidget(
-						picker,
-						[&index](ref<const sptr<Widget>> widget_) {
-							return Cast<uikit::SliderTrack>(widget_) != nullptr && index++ == 1;
-						}
-					);
-					const auto handle = Cast<uikit::SliderTrack>(track)->handle(0u);
+					const auto tracks = allOf<uikit::SliderTrack>(picker);
+					if (tracks.size() < 2uz) {
+						ADD_FAILURE() << "no green track";
+						return Shown {};
+					}
+
+					const auto track = sptr<Widget> { tracks[1] };
+					const auto handle = tracks[1]->handle(0u);
 					const auto& layout = (part == Case::eRedGreenHandle ? sptr<Widget> { handle } : track)->getLayoutState();
 					const auto at = std::pair {
 						static_cast<s32>(
@@ -1682,15 +1652,13 @@ namespace hg::test {
 			} else {
 				// The handle of the red slider is the entry of RGB, its track is around it
 				target = picker->entry();
-				const auto track = findWidget(
-					picker,
-					[&target](ref<const sptr<Widget>> widget_) {
-						const auto found = Cast<uikit::SliderTrack>(widget_);
-						return found != nullptr && sptr<Widget> { found->handle(0u) } == target;
-					}
+				const auto tracks = allOf<uikit::SliderTrack>(picker);
+				const auto track = std::ranges::find_if(
+					tracks,
+					[&target](ref<const sptr<uikit::SliderTrack>> it_) { return sptr<Widget> { it_->handle(0u) } == target; }
 				);
-				ASSERT_NE(track, nullptr);
-				at = within(track, 90, 14);
+				ASSERT_NE(track, tracks.end());
+				at = within(*track, 90, 14);
 			}
 
 			mouseAt(at, true);
@@ -1698,5 +1666,89 @@ namespace hg::test {
 			mouseAt(at, false);
 			EXPECT_TRUE(isFocused(target));
 		}
+	}
+
+	TEST_F(ColorPicker, FooterShowsTheFirstMessageOfItsFields) {
+		show(uikit::ColorPickerTab::eHsv);
+		const auto y = [this] {
+			return picker->recents()[0u]->getLayoutState().layoutOffset.y;
+		};
+		const auto without = y();
+
+		// Last in the order first, so each one takes the line from the one before
+		const auto fields = std::array<sptr<Widget>, 4uz> {
+			picker->number(1u),
+			picker->number(0u),
+			picker->kelvinField(),
+			picker->hexField()
+		};
+		auto messages = std::array<String, 4uz> {};
+		for (auto i = 0uz; i < fields.size(); ++i) {
+			SCOPED_TRACE(i);
+			type(fields[i], i < 2uz ? "1000" : "zz");
+			router.blur(window);
+			messages[i] = i < 2uz ?
+				String { picker->number(i == 0uz ? 1u : 0u)->message() } :
+				String { i == 2uz ? picker->kelvinField()->message() : picker->hexField()->message() };
+			ASSERT_FALSE(messages[i].empty());
+			// A message is not taken over during an event
+			EXPECT_FALSE(showsText(picker, messages[i]));
+			tick(window);
+			EXPECT_TRUE(showsText(picker, messages[i]));
+			EXPECT_GT(y(), without);
+		}
+
+		for (auto i = fields.size(); i > 0uz; --i) {
+			SCOPED_TRACE(i - 1uz);
+			EXPECT_TRUE(showsText(picker, messages[i - 1uz]));
+			router.focus(window, fields[i - 1uz]);
+			tap(key_code::escape);
+			tick(window);
+			EXPECT_FALSE(showsText(picker, messages[i - 1uz]));
+		}
+		EXPECT_EQ(y(), without);
+	}
+
+	TEST_F(ColorPicker, FooterMessageGoesWithTheRefusedText) {
+		auto message = String {};
+		const auto refuse = [this, &message] {
+			type(picker->hexField(), "zz");
+			router.blur(window);
+			message = String { picker->hexField()->message() };
+			tick(window);
+			EXPECT_TRUE(showsText(picker, message));
+		};
+
+		refuse();
+		type(picker->hexField(), "#336699");
+		router.blur(window);
+		tick(window);
+		EXPECT_FALSE(showsText(picker, message));
+
+		refuse();
+		picker->open(colorOf(0x336699u));
+		tick(window);
+		EXPECT_FALSE(showsText(picker, message));
+
+		// A page which is hidden has no say, the tab change drops what it refused
+		show(uikit::ColorPickerTab::eHsv);
+		type(picker->number(0u), "1000");
+		router.blur(window);
+		message = String { picker->number(0u)->message() };
+		tick(window);
+		EXPECT_TRUE(showsText(picker, message));
+		show(uikit::ColorPickerTab::eRgb);
+		EXPECT_FALSE(showsText(picker, message));
+		show(uikit::ColorPickerTab::eHsv);
+		EXPECT_FALSE(showsText(picker, message));
+
+		// Refused while its page is hidden
+		const auto hidden = picker->number(0u);
+		picker->setTab(uikit::ColorPickerTab::eRgb);
+		hidden->setEditText("1000");
+		hidden->updateValueAndValidity(true, true);
+		tick(window);
+		ASSERT_FALSE(hidden->message().empty());
+		EXPECT_FALSE(showsText(picker, String { hidden->message() }));
 	}
 }

@@ -676,6 +676,81 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 		fixedSize(pair, 2.F * sz.colorPairHalfWidth, sz.colorPairHeight);
 		theme.addComponentStyle(Names::colorSwatchPair, ::hg::move(pair));
 
+		/* The colour picker itself. Rows and columns cut at their own box, so parts with a ring keep its room inside */
+
+		const auto ring = sz.fieldRingSpace;
+		const auto edge = sz.border + sz.colorPickerPadding;
+		const auto trackHeight = sz.colorBarHandleHeight + 2.F * sz.sliderHandleRing;
+		const auto barRoom = 0.5F * (trackHeight - sz.colorBarHeight);
+		const auto numbersGap = sz.colorPickerGap - barRoom - ring;
+
+		auto picker = surface(n.n4, t.radius.popup, n.n6);
+		fixedSize(picker, sz.colorPickerWidth, None);
+		picker.box.with<attr::BoxLayout::widthGrow>(1.F);
+		picker.box.with<attr::BoxLayout::heightGrow>(1.F);
+		theme.addComponentStyle(Names::colorPicker, ::hg::move(picker));
+
+		const auto addInset = [&](const StringView name_, const Padding padding_) {
+			auto inset = ComponentStyle {};
+			fixedSize(inset, sz.colorPickerWidth, None);
+			inset.box.with<attr::BoxLayout::padding>(padding_);
+			theme.addComponentStyle(name_, ::hg::move(inset));
+		};
+		addInset(Names::colorPickerTabs, { edge, edge, edge, 0.F });
+		addInset(Names::colorPickerInset, { edge, 0.F, edge, 0.F });
+		addInset(Names::colorPickerRingInset, { edge - ring, 0.F, edge - ring, 0.F });
+		// Every cell ends with the gap to the next letter, the last one takes its gap out of the right side
+		addInset(Names::colorPickerNumbersInset, { edge, 0.F, edge - sz.colorPickerFieldGap, 0.F });
+
+		// Every page is as high as the HSV one, the highest
+		auto page = ComponentStyle {};
+		fixedSize(
+			page,
+			sz.colorPickerWidth,
+			sz.colorPickerGap + sz.colorAreaHeight + (sz.colorPickerGap - barRoom) + trackHeight + numbersGap +
+			sz.fieldHostHeight
+		);
+		page.box.with<attr::BoxLayout::placement>(ReflowPlacement::eTopLeft);
+		theme.addComponentStyle(Names::colorPickerPage, ::hg::move(page));
+
+		auto kelvin = ComponentStyle {};
+		fixedSize(kelvin, sz.colorPickerKelvinWidth + 2.F * ring, None);
+		theme.addComponentStyle(Names::colorPickerKelvin, ::hg::move(kelvin));
+
+		addSpace(theme, clear, Names::colorPickerGapTabs, None, sz.colorPickerGap);
+		addSpace(theme, clear, Names::colorPickerGapRows, None, sz.colorPickerGap - ring);
+		addSpace(theme, clear, Names::colorPickerGapBar, None, sz.colorPickerGap - barRoom);
+		addSpace(theme, clear, Names::colorPickerGapCaption, None, sz.colorPickerTightGap - barRoom);
+		addSpace(theme, clear, Names::colorPickerGapNumbers, None, numbersGap);
+		addSpace(theme, clear, Names::colorPickerGapSliders, None, sz.colorPickerFieldGap - 2.F * ring);
+		addSpace(theme, clear, Names::colorPickerGapSwatches, None, sz.colorPickerGap - 2.F * ring);
+		addSpace(theme, clear, Names::colorPickerGapRecent, None, sz.colorPickerGap - ring);
+		addSpace(theme, clear, Names::colorPickerGapRecents, None, sz.colorPickerTightGap);
+		addSpace(theme, clear, Names::colorPickerGapBottom, None, edge);
+		addSpace(theme, clear, Names::colorPickerGapRing, ring, None);
+		addSpace(theme, clear, Names::colorPickerGapBesideRing, sz.colorPickerFieldGap - ring, None);
+		addSpace(theme, clear, Names::colorPickerGapBetweenRings, sz.colorPickerFieldGap - 2.F * ring, None);
+		addSpace(theme, clear, Names::colorPickerGapBeside, sz.colorPickerRecentGap, None);
+
+		// Room below the line for g, p and y, and the same above so the text stays in the middle
+		const auto pickerText = paddedText(
+			font_,
+			t.type.caps,
+			TextAlign::eMiddleLeft,
+			n.n8,
+			Padding { 0.F, sz.fieldTextDescent, 0.F, sz.fieldTextDescent }
+		);
+		theme.addComponentStyle(Names::colorPickerCaption, ComponentStyle { pickerText });
+		auto letter = ComponentStyle { pickerText };
+		fixedSize(letter, sz.colorPickerLetterWidth, None);
+		theme.addComponentStyle(Names::colorPickerLabel, ::hg::move(letter));
+
+		auto eyedropper = surface(clear, t.radius.field);
+		fixedSize(eyedropper, sz.iconButton, sz.iconButton);
+		eyedropper.states.emplace_back(layer(StyleStates { eHover }, n.n5));
+		eyedropper.states.emplace_back(layer(StyleStates { ePress }, n.n4));
+		theme.addComponentStyle(Names::colorPickerEyedropper, ::hg::move(eyedropper));
+
 		/* The cascade split: ranges on an axis, and a border as the line in the middle of a handle */
 
 		auto cascadeTrack = ComponentStyle {};

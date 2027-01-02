@@ -183,6 +183,16 @@ namespace hg::editor::ui {
 		// One half, the pair of before and now is two of them
 		f32 colorPairHalfWidth = 20.F;
 		f32 colorPairHeight = 28.F;
+		// The colour picker: its outer width, the padding inside its border and the gaps between visible edges
+		f32 colorPickerWidth = 250.F;
+		f32 colorPickerPadding = 12.F;
+		f32 colorPickerGap = 10.F;
+		f32 colorPickerTightGap = 6.F;
+		f32 colorPickerFieldGap = 8.F;
+		f32 colorPickerRecentGap = 5.F;
+		f32 colorPickerKelvinWidth = 70.F;
+		// Fixed, so H, S, V get equal parts and the sliders of R, G, B start in one line
+		f32 colorPickerLetterWidth = 9.F;
 		// The cascade split: its track, the axis and the ranges in it, and the line of a border
 		f32 cascadeTrack = 30.F;
 		f32 cascadeAxis = 14.F;

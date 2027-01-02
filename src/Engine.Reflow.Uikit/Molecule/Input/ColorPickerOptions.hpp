@@ -14,8 +14,9 @@ namespace hg::engine::reflow::uikit {
 	struct ColorPickerOptions {
 		// Without it all swatches are empty
 		sptr<RecentColors> recent {};
-		// A function, as each opening builds a new picker; without it the eyedropper has no glyph
-		std::function<sptr<Widget>()> eyedropperIcon {};
+		// A function, as each opening builds a new picker; without it the eyedropper has no glyph.
+		// It gets the button, whose state the glyph follows.
+		std::function<sptr<Widget>(ref<const Widget>)> eyedropperIcon {};
 		wptr<TooltipService> tooltips {};
 	};
 }

@@ -1563,4 +1563,53 @@ namespace hg::test {
 		EXPECT_EQ(resolvedTint(key, {}), t.coal.n9);
 		EXPECT_EQ(resolvedTint(key, states({ InteractiveStateFlagBits::eSelected })), t.frost.v400);
 	}
+
+	TEST(EditorTheme, ColourPickerNamesResolve) {
+		using N = uikit::UikitComponentNames;
+		const auto& t = editor::ui::editorTokens;
+
+		const auto picker = resolvedPaint(N::colorPicker, {});
+		EXPECT_EQ(picker.valueOf<attr::PaintStyle::tint>(), t.coal.n4);
+		EXPECT_EQ(picker.valueOf<attr::PaintStyle::borderColor>(), t.coal.n6);
+		EXPECT_FLOAT_EQ(boxOf(N::colorPicker).minWidth.value, 250.F);
+
+		for (const auto& [name, side] : { std::pair { N::colorPickerTabs, 13.F },
+			std::pair { N::colorPickerInset, 13.F },
+			std::pair { N::colorPickerRingInset, 10.F } }) {
+			const auto box = boxOf(name);
+			EXPECT_FLOAT_EQ(box.minWidth.value, 250.F) << name;
+			EXPECT_FLOAT_EQ(box.padding.x, side) << name;
+			EXPECT_FLOAT_EQ(box.padding.z, side) << name;
+		}
+		EXPECT_FLOAT_EQ(boxOf(N::colorPickerTabs).padding.y, 13.F);
+		EXPECT_FLOAT_EQ(boxOf(N::colorPickerNumbersInset).minWidth.value, 250.F);
+		EXPECT_FLOAT_EQ(boxOf(N::colorPickerNumbersInset).padding.x, 13.F);
+		EXPECT_FLOAT_EQ(boxOf(N::colorPickerNumbersInset).padding.z, 5.F);
+		EXPECT_EQ(picker.valueOf<attr::PaintStyle::borderRadius>(), math::fvec4 { t.radius.popup });
+		EXPECT_FLOAT_EQ(boxOf(N::colorPickerLabel).minWidth.value, 9.F);
+
+		EXPECT_FLOAT_EQ(boxOf(N::colorPickerPage).minHeight.value, 213.F);
+		EXPECT_FLOAT_EQ(boxOf(N::colorPickerKelvin).minWidth.value, 76.F);
+		EXPECT_FLOAT_EQ(boxOf(N::colorPickerEyedropper).minWidth.value, 26.F);
+		EXPECT_FLOAT_EQ(boxOf(N::colorPickerEyedropper).minHeight.value, 26.F);
+
+		for (const auto& [name, height] :
+			{ std::pair { N::colorPickerGapTabs, 10.F }, std::pair { N::colorPickerGapRows, 7.F },
+			std::pair { N::colorPickerGapBar, 5.F }, std::pair { N::colorPickerGapCaption, 1.F },
+			std::pair { N::colorPickerGapNumbers, 2.F }, std::pair { N::colorPickerGapSliders, 2.F },
+			std::pair { N::colorPickerGapSwatches, 4.F }, std::pair { N::colorPickerGapRecent, 7.F },
+			std::pair { N::colorPickerGapRecents, 6.F }, std::pair { N::colorPickerGapBottom, 13.F } }) {
+			EXPECT_FLOAT_EQ(boxOf(name).minHeight.value, height) << name;
+		}
+
+		for (const auto& [name, width] :
+			{ std::pair { N::colorPickerGapRing, 3.F }, std::pair { N::colorPickerGapBesideRing, 5.F },
+			std::pair { N::colorPickerGapBetweenRings, 2.F }, std::pair { N::colorPickerGapBeside, 5.F } }) {
+			EXPECT_FLOAT_EQ(boxOf(name).minWidth.value, width) << name;
+		}
+
+		for (const auto name : { N::colorPickerCaption, N::colorPickerLabel }) {
+			EXPECT_EQ(resolvedTextColor(name, {}), t.coal.n8) << name;
+		}
+	}
 }

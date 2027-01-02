@@ -198,6 +198,25 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto colorSwatchPair = "color-swatch-pair"sv;
 		constexpr static auto colorSwatchBefore = "color-swatch-before"sv;
 		constexpr static auto colorSwatchNow = "color-swatch-now"sv;
+		constexpr static auto colorPickerTabs = "color-picker-tabs"sv;
+		constexpr static auto colorPickerInset = "color-picker-inset"sv;
+		constexpr static auto colorPickerRingInset = "color-picker-ring-inset"sv;
+		constexpr static auto colorPickerNumbersInset = "color-picker-numbers-inset"sv;
+		constexpr static auto colorPickerKelvin = "color-picker-kelvin"sv;
+		constexpr static auto colorPickerGapTabs = "color-picker-gap-tabs"sv;
+		constexpr static auto colorPickerGapRows = "color-picker-gap-rows"sv;
+		constexpr static auto colorPickerGapBar = "color-picker-gap-bar"sv;
+		constexpr static auto colorPickerGapCaption = "color-picker-gap-caption"sv;
+		constexpr static auto colorPickerGapNumbers = "color-picker-gap-numbers"sv;
+		constexpr static auto colorPickerGapSliders = "color-picker-gap-sliders"sv;
+		constexpr static auto colorPickerGapSwatches = "color-picker-gap-swatches"sv;
+		constexpr static auto colorPickerGapRecent = "color-picker-gap-recent"sv;
+		constexpr static auto colorPickerGapRecents = "color-picker-gap-recents"sv;
+		constexpr static auto colorPickerGapBottom = "color-picker-gap-bottom"sv;
+		constexpr static auto colorPickerGapRing = "color-picker-gap-ring"sv;
+		constexpr static auto colorPickerGapBesideRing = "color-picker-gap-beside-ring"sv;
+		constexpr static auto colorPickerGapBetweenRings = "color-picker-gap-between-rings"sv;
+		constexpr static auto colorPickerGapBeside = "color-picker-gap-beside"sv;
 
 		constexpr static auto cascadeTrack = "cascade-track"sv;
 		constexpr static auto cascadeAxis = "cascade-axis"sv;

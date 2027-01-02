@@ -19,6 +19,7 @@ namespace hg::engine::reflow::uikit {
 	class SegmentGroup;
 	class SliderField;
 	class SliderTrack;
+	class Text;
 	class VerticalLayout;
 
 	/**
@@ -71,6 +72,10 @@ namespace hg::engine::reflow::uikit {
 		SharedPtr<InputText> _hexField;
 		// Its temperature as "5600 K", empty away from the curve
 		SharedPtr<InputText> _kelvinField;
+		// Holds _messageLine while a field has a message
+		SharedPtr<VerticalLayout> _messageSlot;
+		SharedPtr<Text> _message;
+		SharedPtr<Widget> _messageLine;
 		bool _focusWaits;
 
 	public:
@@ -180,6 +185,13 @@ namespace hg::engine::reflow::uikit {
 		void writeTexts();
 
 		void writeRecents();
+
+		// The first of hex, Kelvin and the numbers of the shown page which is not empty
+		[[nodiscard]] StringView wantedMessage() const noexcept;
+
+		[[nodiscard]] bool showsMessage() const noexcept;
+
+		void writeMessage();
 
 		void emit(const InputChangePhase phase_);
 	};

@@ -14,6 +14,7 @@
 #include "../../UikitComponentNames.hpp"
 #include "../../Atom/Text.hpp"
 #include "../../Atom/Layout/HorizontalLayout.hpp"
+#include "../../Atom/Layout/UniformGridLayout.hpp"
 #include "../../Atom/Layout/VerticalLayout.hpp"
 #include "../../Data/Show.hpp"
 #include "../../Desc/Surface.hpp"
@@ -37,6 +38,15 @@ namespace {
 	[[nodiscard]] SharedPtr<uikit::Text> makeText(const StringView class_, const StringView text_);
 
 	[[nodiscard]] SharedPtr<uikit::HorizontalLayout> makeRow();
+
+	/** A column without gaps of its own, spacers give them */
+	[[nodiscard]] SharedPtr<uikit::VerticalLayout> makeColumn();
+
+	/** Insets a part by the padding of the class, a stack cuts no ring */
+	[[nodiscard]] SharedPtr<uikit::Stack> makeInset(const StringView class_, SharedPtr<Widget> child_);
+
+	/** An inset which takes the width of its column, also where no theme gives it one */
+	[[nodiscard]] SharedPtr<uikit::Stack> makeRowInset(const StringView class_, SharedPtr<Widget> child_);
 
 	// A number with or without its K, none for any other text
 	[[nodiscard]] Opt<f64> parseKelvin(StringView text_) noexcept;
@@ -159,6 +169,11 @@ void ColorPicker::focusEntry() {
 }
 
 bool ColorPicker::shouldTick() const noexcept {
+	const auto wanted = wantedMessage();
+	if (wanted.empty() == showsMessage() || (not wanted.empty() && wanted != _message->getText())) {
+		return true;
+	}
+
 	return _focusWaits || (_options.recent != nullptr && _options.recent->revision() != _recentRevision);
 }
 
@@ -166,6 +181,8 @@ void ColorPicker::tick() {
 	if (_options.recent != nullptr && _options.recent->revision() != _recentRevision) {
 		writeRecents();
 	}
+
+	writeMessage();
 
 	if (_focusWaits) {
 		focusNow();
@@ -360,14 +377,23 @@ void ColorPicker::build(mref<SharedPtr<Widget>> layout_) {
 			picker->setTab(static_cast<ColorPickerTab>(index_));
 		}
 	};
-	layout->addChild(_tabs);
+	// The surface of the picker lies under one column, which spans its whole width for the rings
+	auto column = makeColumn();
+	column->set<attr::BoxLayout::widthGrow>(1.F);
+	auto root = make_sptr<uikit::Stack>(ReflowClassList { UikitComponentNames::colorPicker });
+	root->set<attr::BoxLayout::widthGrow>(1.F);
+	root->addChild(makeSpacer(UikitComponentNames::colorPicker));
+	root->addChild(column);
+	layout->addChild(root);
+
+	column->addChild(makeInset(UikitComponentNames::colorPickerTabs, _tabs));
 
 	// Ahead of the pages, which write the colour into it once they are built
 	auto footer = buildFooter();
 
 	for (const auto tab : { ColorPickerTab::eTemperature, ColorPickerTab::eRgb, ColorPickerTab::eHsv }) {
 		auto shown = _tab.source() | map([tab](const ColorPickerTab now_) { return now_ == tab; });
-		layout->addChild(
+		column->addChild(
 			makeShow(
 				hg::move(shown),
 				[weak, tab]() -> SharedPtr<Widget> {
@@ -381,16 +407,17 @@ void ColorPicker::build(mref<SharedPtr<Widget>> layout_) {
 		);
 	}
 
-	layout->addChild(footer);
+	column->addChild(footer);
 }
 
 SharedPtr<Widget> ColorPicker::buildPage(const ColorPickerTab tab_) {
 
 	// A Stack takes the size of its class from the theme, a VerticalLayout does not
 	auto page = make_sptr<Stack>(ReflowClassList { UikitComponentNames::colorPickerPage });
-	auto layout = make_sptr<VerticalLayout>();
+	auto layout = makeColumn();
 	page->addChild(layout);
 	if (tab_ == ColorPickerTab::eRgb) {
+		layout->addChild(makeSpacer(UikitComponentNames::colorPickerGapRows));
 		buildSliders(layout);
 		writeParts(nullptr);
 		return page;
@@ -424,12 +451,15 @@ SharedPtr<Widget> ColorPicker::buildPage(const ColorPickerTab tab_) {
 		}
 	};
 
-	layout->addChild(area);
-	layout->addChild(bar);
+	layout->addChild(makeSpacer(UikitComponentNames::colorPickerGapTabs));
+	layout->addChild(makeInset(UikitComponentNames::colorPickerInset, area));
+	layout->addChild(makeSpacer(UikitComponentNames::colorPickerGapBar));
+	layout->addChild(makeInset(UikitComponentNames::colorPickerRingInset, bar));
 	_pages[static_cast<size_t>(tab_)].area = hg::move(area);
 	_pages[static_cast<size_t>(tab_)].bar = hg::move(bar);
 
 	if (tab_ == ColorPickerTab::eHsv) {
+		layout->addChild(makeSpacer(UikitComponentNames::colorPickerGapNumbers));
 		buildNumbers(layout);
 
 	} else {
@@ -438,7 +468,8 @@ SharedPtr<Widget> ColorPicker::buildPage(const ColorPickerTab tab_) {
 		for (const auto caption : { "1900 K candle", "5600 K day", "10 000 K sky" }) {
 			captions->addChild(makeText(UikitComponentNames::colorPickerCaption, caption));
 		}
-		layout->addChild(captions);
+		layout->addChild(makeSpacer(UikitComponentNames::colorPickerGapCaption));
+		layout->addChild(makeRowInset(UikitComponentNames::colorPickerInset, captions));
 	}
 
 	writeParts(nullptr);
@@ -465,9 +496,14 @@ void ColorPicker::buildSliders(ref<const SharedPtr<VerticalLayout>> layout_) {
 		);
 
 		auto row = makeRow();
+		row->addChild(makeSpacer(UikitComponentNames::colorPickerGapRing));
 		row->addChild(makeText(UikitComponentNames::colorPickerLabel, names[i]));
+		row->addChild(makeSpacer(UikitComponentNames::colorPickerGapBesideRing));
 		row->addChild(field);
-		layout_->addChild(row);
+		if (i > 0u) {
+			layout_->addChild(makeSpacer(UikitComponentNames::colorPickerGapSliders));
+		}
+		layout_->addChild(makeInset(UikitComponentNames::colorPickerRingInset, row));
 
 		page.numbers[i] = field->number();
 		page.sliders[i] = hg::move(field);
@@ -478,9 +514,16 @@ void ColorPicker::buildNumbers(ref<const SharedPtr<VerticalLayout>> layout_) {
 
 	const auto weak = wptr<ColorPicker> { std::static_pointer_cast<ColorPicker>(shared_from_this()) };
 	auto& page = _pages[static_cast<size_t>(ColorPickerTab::eHsv)];
-	auto row = makeRow();
+	// Equal cells, so a field neither takes the width of its value nor moves with it
+	auto grid = make_sptr<uikit::UniformGridLayout>();
+	grid->set<attr::BoxLayout::widthGrow>(1.F);
+	grid->set<attr::BoxLayout::padding>(Padding { 0.F });
+	grid->set<attr::FlexLayout::colGap>(0.F);
 
 	const auto names = std::array { "H", "S", "V" };
+	const auto share = ReflowUnit { ReflowUnitType::eRelative, 1.F / static_cast<f32>(names.size()) };
+	grid->set<attr::GridCell::cellMinWidth>(share);
+	grid->set<attr::GridCell::cellMaxWidth>(share);
 	for (auto i = 0u; i < 3u; ++i) {
 		auto number = makeInputFloat();
 		auto& data = number->getDataAttributes();
@@ -496,23 +539,27 @@ void ColorPicker::buildNumbers(ref<const SharedPtr<VerticalLayout>> layout_) {
 			}
 		);
 
-		row->addChild(makeText(UikitComponentNames::colorPickerLabel, names[i]));
-		row->addChild(number);
+		auto cell = makeRow();
+		cell->addChild(makeText(UikitComponentNames::colorPickerLabel, names[i]));
+		cell->addChild(makeSpacer(UikitComponentNames::colorPickerGapBesideRing));
+		cell->addChild(number);
+		cell->addChild(makeSpacer(UikitComponentNames::colorPickerGapBesideRing));
+		grid->addChild(cell);
+		cell->setParent(grid);
 		page.numbers[i] = hg::move(number);
 	}
 
-	layout_->addChild(row);
+	layout_->addChild(makeRowInset(UikitComponentNames::colorPickerNumbersInset, grid));
 }
 
 SharedPtr<Widget> ColorPicker::buildFooter() {
 
 	const auto weak = wptr<ColorPicker> { std::static_pointer_cast<ColorPicker>(shared_from_this()) };
-	auto footer = make_sptr<VerticalLayout>();
+	auto footer = makeColumn();
 	footer->set<attr::BoxLayout::widthGrow>(1.F);
 
 	// One border surface over both, so there is no line in the middle
 	auto halves = makeRow();
-	halves->set<attr::FlexLayout::colGap>(0.F);
 	_beforeSwatch = makeColorSwatch(UikitComponentNames::colorSwatchBefore);
 	_nowSwatch = makeColorSwatch(UikitComponentNames::colorSwatchNow);
 	_beforeSwatch->setColor(_before);
@@ -560,18 +607,41 @@ SharedPtr<Widget> ColorPicker::buildFooter() {
 	);
 	writeTexts();
 
+	footer->addChild(makeSpacer(UikitComponentNames::colorPickerGapSwatches));
+
 	auto top = makeRow();
+	top->addChild(makeSpacer(UikitComponentNames::colorPickerGapRing));
 	top->addChild(pair);
+	top->addChild(makeSpacer(UikitComponentNames::colorPickerGapBesideRing));
 	// A field has no layout attributes of its own, so a column gives it the rest of the row
 	auto grows = make_sptr<uikit::VerticalLayout>();
 	grows->set<attr::BoxLayout::widthGrow>(1.F);
 	grows->addChild(_hexField);
 	top->addChild(grows);
-	top->addChild(_kelvinField);
-	footer->addChild(top);
+	top->addChild(makeSpacer(UikitComponentNames::colorPickerGapBetweenRings));
+	top->addChild(makeInset(UikitComponentNames::colorPickerKelvin, _kelvinField));
+	footer->addChild(makeRowInset(UikitComponentNames::colorPickerRingInset, top));
+	_message = make_sptr<uikit::Text>(ReflowClassList { UikitComponentNames::fieldRowMessage }, nullptr);
+	_message->stateHost = _message;
+	// Takes the width of the footer and no more, so a long message wraps
+	auto messageColumn = makeColumn();
+	messageColumn->set<attr::BoxLayout::widthGrow>(1.F);
+	messageColumn->set<attr::BoxLayout::minWidth>(ReflowUnit { ReflowUnitType::eAbsolute, 0.F });
+	messageColumn->addChild(_message);
+	_messageLine = makeRowInset(UikitComponentNames::colorPickerInset, hg::move(messageColumn));
+	_messageSlot = makeColumn();
+	_messageSlot->set<attr::BoxLayout::widthGrow>(1.F);
+	footer->addChild(_messageSlot);
+
+	footer->addChild(makeSpacer(UikitComponentNames::colorPickerGapRecent));
+
+	auto heading = makeRow();
+	heading->addChild(makeText(UikitComponentNames::colorPickerCaption, "RECENT"));
+	footer->addChild(makeInset(UikitComponentNames::colorPickerInset, heading));
+	footer->addChild(makeSpacer(UikitComponentNames::colorPickerGapRecents));
 
 	auto bottom = makeRow();
-	bottom->addChild(makeText(UikitComponentNames::colorPickerLabel, "RECENT"));
+	bottom->addChild(makeSpacer(UikitComponentNames::colorPickerGapRing));
 	for (auto i = 0u; i < RecentColors::capacity; ++i) {
 		auto swatch = makeColorSwatch(UikitComponentNames::colorSwatchRecent);
 		swatch->onPick = [weak, i](const math::dvec3 color_) {
@@ -580,20 +650,24 @@ SharedPtr<Widget> ColorPicker::buildFooter() {
 			}
 		};
 		bottom->addChild(swatch);
+		bottom->addChild(makeSpacer(UikitComponentNames::colorPickerGapBeside));
 		_recentSwatches[i] = hg::move(swatch);
 	}
 
 	auto eyedropper = make_sptr<ActionButton>();
+	eyedropper->set<attr::BoxLayout::widthShrink>(0.F);
+	eyedropper->set<attr::BoxLayout::heightShrink>(0.F);
 	eyedropper->addChild(makeStateSurface(UikitComponentNames::colorPickerEyedropper));
 	if (_options.eyedropperIcon) {
-		eyedropper->addChild(_options.eyedropperIcon());
+		eyedropper->addChild(_options.eyedropperIcon(*eyedropper));
 	}
 	eyedropper->setEnabled(false);
 	if (const auto tooltips = _options.tooltips.lock(); tooltips != nullptr) {
 		tooltips->attach(eyedropper, TooltipContent { .text = String { eyedropperReason } });
 	}
 	bottom->addChild(eyedropper);
-	footer->addChild(bottom);
+	footer->addChild(makeInset(UikitComponentNames::colorPickerRingInset, bottom));
+	footer->addChild(makeSpacer(UikitComponentNames::colorPickerGapBottom));
 
 	writeRecents();
 	return footer;
@@ -856,6 +930,44 @@ void ColorPicker::writeTexts() {
 	_kelvinField->setValue(kelvin.has_value() ? std::format("{:.0f} K", *kelvin) : String {});
 }
 
+StringView ColorPicker::wantedMessage() const noexcept {
+	if (const auto message = _hexField->message(); not message.empty()) {
+		return message;
+	}
+
+	if (const auto message = _kelvinField->message(); not message.empty()) {
+		return message;
+	}
+
+	for (const auto& number : _pages[static_cast<size_t>(tab())].numbers) {
+		if (number != nullptr && not number->message().empty()) {
+			return number->message();
+		}
+	}
+	return {};
+}
+
+bool ColorPicker::showsMessage() const noexcept {
+	return not _messageSlot->children()->empty();
+}
+
+void ColorPicker::writeMessage() {
+	const auto wanted = wantedMessage();
+
+	// An empty message is no child, so it takes no space
+	if (wanted.empty()) {
+		if (showsMessage()) {
+			_messageSlot->removeChild(_messageLine);
+		}
+		return;
+	}
+
+	_message->setText(String { wanted });
+	if (not showsMessage()) {
+		_messageSlot->addChild(_messageLine);
+	}
+}
+
 void ColorPicker::writeRecents() {
 	auto colors = std::span<const math::dvec3> {};
 	if (_options.recent != nullptr) {
@@ -898,23 +1010,33 @@ namespace {
 		auto row = make_sptr<uikit::HorizontalLayout>();
 		row->set<attr::BoxLayout::widthGrow>(1.F);
 		row->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
+		row->set<attr::FlexLayout::colGap>(0.F);
 		return row;
 	}
 
-	Opt<f64> parseKelvin(StringView text_) noexcept {
-		const auto trim = [&text_] {
-			while (text_.starts_with(' ')) {
-				text_.remove_prefix(1uz);
-			}
-			while (text_.ends_with(' ')) {
-				text_.remove_suffix(1uz);
-			}
-		};
+	SharedPtr<uikit::VerticalLayout> makeColumn() {
+		auto column = make_sptr<uikit::VerticalLayout>();
+		column->set<attr::FlexLayout::rowGap>(0.F);
+		return column;
+	}
 
-		trim();
+	SharedPtr<uikit::Stack> makeInset(const StringView class_, SharedPtr<Widget> child_) {
+		auto inset = make_sptr<uikit::Stack>(ReflowClassList { class_ });
+		inset->addChild(hg::move(child_));
+		return inset;
+	}
+
+	SharedPtr<uikit::Stack> makeRowInset(const StringView class_, SharedPtr<Widget> child_) {
+		auto inset = makeInset(class_, hg::move(child_));
+		inset->set<attr::BoxLayout::widthGrow>(1.F);
+		return inset;
+	}
+
+	Opt<f64> parseKelvin(StringView text_) noexcept {
+		text_ = trimmed(text_, " ");
 		if (text_.ends_with('K') || text_.ends_with('k')) {
 			text_.remove_suffix(1uz);
-			trim();
+			text_ = trimmed(text_, " ");
 		}
 
 		// An empty text parses as zero
