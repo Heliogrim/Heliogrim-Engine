@@ -136,8 +136,36 @@ namespace hg::test {
 				mounted->window->setBindingScheduler(&mounted->scheduler);
 				mounted->window->setContent(mounted->provider);
 				mounted->tick();
+				// A show inside a shown part runs a tick after it
+				mounted->tick();
 				mounted->router.registerWindow(mounted->window);
 				return mounted;
+			}
+
+			// The first widget in the control column of the row with this label
+			template <typename Widget_>
+			static sptr<Widget_> controlOf(ref<const Vector<sptr<Widget>>> parts_, const StringView label_) {
+				for (const auto& row : allOf<uikit::FieldRow>(parts_)) {
+					if (row->label()->labelText()->getText() == label_) {
+						return Cast<Widget_>((*row->controlColumn()->children())[0]);
+					}
+				}
+				return nullptr;
+			}
+
+			// As typed and left, then one frame
+			static void commitText(Mounted& mounted_, ref<const sptr<uikit::InputFloat>> number_, const StringView text_) {
+				number_->setEditText(text_);
+				number_->updateValueAndValidity(true, true);
+				mounted_.tick();
+			}
+
+			static u32 shownBorders(ref<const sptr<uikit::CascadeSplit>> split_) {
+				auto result = 0u;
+				for (auto border = 0u; border < 3u; ++border) {
+					result += split_->track()->handle(border)->state().isVisible() ? 1u : 0u;
+				}
+				return result;
 			}
 
 			// The "+N" chip of a gallery section, and the chips folded behind it
@@ -1048,7 +1076,7 @@ namespace hg::test {
 		// Six states for each of the three scales, in the order of the gallery;
 		// the sliders with numbers and the blends of the splits follow
 		auto sliders = allOf<uikit::Slider>(sectionOf(all, "Sliders"));
-		ASSERT_EQ(sliders.size(), 28uz);
+		ASSERT_EQ(sliders.size(), 29uz);
 		sliders.resize(18uz);
 
 		for (auto i = 0uz; i < sliders.size(); i += 6uz) {
@@ -1088,7 +1116,7 @@ namespace hg::test {
 		collect(gallery, all);
 
 		const auto fields = allOf<uikit::SliderField>(sectionOf(all, "Sliders"));
-		ASSERT_EQ(fields.size(), 6uz);
+		ASSERT_EQ(fields.size(), 7uz);
 
 		for (const auto& field : fields) {
 			// The host of the number, then the surface inside it
@@ -1551,15 +1579,15 @@ namespace hg::test {
 		auto all = Vector<sptr<Widget>> {};
 		collect(gallery, all);
 
-		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 73 field rows,
+		/* 4 variants x 2 sizes x 5 states, the live tooltip button, the reset button of 75 field rows,
 		 * the link button, 4 fold headers, add and remove of the dependent list and 3 icon buttons
 		 * 3 clickable chips and, in each of the 2 overflow rows, 6 chips and "+N", 2 chevrons of the component tree,
 		 * the 2 words of 4 cascade splits, the eyedropper of 3 color pickers. */
-		EXPECT_EQ(count<uikit::ActionButton>(all), 154uz);
-		EXPECT_EQ(count<uikit::SegmentGroup>(all), 14uz);
+		EXPECT_EQ(count<uikit::ActionButton>(all), 156uz);
+		EXPECT_EQ(count<uikit::SegmentGroup>(all), 15uz);
 		EXPECT_EQ(count<uikit::Checkbox>(all), 35uz);
 		EXPECT_EQ(count<uikit::Toggle>(all), 14uz);
-		EXPECT_EQ(count<uikit::Slider>(all), 28uz);
+		EXPECT_EQ(count<uikit::Slider>(all), 29uz);
 		EXPECT_EQ(count<uikit::RangeSlider>(all), 8uz);
 		EXPECT_EQ(countSurfaces(all, { Names::chip }), 2uz);
 		EXPECT_EQ(countSurfaces(all, { Names::badge, Names::badgeBad, Names::badgeWarn, Names::badgeOk, Names::badgeInfo }), 5uz);
@@ -1613,10 +1641,10 @@ namespace hg::test {
 
 		/* 4 states, invalid, clamped and the scrub, then 5 number rows, 5 unit fields, the rejected entry,
 		 * 29 vector axes and the mass, the number and the vector of the searched rows,
-		 * and the 6 sliders with numbers and 2 for each of the 8 ranges. */
-		EXPECT_EQ(count<uikit::InputFloat>(all), 74uz);
+		 * and the 7 sliders with numbers and 2 for each of the 8 ranges. */
+		EXPECT_EQ(count<uikit::InputFloat>(all), 75uz);
 		EXPECT_EQ(count<uikit::InputText>(all), 18uz);
-		EXPECT_EQ(count<uikit::FieldLabel>(all), 73uz);
+		EXPECT_EQ(count<uikit::FieldLabel>(all), 75uz);
 
 		const auto fieldRows = rowsOf<uikit::InputFloat>(all);
 		ASSERT_EQ(fieldRows.size(), 1uz);
@@ -1780,8 +1808,8 @@ namespace hg::test {
 			}
 		}
 
-		/* 150 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
-		EXPECT_EQ(checkedRoots, 150uz + 35uz + 14uz + 2uz + 5uz + 3uz);
+		/* 152 buttons, 35 checkboxes, 14 toggles, 2 chips, 5 badges and 3 kbds. */
+		EXPECT_EQ(checkedRoots, 152uz + 35uz + 14uz + 2uz + 5uz + 3uz);
 	}
 
 	TEST_F(KitLayout, GalleryShowsEveryFormControl) {
@@ -1794,11 +1822,11 @@ namespace hg::test {
 		collect(gallery, all);
 
 		/* 8 form rows, 7 mixed, 7 without value, 14 disabled or read-only and the rejected entry,
-		 * then 5 rows in the folds, 4 searched ones and 10 of the vector and dependent sections,
-		 * and the 6 sliders with numbers, the 8 ranges and the 4 cascade splits,
+		 * then 5 rows in the folds, 4 searched ones and 11 of the vector and dependent sections,
+		 * and the 7 sliders with numbers, the 8 ranges and the 4 cascade splits,
 		 * and the 12 gradient and 3 swatch rows. */
-		EXPECT_EQ(count<uikit::FieldRow>(all), 89uz);
-		EXPECT_EQ(count<uikit::InputSegment>(all), 8uz);
+		EXPECT_EQ(count<uikit::FieldRow>(all), 91uz);
+		EXPECT_EQ(count<uikit::InputSegment>(all), 9uz);
 		EXPECT_EQ(count<uikit::InputCheckbox>(all), 5uz);
 		EXPECT_EQ(count<uikit::InputSwitch>(all), 6uz);
 		EXPECT_EQ(count<uikit::InputDropdown>(all), 10uz);
@@ -1810,7 +1838,7 @@ namespace hg::test {
 			std::back_inserter(rows),
 			[](const auto& w_) { return Cast<uikit::FieldRow>(w_) != nullptr; }
 		);
-		ASSERT_EQ(rows.size(), 89uz);
+		ASSERT_EQ(rows.size(), 91uz);
 
 		// Only the number starts off its default, so only its label is marked
 		const auto form = allOf<uikit::FieldRow>(sectionOf(all, "Form rows"));
@@ -3002,16 +3030,22 @@ namespace hg::test {
 			}
 			return nullptr;
 		};
-		ASSERT_NE(textOf("Cascades"), nullptr);
-		const auto start = textOf("Cascades")->getLayoutState().layoutOffset.y;
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto rows = allOf<uikit::FieldRow>(sectionOf(all, "Dependent rows"));
+		const auto distance = std::ranges::find_if(rows, [](const auto& row_) {
+			return row_->label()->labelText()->getText() == "Distance";
+		});
+		ASSERT_NE(distance, rows.end());
+		const auto start = (*distance)->getLayoutState().layoutOffset.y;
 
 		// act
 		mounted->click(Mounted::centerOf(textOf("Virtual (VSM)")));
 		mounted->tick();
 
 		// assert
-		ASSERT_NE(textOf("Page size"), nullptr);
-		EXPECT_EQ(textOf("Page size")->getLayoutState().layoutOffset.y, start);
+		ASSERT_NE(textOf("Not designed yet."), nullptr);
+		EXPECT_EQ(textOf("Not designed yet.")->getLayoutState().layoutOffset.y, start);
 	}
 
 	TEST_F(KitLayout, GalleryShowsTheCascadeSplitStates) {
@@ -3132,55 +3166,153 @@ namespace hg::test {
 		const auto splits = allOf<uikit::CascadeSplit>(section);
 		ASSERT_EQ(splits.size(), 1uz);
 		const auto& split = splits[0];
-		const auto numberOf = [&section](const StringView label_) -> sptr<uikit::InputFloat> {
-			for (const auto& row : allOf<uikit::FieldRow>(section)) {
-				if (row->label()->labelText()->getText() == label_) {
-					return Cast<uikit::InputFloat>((*row->controlColumn()->children())[0]);
-				}
-			}
-			return nullptr;
-		};
-		const auto cascades = numberOf("Cascades");
-		const auto distance = numberOf("Distance");
+		const auto cascades = controlOf<uikit::InputFloat>(section, "Cascades");
+		const auto range = controlOf<uikit::RangeField>(section, "Distance");
 		ASSERT_NE(cascades, nullptr);
-		ASSERT_NE(distance, nullptr);
+		ASSERT_NE(range, nullptr);
+		const auto distance = range->number(1u);
 		const auto commit = [&mounted](ref<const sptr<uikit::InputFloat>> number_, const StringView text_) {
-			number_->setEditText(text_);
-			number_->updateValueAndValidity(true, true);
-			mounted->tick();
+			commitText(*mounted, number_, text_);
 		};
-		const auto shownBorders = [&split] {
-			auto result = 0u;
-			for (auto border = 0u; border < 3u; ++border) {
-				result += split->track()->handle(border)->state().isVisible() ? 1u : 0u;
-			}
-			return result;
-		};
-		ASSERT_EQ(shownBorders(), 3u);
+		ASSERT_EQ(shownBorders(split), 3u);
 
 		// act
 		commit(cascades, "3");
 		commit(distance, "100");
 
 		// assert
-		EXPECT_EQ(shownBorders(), 2u);
+		EXPECT_EQ(shownBorders(split), 2u);
 		EXPECT_EQ(split->label(3u)->getText(), "100 m");
 
 		// A setter panics on a count or range outside of these, so the fields must not let one through
-		for (const auto text : { ""sv, "nan"sv, "inf"sv, "1"sv, "5"sv }) {
+		for (const auto text : { ""sv, "nan"sv, "inf"sv, "0"sv, "5"sv }) {
 			commit(cascades, text);
 		}
 		for (const auto text : { ""sv, "nan"sv, "inf"sv, "0"sv, "-5"sv, "1001"sv }) {
 			commit(distance, text);
 		}
-		EXPECT_EQ(shownBorders(), 2u);
+		EXPECT_EQ(shownBorders(split), 2u);
 		EXPECT_EQ(split->label(3u)->getText(), "100 m");
 
 		// A count has no fraction
 		commit(cascades, "3.6");
-		EXPECT_EQ(shownBorders(), 3u);
+		EXPECT_EQ(shownBorders(split), 3u);
 		EXPECT_EQ(cascades->value(), 4.);
 		EXPECT_EQ(cascades->valueText()->getText(), "4");
+	}
+
+	TEST_F(KitLayout, GalleryOneCascadeHidesTheSplit) {
+		// arrange
+		const auto service = make_sptr<uikit::TooltipService>();
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto mounted = mountWindow(gallery);
+		const auto parts = [&gallery] {
+			auto all = Vector<sptr<Widget>> {};
+			collect(gallery, all);
+			return sectionOf(all, "Dependent rows");
+		};
+		const auto cascades = controlOf<uikit::InputFloat>(parts(), "Cascades");
+		ASSERT_NE(cascades, nullptr);
+		const auto before = allOf<uikit::CascadeSplit>(parts());
+		ASSERT_EQ(before.size(), 1uz);
+		const auto near = String { before[0]->label(0u)->getText() };
+		const auto far = String { before[0]->label(4u)->getText() };
+
+		// act
+		commitText(*mounted, cascades, "1");
+
+		// assert
+		EXPECT_EQ(allOf<uikit::CascadeSplit>(parts()).size(), 0uz);
+		mounted->tick();
+		const auto rowOf = [&parts](const StringView label_) -> sptr<uikit::FieldRow> {
+			for (const auto& row : allOf<uikit::FieldRow>(parts())) {
+				if (row->label()->labelText()->getText() == label_) {
+					return row;
+				}
+			}
+			return nullptr;
+		};
+		const auto gapBetween = [](ref<const Widget> upper_, ref<const Widget> lower_) {
+			const auto& upper = upper_.getLayoutState();
+			return lower_.getLayoutState().layoutOffset.y - upper.layoutOffset.y - upper.layoutSize.y;
+		};
+		const auto folds = allOf<editor::ui::Collapse>(parts());
+		ASSERT_EQ(folds.size(), 1uz);
+		const auto distanceRow = rowOf("Distance");
+		const auto cascadesRow = rowOf("Cascades");
+		ASSERT_NE(distanceRow, nullptr);
+		ASSERT_NE(cascadesRow, nullptr);
+		// The hidden row leaves no second gap
+		EXPECT_FLOAT_EQ(gapBetween(*cascadesRow, *folds[0]), gapBetween(*distanceRow, *cascadesRow));
+
+		// act
+		commitText(*mounted, cascades, "3");
+
+		// assert
+		const auto after = allOf<uikit::CascadeSplit>(parts());
+		ASSERT_EQ(after.size(), 1uz);
+		EXPECT_EQ(shownBorders(after[0]), 2u);
+		EXPECT_EQ(after[0]->label(0u)->getText(), near);
+		EXPECT_EQ(after[0]->label(3u)->getText(), far);
+	}
+
+	TEST_F(KitLayout, GalleryInvalidCascadesKeepTheSplit) {
+		// arrange
+		const auto service = make_sptr<uikit::TooltipService>();
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto mounted = mountWindow(gallery);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto section = sectionOf(all, "Dependent rows");
+		const auto cascades = controlOf<uikit::InputFloat>(section, "Cascades");
+		const auto splits = allOf<uikit::CascadeSplit>(section);
+		ASSERT_NE(cascades, nullptr);
+		ASSERT_EQ(splits.size(), 1uz);
+		ASSERT_TRUE(cascades->message().empty());
+
+		// act
+		commitText(*mounted, cascades, "9");
+
+		// assert
+		EXPECT_FALSE(cascades->message().empty());
+		EXPECT_EQ(cascades->value(), 4.);
+		EXPECT_EQ(shownBorders(splits[0]), 3u);
+	}
+
+	TEST_F(KitLayout, GalleryEqualDistancesKeepTheSplit) {
+		// arrange
+		const auto service = make_sptr<uikit::TooltipService>();
+		auto gallery = editor::ui::makeKitGalleryPanel(service);
+		const auto mounted = mountWindow(gallery);
+		auto all = Vector<sptr<Widget>> {};
+		collect(gallery, all);
+		const auto section = sectionOf(all, "Dependent rows");
+		const auto range = controlOf<uikit::RangeField>(section, "Distance");
+		const auto splits = allOf<uikit::CascadeSplit>(section);
+		ASSERT_NE(range, nullptr);
+		ASSERT_EQ(splits.size(), 1uz);
+		const auto& split = splits[0];
+
+		// act
+		commitText(*mounted, range->number(1u), "5");
+
+		// assert
+		EXPECT_EQ(split->label(0u)->getText(), "0");
+		EXPECT_EQ(split->label(4u)->getText(), "5 m");
+
+		// act: a low end equal to the high one, which the split refuses
+		commitText(*mounted, range->number(0u), "5");
+
+		// assert
+		EXPECT_EQ(split->label(0u)->getText(), "0");
+		EXPECT_EQ(split->label(4u)->getText(), "5 m");
+
+		// act
+		commitText(*mounted, range->number(1u), "50");
+
+		// assert
+		EXPECT_EQ(split->label(0u)->getText(), "5");
+		EXPECT_EQ(split->label(4u)->getText(), "50 m");
 	}
 
 	TEST_F(KitLayout, GalleryShowsSectionsAndVectorRows) {
@@ -3362,22 +3494,26 @@ namespace hg::test {
 		EXPECT_TRUE(std::ranges::any_of(focusParts, [](const auto& part_) {
 			return static_cast<bool>(part_->styleStates() & InteractiveStateFlagBits::eFocus);
 		}));
-		const auto rows = allOf<uikit::FieldRow>(parts);
-		ASSERT_GT(rows.size(), 1uz);
-
-		// A value typed into a row of the second method survives switching away and back
-		auto rowParts = Vector<sptr<Widget>> {};
-		collect(rows[1], rowParts);
-		const auto field = allOf<uikit::InputFloat>(rowParts).front();
-		field->setValue(1234.);
+		// Values typed into the rows of the first method survive switching away and back
 		clickItem(0uz);
 		parts = shown();
-		EXPECT_EQ(std::ranges::count(allOf<uikit::FieldRow>(parts), rows[1]), 0);
+		const auto range = controlOf<uikit::RangeField>(parts, "Distance");
+		const auto cascades = controlOf<uikit::InputFloat>(parts, "Cascades");
+		ASSERT_NE(range, nullptr);
+		ASSERT_NE(cascades, nullptr);
+		commitText(*mounted, range->number(0u), "1");
+		commitText(*mounted, range->number(1u), "100");
+		commitText(*mounted, cascades, "3");
 		clickItem(1uz);
 		parts = shown();
-		EXPECT_EQ(std::ranges::count(allOf<uikit::FieldRow>(parts), rows[1]), 1);
-		EXPECT_FLOAT_EQ(static_cast<f32>(field->value()), 1234.F);
-		EXPECT_GT(field->getLayoutState().layoutSize.y, 0.F);
+		EXPECT_EQ(controlOf<uikit::RangeField>(parts, "Distance"), nullptr);
+		clickItem(0uz);
+		parts = shown();
+		EXPECT_EQ(controlOf<uikit::RangeField>(parts, "Distance"), range);
+		EXPECT_EQ(range->value().x, 1.);
+		EXPECT_EQ(range->value().y, 100.);
+		EXPECT_EQ(cascades->value(), 3.);
+		EXPECT_GT(range->getLayoutState().layoutSize.y, 0.F);
 
 		// Add and remove a row of the list
 		const auto buttonOf = [&](const StringView label_) {
