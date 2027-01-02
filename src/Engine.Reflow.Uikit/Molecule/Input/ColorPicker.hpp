@@ -15,6 +15,7 @@ namespace hg::engine::reflow::uikit {
 	class ColorArea;
 	class ColorSwatch;
 	class InputFloat;
+	class InputText;
 	class SegmentGroup;
 	class SliderField;
 	class SliderTrack;
@@ -66,6 +67,10 @@ namespace hg::engine::reflow::uikit {
 		std::array<SharedPtr<ColorSwatch>, RecentColors::capacity> _recentSwatches;
 		// The revision of the recent colours which the swatches show
 		u32 _recentRevision;
+		// The picked colour as "#RRGGBB"
+		SharedPtr<InputText> _hexField;
+		// Its temperature as "5600 K", empty away from the curve
+		SharedPtr<InputText> _kelvinField;
 		bool _focusWaits;
 
 	public:
@@ -95,6 +100,10 @@ namespace hg::engine::reflow::uikit {
 
 		[[nodiscard]] ref<const std::array<SharedPtr<ColorSwatch>, RecentColors::capacity>> recents() const noexcept;
 
+		[[nodiscard]] SharedPtr<InputText> hexField() const noexcept;
+
+		[[nodiscard]] SharedPtr<InputText> kelvinField() const noexcept;
+
 		// The part which takes the focus first, null while its page is not built
 		[[nodiscard]] SharedPtr<Widget> entry() const noexcept;
 
@@ -105,10 +114,22 @@ namespace hg::engine::reflow::uikit {
 
 		void tick() override;
 
+		// A part is held, scrubbed or has text which is not applied
+		[[nodiscard]] bool isEditing() const noexcept override;
+
+		/** Cancels a drag, applies valid text and drops invalid text. */
+		void settleEdit() override;
+
 		[[nodiscard]] listen_handle_type onInputChange(listen_fn_type<InputChangeEvent> listenFn_);
 
 	public:
 		EventReply invokeOnPreviewMouseButtonDown(ref<const MouseEvent> event_) override;
+
+		// A press which no part takes leaves the focus in the picker
+		EventReply invokeOnMouseButtonDown(ref<const MouseEvent> event_) override;
+
+		// Enter commits and Escape cancels the picker, unless a part has something of its own to end
+		EventReply invokeOnPreviewKeyDown(ref<const KeyboardEvent> event_) override;
 
 	private:
 		void build(mref<SharedPtr<Widget>> layout_);
@@ -127,6 +148,9 @@ namespace hg::engine::reflow::uikit {
 		// Waits for the next tick while entry() is not there
 		void focusNow();
 
+		// What was typed, before a press on a part of the shown page acts
+		void commitTyped();
+
 		void onAreaMove(const ColorPickerTab tab_, const math::dvec2 position_, const InputChangePhase phase_);
 
 		void onBarMove(const ColorPickerTab tab_, const f64 position_, const InputChangePhase phase_);
@@ -140,12 +164,20 @@ namespace hg::engine::reflow::uikit {
 
 		void onRecent(const u32 index_, ref<const math::dvec3> color_);
 
+		void onHex();
+
+		void onKelvin();
+
 		void change(const ptr<const Widget> part_, const InputChangePhase phase_, FnRef<void()> apply_);
 
-		void cancelParts();
+		// A track or the area is held
+		[[nodiscard]] bool isHeld() const noexcept;
 
 		// Shows the picked colour in every built part but skip_
 		void writeParts(const ptr<const Widget> skip_);
+
+		// The hex and the Kelvin text
+		void writeTexts();
 
 		void writeRecents();
 

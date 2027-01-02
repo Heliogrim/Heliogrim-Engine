@@ -4,6 +4,7 @@
 #include "ColorBar.hpp"
 #include "ColorSwatch.hpp"
 #include "InputFloat.hpp"
+#include "InputText.hpp"
 #include "SegmentGroup.hpp"
 #include "SliderField.hpp"
 #include "SliderHandle.hpp"
@@ -36,6 +37,9 @@ namespace {
 	[[nodiscard]] SharedPtr<uikit::Text> makeText(const StringView class_, const StringView text_);
 
 	[[nodiscard]] SharedPtr<uikit::HorizontalLayout> makeRow();
+
+	// A number with or without its K, none for any other text
+	[[nodiscard]] Opt<f64> parseKelvin(StringView text_) noexcept;
 
 	// Any of what the parts show, as on black a tint changes no channel
 	[[nodiscard]] bool differs(ref<const PickedColor> lhs_, ref<const PickedColor> rhs_) noexcept;
@@ -77,7 +81,9 @@ void ColorPicker::open(ref<const math::dvec3> linear_) {
 		}
 	}
 
-	cancelParts();
+	TextEditSteps::dropEdit(*_hexField);
+	TextEditSteps::dropEdit(*_kelvinField);
+	settleEdit();
 
 	// A channel which is not finite would stay in the colour through every later pick
 	const auto finite = [](const f64 channel_) { return std::isfinite(channel_) ? channel_ : 0.; };
@@ -96,7 +102,7 @@ void ColorPicker::setTab(const ColorPickerTab tab_) {
 
 	// A listener of the cancel may drop the picker
 	const auto self = shared_from_this();
-	cancelParts();
+	settleEdit();
 
 	_tabs->select(static_cast<u32>(tab_));
 	::hg::discard = _tab.set(tab_);
@@ -131,6 +137,14 @@ auto ColorPicker::recents() const noexcept
 	return _recentSwatches;
 }
 
+SharedPtr<uikit::InputText> ColorPicker::hexField() const noexcept {
+	return _hexField;
+}
+
+SharedPtr<uikit::InputText> ColorPicker::kelvinField() const noexcept {
+	return _kelvinField;
+}
+
 SharedPtr<Widget> ColorPicker::entry() const noexcept {
 	if (tab() == ColorPickerTab::eRgb) {
 		const auto& red = _pages[static_cast<size_t>(ColorPickerTab::eRgb)].sliders[0u];
@@ -158,13 +172,181 @@ void ColorPicker::tick() {
 	}
 }
 
+bool ColorPicker::isEditing() const noexcept {
+	if (isHeld() || _hexField->isEditing() || _kelvinField->isEditing()) {
+		return true;
+	}
+
+	return std::ranges::any_of(
+		_pages,
+		[](ref<const Page> page_) {
+			return std::ranges::any_of(
+				page_.numbers,
+				[](ref<const SharedPtr<InputFloat>> number_) { return number_ != nullptr && number_->isEditing(); }
+			);
+		}
+	);
+}
+
+void ColorPicker::settleEdit() {
+
+	// A listener of what ends here may drop the picker
+	const auto self = shared_from_this();
+	for (const auto& page : _pages) {
+		if (page.area != nullptr) {
+			page.area->cancelDrag();
+		}
+		if (page.bar != nullptr) {
+			page.bar->cancelDrag();
+		}
+		for (auto i = 0uz; i < page.numbers.size(); ++i) {
+			if (page.sliders[i] != nullptr) {
+				page.sliders[i]->settleEdit();
+
+			} else if (page.numbers[i] != nullptr) {
+				page.numbers[i]->settleEdit();
+			}
+		}
+	}
+
+	_hexField->settleEdit();
+	_kelvinField->settleEdit();
+}
+
 ColorPicker::listen_handle_type ColorPicker::onInputChange(listen_fn_type<InputChangeEvent> listenFn_) {
 	return _emitter.on(ReflowEventNames::InputChangeEvent, hg::move(listenFn_));
 }
 
 EventReply ColorPicker::invokeOnPreviewMouseButtonDown(ref<const MouseEvent> event_) {
 	_focusWaits = false;
+	if (event_._button == ::hg::engine::input::mouse::left) {
+		commitTyped();
+	}
+
 	return InheritMeta::invokeOnPreviewMouseButtonDown(event_);
+}
+
+// A part applies its press before the focus leaves a field, so typed text has to be taken first
+void ColorPicker::commitTyped() {
+
+	const auto& page = _pages[static_cast<size_t>(tab())];
+	const auto pressed = std::ranges::find_if(
+		page.sliders,
+		[](ref<const SharedPtr<SliderField>> field_) {
+			return field_ != nullptr && field_->slider()->track()->state().isPressed();
+		}
+	);
+
+	if (pressed == std::ranges::end(page.sliders) && not (page.area != nullptr && page.area->state().isPressed()) &&
+		not (page.bar != nullptr && page.bar->state().isPressed())) {
+		return;
+	}
+
+	// A listener of a commit may drop the picker
+	const auto self = shared_from_this();
+	TextEditSteps::commitEdit(*_hexField);
+	TextEditSteps::commitEdit(*_kelvinField);
+	for (auto i = 0uz; i < page.numbers.size(); ++i) {
+		if (page.sliders[i] != nullptr) {
+			// The pressed slider drops the open text of its own number
+			if (pressed == std::ranges::end(page.sliders) || page.sliders[i] != *pressed) {
+				TextEditSteps::commitEdit(*page.sliders[i]->number());
+			}
+
+		} else if (page.numbers[i] != nullptr) {
+			TextEditSteps::commitEdit(*page.numbers[i]);
+		}
+	}
+}
+
+EventReply ColorPicker::invokeOnMouseButtonDown(ref<const MouseEvent>) {
+
+	// A track only replies handled, and the focus of the outer reply would win over the one of its handle
+	if (isHeld()) {
+		return EventReply::unhandled();
+	}
+
+	auto focused = SharedPtr<Widget> {};
+	auto widgets = Vector<SharedPtr<Widget>> { shared_from_this() };
+	for (auto i = 0uz; i < widgets.size(); ++i) {
+		const auto widget = widgets[i];
+		// Text and number fields are focused by the router, which only does so if no reply asks for a focus
+		if (i != 0uz && widget->state().isPressed() && widget->isFocusable()) {
+			return EventReply::unhandled();
+		}
+
+		if (widget->state().isFocus()) {
+			focused = widget;
+		}
+
+		const auto children = widget->children();
+		widgets.insert(widgets.end(), children->begin(), children->end());
+	}
+
+	return EventReply::handled().withFocus(focused != nullptr ? focused : entry());
+}
+
+EventReply ColorPicker::invokeOnPreviewKeyDown(ref<const KeyboardEvent> event_) {
+
+	const auto escapes = event_._key == ::hg::engine::input::key::escape;
+	const auto enters = event_._key == ::hg::engine::input::key::enter
+		|| event_._key == ::hg::engine::input::key::kpEnter;
+	if ((not escapes && not enters) || isHeld()) {
+		return EventResponse::eUnhandled;
+	}
+
+	// A listener may drop the picker
+	const auto self = shared_from_this();
+	auto passes = false;
+	auto stays = false;
+	const auto visit = [&](const auto& field_) {
+		if (field_ == nullptr) {
+			return;
+		}
+
+		// The key belongs to a scrub or to the composed text
+		if (not field_->edit().composition().empty()) {
+			passes = true;
+
+		} else if (field_->isDirty() && (enters || field_->state().isFocus())) {
+			// Enter also finds refused text which the focus has left
+			if (escapes) {
+				passes = true;
+
+			} else {
+				TextEditSteps::commitEdit(*field_);
+				stays = stays || field_->isDirty();
+			}
+		}
+	};
+
+	for (const auto& page : _pages) {
+		for (const auto& number : page.numbers) {
+			if (number != nullptr && number->isScrubbing()) {
+				return EventResponse::eUnhandled;
+			}
+		}
+	}
+
+	// Enter on a recent colour picks it
+	if (enters && std::ranges::any_of(_recentSwatches, [](const auto& swatch_) { return swatch_->state().isFocus(); })) {
+		return EventResponse::eUnhandled;
+	}
+
+	visit(_hexField);
+	visit(_kelvinField);
+	for (const auto& page : _pages) {
+		std::ranges::for_each(page.numbers, visit);
+	}
+
+	if (passes) {
+		return EventResponse::eUnhandled;
+	}
+
+	if (not stays) {
+		emit(escapes ? InputChangePhase::eCancel : InputChangePhase::eCommit);
+	}
+	return EventResponse::eConsumed;
 }
 
 void ColorPicker::build(mref<SharedPtr<Widget>> layout_) {
@@ -326,6 +508,7 @@ SharedPtr<Widget> ColorPicker::buildFooter() {
 
 	const auto weak = wptr<ColorPicker> { std::static_pointer_cast<ColorPicker>(shared_from_this()) };
 	auto footer = make_sptr<VerticalLayout>();
+	footer->set<attr::BoxLayout::widthGrow>(1.F);
 
 	// One border surface over both, so there is no line in the middle
 	auto halves = makeRow();
@@ -341,8 +524,50 @@ SharedPtr<Widget> ColorPicker::buildFooter() {
 	pair->addChild(halves);
 	pair->addChild(makeStateSurface(UikitComponentNames::colorSwatchPair));
 
+	_hexField = makeInputText(UikitComponentNames::fieldMonoText);
+	_hexField->check = [](const StringView text_) {
+		return math::parseHexColor(text_).has_value() ? String {} : String { "Not a color, for example #FFE1BD." };
+	};
+	::hg::discard = _hexField->onInputChange(
+		[weak](ref<const InputChangeEvent>) {
+			if (const auto picker = weak.lock(); picker != nullptr) {
+				picker->onHex();
+			}
+			return EventResponse::eConsumed;
+		}
+	);
+
+	_kelvinField = makeInputText(UikitComponentNames::fieldMonoText);
+	_kelvinField->check = [](const StringView text_) {
+		const auto kelvin = parseKelvin(text_);
+		// Not a number fails both comparisons
+		if (kelvin.has_value() && *kelvin >= math::minKelvin && *kelvin <= math::maxKelvin) {
+			return String {};
+		}
+
+		return TextEditSteps::numberReason(
+			std::format("{:.0f}", math::minKelvin),
+			std::format("{:.0f} K", math::maxKelvin)
+		);
+	};
+	::hg::discard = _kelvinField->onInputChange(
+		[weak](ref<const InputChangeEvent>) {
+			if (const auto picker = weak.lock(); picker != nullptr) {
+				picker->onKelvin();
+			}
+			return EventResponse::eConsumed;
+		}
+	);
+	writeTexts();
+
 	auto top = makeRow();
 	top->addChild(pair);
+	// A field has no layout attributes of its own, so a column gives it the rest of the row
+	auto grows = make_sptr<uikit::VerticalLayout>();
+	grows->set<attr::BoxLayout::widthGrow>(1.F);
+	grows->addChild(_hexField);
+	top->addChild(grows);
+	top->addChild(_kelvinField);
 	footer->addChild(top);
 
 	auto bottom = makeRow();
@@ -487,6 +712,38 @@ void ColorPicker::onRecent(const u32 index_, ref<const math::dvec3> color_) {
 	);
 }
 
+void ColorPicker::onHex() {
+	const auto self = shared_from_this();
+	const auto typed = math::parseHexColor(_hexField->value());
+
+	// The shown text stands for its exact colour, not for the rounded one it spells
+	const auto shown = math::formatHexColor(math::linearToSrgb(_picked.linear()));
+	if (typed.has_value() && math::formatHexColor(*typed) != shown) {
+		change(
+			_hexField.get(),
+			InputChangePhase::eCommit,
+			[this, &typed] { _picked.setLinear(math::srgbToLinear(*typed)); }
+		);
+	}
+
+	writeTexts();
+}
+
+void ColorPicker::onKelvin() {
+	const auto self = shared_from_this();
+	const auto typed = parseKelvin(_kelvinField->value());
+	const auto shown = math::shownKelvin(_picked.linear());
+	if (typed.has_value() && (not shown.has_value() || *typed != *shown)) {
+		change(
+			_kelvinField.get(),
+			InputChangePhase::eCommit,
+			[this, &typed] { _picked.pickTint(math::kelvinToLinear(*typed)); }
+		);
+	}
+
+	writeTexts();
+}
+
 void ColorPicker::change(const ptr<const Widget> part_, const InputChangePhase phase_, FnRef<void()> apply_) {
 
 	// Held, as a listener may drop the picker
@@ -531,23 +788,22 @@ void ColorPicker::change(const ptr<const Widget> part_, const InputChangePhase p
 	}
 }
 
-void ColorPicker::cancelParts() {
-	for (const auto& page : _pages) {
-		if (page.area != nullptr) {
-			page.area->cancelDrag();
-		}
-		if (page.bar != nullptr) {
-			page.bar->cancelDrag();
-		}
-		for (auto i = 0uz; i < page.numbers.size(); ++i) {
-			if (page.sliders[i] != nullptr) {
-				page.sliders[i]->settleEdit();
-
-			} else if (page.numbers[i] != nullptr) {
-				page.numbers[i]->settleEdit();
+bool ColorPicker::isHeld() const noexcept {
+	return std::ranges::any_of(
+		_pages,
+		[](ref<const Page> page_) {
+			if ((page_.area != nullptr && page_.area->isHeld()) || (page_.bar != nullptr && page_.bar->isHeld())) {
+				return true;
 			}
+
+			return std::ranges::any_of(
+				page_.sliders,
+				[](ref<const SharedPtr<SliderField>> field_) {
+					return field_ != nullptr && field_->slider()->track()->isHeld();
+				}
+			);
 		}
-	}
+	);
 }
 
 void ColorPicker::writeParts(const ptr<const Widget> skip_) {
@@ -557,6 +813,7 @@ void ColorPicker::writeParts(const ptr<const Widget> skip_) {
 
 	const auto srgb = math::linearToSrgb(_picked.linear());
 	_nowSwatch->setColor(_picked.linear());
+	writeTexts();
 
 	for (auto i = 0uz; i < _pages.size(); ++i) {
 		const auto& [area, bar, sliders, numbers] = _pages[i];
@@ -590,6 +847,13 @@ void ColorPicker::writeParts(const ptr<const Widget> skip_) {
 			bar->setPosition(0u, kelvinPosition(*kelvin));
 		}
 	}
+}
+
+void ColorPicker::writeTexts() {
+	_hexField->setValue(math::formatHexColor(math::linearToSrgb(_picked.linear())));
+
+	const auto kelvin = math::shownKelvin(_picked.linear());
+	_kelvinField->setValue(kelvin.has_value() ? std::format("{:.0f} K", *kelvin) : String {});
 }
 
 void ColorPicker::writeRecents() {
@@ -635,6 +899,26 @@ namespace {
 		row->set<attr::BoxLayout::widthGrow>(1.F);
 		row->set<attr::FlexLayout::align>(ReflowAlignment::eCenter);
 		return row;
+	}
+
+	Opt<f64> parseKelvin(StringView text_) noexcept {
+		const auto trim = [&text_] {
+			while (text_.starts_with(' ')) {
+				text_.remove_prefix(1uz);
+			}
+			while (text_.ends_with(' ')) {
+				text_.remove_suffix(1uz);
+			}
+		};
+
+		trim();
+		if (text_.ends_with('K') || text_.ends_with('k')) {
+			text_.remove_suffix(1uz);
+			trim();
+		}
+
+		// An empty text parses as zero
+		return parseNumber<f64>(text_);
 	}
 
 	bool differs(ref<const PickedColor> lhs_, ref<const PickedColor> rhs_) noexcept {

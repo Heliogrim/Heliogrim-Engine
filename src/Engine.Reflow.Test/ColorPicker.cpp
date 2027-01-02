@@ -73,7 +73,8 @@ namespace hg::test {
 				picker = makeColorPicker({ .recent = recent, .tooltips = tooltips });
 				::hg::discard = picker->onInputChange(
 					[this](ref<const InputChangeEvent> event_) {
-						sent.emplace_back(Sent { picker->value(), event_.phase });
+						// A test may drop the picker in an event
+						sent.emplace_back(Sent { picker != nullptr ? picker->value() : math::dvec3 {}, event_.phase });
 						if (then) {
 							then(event_.phase);
 						}
@@ -122,6 +123,29 @@ namespace hg::test {
 
 			[[nodiscard]] s32 barY() const {
 				return static_cast<s32>(picker->bar()->getLayoutState().layoutOffset.y) + 14;
+			}
+
+			// Text which the input method has not committed yet
+			void compose(const StringView text_) {
+				router.route(window, ::hg::engine::input::event::TextInputEvent { String { text_ }, true });
+			}
+
+			// Presses the number of the hue and moves past the threshold of a scrub
+			void scrubHue() {
+				const auto& layout = picker->number(0u)->getLayoutState();
+				const auto at = std::pair {
+					static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x / 2.F),
+					static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y / 2.F)
+				};
+				mouseAt(at, true);
+				moveTo({ at.first + 30, at.second });
+			}
+
+			// A focus anew selects all, so the text replaces what the field shows
+			void type(ref<const sptr<Widget>> field_, const StringView text_) {
+				router.blur(window);
+				router.focus(window, field_);
+				::hg::discard = text(text_);
 			}
 
 			// Focuses a number, types into it and commits
@@ -427,13 +451,16 @@ namespace hg::test {
 		const auto weak = wptr<uikit::ColorPicker> { picker };
 		const auto at = inArea(20, 20);
 
-		then = [this](const InputChangePhase) {
+		then = [this, weak](const InputChangePhase) {
 			provider->setChild(make_sptr<uikit::VerticalLayout>());
 			picker.reset();
+			EXPECT_FALSE(weak.expired());
 		};
-		mouseAt(at, true);
-		moveTo({ at.first + 10, at.second });
-		mouseAt(at, false);
+		// Without the router, which holds the path of an event itself
+		auto* const raw = picker->area().get();
+		raw->invokeOnMouseButtonDown(
+			MouseEvent { math::ivec2 { at.first, at.second }, ::hg::engine::input::mouse::left, 0u, true }
+		);
 
 		EXPECT_EQ(sent.size(), 1u);
 		EXPECT_TRUE(weak.expired());
@@ -675,15 +702,20 @@ namespace hg::test {
 
 		for (const auto* const typed : { "128", "128.2" }) {
 			SCOPED_TRACE(typed);
+			sent.clear();
 			enter(0u, typed);
-			EXPECT_TRUE(sent.empty());
+			// Enter closes the picker, the number itself sends nothing
+			ASSERT_EQ(sent.size(), 1u);
+			EXPECT_EQ(sent[0].phase, InputChangePhase::eCommit);
 			expectEqual(picker->value(), value);
 			EXPECT_EQ(picker->number(0u)->value(), 128.);
 		}
 
 		// Only the typed channel is replaced
+		sent.clear();
 		enter(0u, "129");
-		ASSERT_FALSE(sent.empty());
+		ASSERT_EQ(sent.size(), 2u);
+		EXPECT_EQ(sent[0].phase, InputChangePhase::eLive);
 		EXPECT_EQ(picker->value().x, math::srgbToLinear(math::dvec3 { 129. / 255. }).x);
 		EXPECT_EQ(picker->value().y, value.y);
 		EXPECT_EQ(picker->value().z, value.z);
@@ -695,7 +727,8 @@ namespace hg::test {
 		const auto value = picker->value();
 
 		enter(0u, "30");
-		EXPECT_TRUE(sent.empty());
+		ASSERT_EQ(sent.size(), 1u);
+		EXPECT_EQ(sent[0].phase, InputChangePhase::eCommit);
 		expectEqual(picker->value(), value);
 
 		enter(2u, "0");
@@ -812,17 +845,18 @@ namespace hg::test {
 		for (const auto byTab : { false, true }) {
 			SCOPED_TRACE(byTab);
 			picker = makeColorPicker({ .recent = recent, .tooltips = tooltips });
+			auto weak = wptr<uikit::ColorPicker> { picker };
 			::hg::discard = picker->onInputChange(
-				[this](ref<const InputChangeEvent>) {
+				[this, &weak](ref<const InputChangeEvent>) {
 					provider->setChild(make_sptr<uikit::VerticalLayout>());
 					picker.reset();
+					EXPECT_FALSE(weak.expired());
 					return EventResponse::eConsumed;
 				}
 			);
 			provider->setChild(picker);
 			runBindings();
 			show(uikit::ColorPickerTab::eRgb);
-			const auto weak = wptr<uikit::ColorPicker> { picker };
 
 			router.focus(window, picker->number(0u));
 			::hg::discard = text("20");
@@ -830,7 +864,9 @@ namespace hg::test {
 				picker->setTab(uikit::ColorPickerTab::eHsv);
 
 			} else {
-				tap(key_code::enter);
+				// Only the field is held, the router would hold the picker too
+				const auto field = picker->number(0u);
+				field->invokeOnKeyDown(KeyboardEvent { key_code::enter, true, 0u });
 			}
 
 			EXPECT_TRUE(weak.expired());
@@ -919,6 +955,8 @@ namespace hg::test {
 			sptr<Widget> { picker->number(0u) },
 			sptr<Widget> { picker->number(1u) },
 			sptr<Widget> { picker->number(2u) },
+			sptr<Widget> { picker->hexField() },
+			sptr<Widget> { picker->kelvinField() },
 			sptr<Widget> { picker->recents()[0u] }
 		};
 		for (const auto& stop : stops) {
@@ -974,5 +1012,691 @@ namespace hg::test {
 			}
 		);
 		EXPECT_NE(reason, nullptr);
+	}
+
+	TEST_F(ColorPicker, SameTextIsNoEdit) {
+		picker->open(math::kelvinToLinear(5600.));
+		const auto shown = picker->value();
+		EXPECT_EQ(picker->hexField()->value(), "#FFEEE4");
+		EXPECT_EQ(picker->kelvinField()->value(), "5600 K");
+
+		for (const auto text_ : { "#FFEEE4", "ffeee4" }) {
+			SCOPED_TRACE(text_);
+			type(picker->hexField(), text_);
+			tap(key_code::enter);
+			expectEqual(picker->value(), shown);
+			EXPECT_EQ(picker->hexField()->value(), "#FFEEE4");
+		}
+
+		// Shown rounded to 10 K
+		picker->open(math::kelvinToLinear(5603.));
+		const auto near = picker->value();
+		for (const auto text_ : { "5600 K", "5600" }) {
+			SCOPED_TRACE(text_);
+			type(picker->kelvinField(), text_);
+			tap(key_code::enter);
+			expectEqual(picker->value(), near);
+			EXPECT_EQ(picker->kelvinField()->value(), "5600 K");
+		}
+
+		for (const auto& event : sent) {
+			EXPECT_EQ(event.phase, InputChangePhase::eCommit);
+		}
+	}
+
+	TEST_F(ColorPicker, TypedKelvinReadsTheSame) {
+		// Blue has no temperature, and no text is no edit there
+		picker->open(colorOf(0x0000FFu));
+		EXPECT_EQ(picker->kelvinField()->value(), "");
+		router.focus(window, picker->kelvinField());
+		tap(key_code::enter);
+		ASSERT_EQ(sent.size(), 1u);
+		EXPECT_EQ(sent[0].phase, InputChangePhase::eCommit);
+		EXPECT_EQ(picker->kelvinField()->message(), "");
+
+		// A half grey, as the temperature keeps the brightness
+		picker->open({ 0.5, 0.5, 0.5 });
+		sent.clear();
+		type(picker->kelvinField(), "5600");
+		tap(key_code::enter);
+		const auto expected = math::kelvinToLinear(5600.);
+		expectNear(picker->value(), { 0.5 * expected.x, 0.5 * expected.y, 0.5 * expected.z }, 1e-12);
+		EXPECT_EQ(picker->kelvinField()->value(), "5600 K");
+		EXPECT_EQ(picker->hexField()->value(), math::formatHexColor(math::linearToSrgb(picker->value())));
+
+		for (const auto* const typed : { "3000 K", "3000k", " 3000 " }) {
+			SCOPED_TRACE(typed);
+			picker->open({ 1., 1., 1. });
+			type(picker->kelvinField(), typed);
+			tap(key_code::enter);
+			expectNear(picker->value(), math::kelvinToLinear(3000.), 1e-12);
+			EXPECT_EQ(picker->kelvinField()->value(), "3000 K");
+		}
+
+		type(picker->hexField(), "336699");
+		tap(key_code::enter);
+		EXPECT_EQ(picker->hexField()->value(), "#336699");
+		EXPECT_EQ(picker->kelvinField()->value(), "");
+
+		// Hex takes the rest of the row
+		const auto hex = picker->hexField()->getLayoutState().layoutOffset.x;
+		EXPECT_GT(picker->kelvinField()->getLayoutState().layoutOffset.x - hex, 100.F);
+	}
+
+	TEST_F(ColorPicker, EnterWithInvalidHexStays) {
+		constexpr auto cases = std::array {
+			std::pair { true, "zz" },
+			std::pair { false, "1000" },
+			std::pair { false, "10001 K" },
+			std::pair { false, "nan" }
+		};
+		for (const auto& [hex, typed] : cases) {
+			SCOPED_TRACE(typed);
+			picker->open(math::kelvinToLinear(5600.));
+			const auto shown = picker->value();
+			const auto field = hex ? picker->hexField() : picker->kelvinField();
+
+			type(field, typed);
+			tap(key_code::enter);
+
+			EXPECT_TRUE(sent.empty());
+			expectEqual(picker->value(), shown);
+			EXPECT_TRUE(isFocused(field));
+			EXPECT_TRUE(
+				field->message().starts_with(
+					hex ? "Not a color, for example #FFE1BD." : "Must be between 1900 and 10000 K."
+				)
+			);
+		}
+	}
+
+	TEST_F(ColorPicker, EnterStaysForRefusedTextWhichLostTheFocus) {
+		type(picker->hexField(), "zz");
+		tap(key_code::tab);
+		tap(key_code::enter);
+		EXPECT_TRUE(sent.empty());
+		EXPECT_NE(picker->hexField()->message(), "");
+
+		// A later field which commits does not outweigh it
+		type(picker->kelvinField(), "zz");
+		type(picker->kelvinField(), "5000");
+		router.blur(window);
+		type(picker->hexField(), "zz");
+		router.blur(window);
+		type(picker->kelvinField(), "3000");
+		sent.clear();
+		tap(key_code::enter);
+		ASSERT_EQ(sent.size(), 1u);
+		EXPECT_EQ(sent[0].phase, InputChangePhase::eLive);
+
+		sent.clear();
+		type(picker->hexField(), "336699");
+		tap(key_code::enter);
+		ASSERT_EQ(sent.size(), 2u);
+		EXPECT_EQ(sent[0].phase, InputChangePhase::eLive);
+		EXPECT_EQ(sent[1].phase, InputChangePhase::eCommit);
+	}
+
+	TEST_F(ColorPicker, EnterAfterATabChangeIgnoresRefusedTextOfTheOldPage) {
+		for (const auto click : { true, false }) {
+			SCOPED_TRACE(click);
+			show(uikit::ColorPickerTab::eRgb);
+			const auto red = picker->number(0u);
+			type(red, "999");
+			EXPECT_TRUE(red->isDirty());
+
+			const auto group = findWidget(
+				picker,
+				[](ref<const sptr<Widget>> widget_) { return Cast<uikit::SegmentGroup>(widget_) != nullptr; }
+			);
+			ASSERT_NE(group, nullptr);
+			if (click) {
+				// The third of three segments
+				const auto& layout = group->getLayoutState();
+				const auto at = std::pair {
+					static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x * 5.F / 6.F),
+					static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y / 2.F)
+				};
+				mouseAt(at, true);
+				mouseAt(at, false);
+
+			} else {
+				router.focus(window, group);
+				tap(key_code::right);
+			}
+			runBindings();
+			ASSERT_EQ(picker->tab(), uikit::ColorPickerTab::eHsv);
+
+			sent.clear();
+			tap(key_code::enter);
+			ASSERT_EQ(sent.size(), 1u);
+			EXPECT_EQ(sent[0].phase, InputChangePhase::eCommit);
+		}
+	}
+
+	TEST_F(ColorPicker, EnterLeavesACompositionAndAScrubAlone) {
+		router.focus(window, picker->hexField());
+		compose("12");
+		EXPECT_TRUE(picker->isEditing());
+		tap(key_code::enter);
+		EXPECT_EQ(count(InputChangePhase::eCommit), 0);
+
+		picker->open(math::kelvinToLinear(5600.));
+		show(uikit::ColorPickerTab::eHsv);
+		scrubHue();
+		EXPECT_TRUE(picker->isEditing());
+		tap(key_code::enter);
+		EXPECT_EQ(count(InputChangePhase::eCommit), 0);
+		mouseAt({ 0, 0 }, false);
+	}
+
+	TEST_F(ColorPicker, AListenerMayDropThePicker) {
+		for (const auto enters : { true, false }) {
+			SCOPED_TRACE(enters);
+			if (picker == nullptr) {
+				SetUp();
+			}
+
+			const auto weak = wptr<uikit::ColorPicker> { picker };
+			type(picker->hexField(), "336699");
+			sent.clear();
+			then = [this, weak](const InputChangePhase phase_) {
+				if (phase_ == InputChangePhase::eLive) {
+					provider->setChild(uikit::makeInputText());
+					picker.reset();
+					EXPECT_FALSE(weak.expired());
+				}
+			};
+			if (enters) {
+				tap(key_code::enter);
+				ASSERT_EQ(sent.size(), 2u);
+				EXPECT_EQ(sent[1].phase, InputChangePhase::eCommit);
+
+			} else {
+				router.blur(window);
+				ASSERT_EQ(sent.size(), 1u);
+			}
+			EXPECT_EQ(picker, nullptr);
+			EXPECT_TRUE(weak.expired());
+			then = nullptr;
+		}
+	}
+
+	TEST_F(ColorPicker, AListenerOfATakenTextMayDropThePicker) {
+		const auto weak = wptr<uikit::ColorPicker> { picker };
+		mouseAt(inArea(50, 25), true);
+		type(picker->hexField(), "336699");
+		sent.clear();
+		then = [this, weak](const InputChangePhase) {
+			then = nullptr;
+			provider->setChild(make_sptr<uikit::VerticalLayout>());
+			picker.reset();
+			EXPECT_FALSE(weak.expired());
+		};
+
+		auto* const raw = picker.get();
+		raw->invokeOnPreviewMouseButtonDown(
+			MouseEvent { math::ivec2 {}, ::hg::engine::input::mouse::left, 0u, true }
+		);
+
+		EXPECT_EQ(picker, nullptr);
+		EXPECT_TRUE(weak.expired());
+	}
+
+	TEST_F(ColorPicker, ATypedMinusZeroIsShownWithoutTheSign) {
+		show(uikit::ColorPickerTab::eHsv);
+		picker->open(colorOf(0xBF8F60u));
+		enter(1u, "-0");
+		picker->bar()->onMove(0u, 0.1, InputChangePhase::eCommit);
+
+		EXPECT_FALSE(std::signbit(picker->number(1u)->value()));
+	}
+
+	TEST_F(ColorPicker, ARightPressKeepsTheTypedTextOpen) {
+		mouseAt(inArea(50, 25), true);
+		type(picker->hexField(), "336699");
+		sent.clear();
+
+		::hg::discard = picker->invokeOnPreviewMouseButtonDown(MouseEvent { math::ivec2 {}, 2u, 0u, true });
+
+		EXPECT_TRUE(sent.empty());
+	}
+
+	TEST_F(ColorPicker, EnterAppliesTypedTextFirst) {
+		type(picker->hexField(), "336699");
+		tap(key_code::enter);
+		ASSERT_EQ(sent.size(), 2u);
+		EXPECT_EQ(sent[0].phase, InputChangePhase::eLive);
+		EXPECT_EQ(sent[1].phase, InputChangePhase::eCommit);
+		expectNear(picker->value(), math::srgbToLinear(math::dvec3 { 0.2, 0.4, 0.6 }), 1e-12);
+		expectEqual(sent[1].value, picker->value());
+
+		// Tab and blur only apply
+		sent.clear();
+		type(picker->hexField(), "112233");
+		tap(key_code::tab);
+		ASSERT_EQ(sent.size(), 1u);
+		EXPECT_EQ(sent[0].phase, InputChangePhase::eLive);
+
+		sent.clear();
+		type(picker->kelvinField(), "3000");
+		router.blur(window);
+		ASSERT_EQ(sent.size(), 1u);
+		EXPECT_EQ(sent[0].phase, InputChangePhase::eLive);
+	}
+
+	TEST_F(ColorPicker, EnterOnATabCommits) {
+		const auto group = findWidget(
+			picker,
+			[](ref<const sptr<Widget>> widget_) { return Cast<uikit::SegmentGroup>(widget_) != nullptr; }
+		);
+		ASSERT_NE(group, nullptr);
+		const auto stop = findWidget(
+			group,
+			[](ref<const sptr<Widget>> widget_) { return widget_->isFocusable(); }
+		);
+		ASSERT_NE(stop, nullptr);
+
+		for (const auto enter : { key_code::enter, key_code::kpEnter }) {
+			SCOPED_TRACE(static_cast<s32>(enter));
+			sent.clear();
+			router.focus(window, stop);
+			tap(enter);
+			EXPECT_EQ(sent.size(), 1u);
+			if (not sent.empty()) {
+				EXPECT_EQ(sent[0].phase, InputChangePhase::eCommit);
+			}
+		}
+	}
+
+	TEST_F(ColorPicker, EnterOnARecentPicks) {
+		recent->add(colorOf(0x336699u));
+		picker->open({ 1., 1., 1. });
+
+		router.focus(window, picker->recents()[0u]);
+		tap(key_code::enter);
+		ASSERT_EQ(sent.size(), 1u);
+		EXPECT_EQ(sent[0].phase, InputChangePhase::eLive);
+		expectNear(picker->value(), *math::tintOf(colorOf(0x336699u)), 1e-12);
+	}
+
+	TEST_F(ColorPicker, EscTakesOneLayer) {
+		enum class Case {
+			eDragged,
+			ePressed,
+			eTyped,
+			eUntouched,
+			eComposed,
+			eScrubbed
+		};
+
+		for (const auto layer : {
+			Case::eDragged,
+			Case::ePressed,
+			Case::eTyped,
+			Case::eUntouched,
+			Case::eComposed,
+			Case::eScrubbed
+		}) {
+			SCOPED_TRACE(static_cast<s32>(layer));
+			picker->open(math::kelvinToLinear(5600.));
+			runBindings();
+			const auto at = std::pair { barX(picker->bar()->position(0u)), barY() };
+			if (layer == Case::eDragged || layer == Case::ePressed) {
+				mouseAt(at, true);
+				if (layer == Case::eDragged) {
+					moveTo({ at.first + 30, at.second });
+				}
+
+			} else if (layer == Case::eScrubbed) {
+				show(uikit::ColorPickerTab::eHsv);
+				scrubHue();
+
+			} else {
+				router.blur(window);
+				router.focus(window, picker->hexField());
+				if (layer == Case::eTyped) {
+					::hg::discard = text("12");
+
+				} else if (layer == Case::eComposed) {
+					compose("12");
+				}
+			}
+			EXPECT_EQ(picker->isEditing(), layer != Case::eUntouched);
+			sent.clear();
+
+			tap(key_code::escape);
+
+			const auto cancels = std::ranges::count(sent, InputChangePhase::eCancel, &Sent::phase);
+			EXPECT_EQ(cancels, layer == Case::eUntouched ? 1 : 0);
+			// The field took back what was typed
+			EXPECT_FALSE(picker->hexField()->isDirty());
+			EXPECT_EQ(picker->hexField()->value(), "#FFEEE4");
+			if (layer == Case::eDragged || layer == Case::ePressed) {
+				mouseAt(at, false);
+			}
+		}
+	}
+
+	TEST_F(ColorPicker, EnterUnderAHeldHandleStays) {
+		picker->open(math::kelvinToLinear(5600.));
+		const auto at = std::pair { barX(picker->bar()->position(0u)), barY() };
+
+		mouseAt(at, true);
+		tap(key_code::enter);
+		EXPECT_TRUE(sent.empty());
+
+		mouseAt(at, false);
+		sent.clear();
+		tap(key_code::enter);
+		ASSERT_EQ(sent.size(), 1u);
+		EXPECT_EQ(sent[0].phase, InputChangePhase::eCommit);
+	}
+
+	TEST_F(ColorPicker, SettleDropsTheDragAndKeepsTheText) {
+		picker->open(math::kelvinToLinear(5600.));
+		const auto shown = picker->value();
+		const auto at = std::pair { barX(picker->bar()->position(0u)), barY() };
+		EXPECT_FALSE(picker->isEditing());
+
+		mouseAt(at, true);
+		EXPECT_TRUE(picker->isEditing());
+		moveTo({ at.first + 30, at.second });
+		picker->settleEdit();
+		EXPECT_FALSE(picker->isEditing());
+		expectEqual(picker->value(), shown);
+		mouseAt(at, false);
+
+		type(picker->hexField(), "336699");
+		EXPECT_TRUE(picker->isEditing());
+		picker->settleEdit();
+		EXPECT_FALSE(picker->isEditing());
+		expectNear(picker->value(), colorOf(0x336699u), 1e-12);
+
+		type(picker->kelvinField(), "7");
+		picker->settleEdit();
+		EXPECT_FALSE(picker->isEditing());
+		EXPECT_EQ(picker->kelvinField()->message(), "");
+	}
+
+	TEST_F(ColorPicker, TypedTextGoesWithATabAndNotIntoAnOpen) {
+		type(picker->hexField(), "336699");
+		show(uikit::ColorPickerTab::eHsv);
+		expectNear(picker->value(), colorOf(0x336699u), 1e-12);
+
+		type(picker->hexField(), "112233");
+		sent.clear();
+		picker->open({ 1., 1., 1. });
+		router.blur(window);
+		EXPECT_TRUE(sent.empty());
+		EXPECT_EQ(picker->hexField()->value(), "#FFFFFF");
+		EXPECT_EQ(picker->hexField()->valueText()->getText(), "#FFFFFF");
+	}
+
+	TEST_F(ColorPicker, FreeSpaceKeepsTheFocus) {
+		// Right of the area, which is narrower than the picker
+		const auto free = inArea(200, 50);
+
+		router.focus(window, picker->kelvinField());
+		mouseAt(free, true);
+		mouseAt(free, false);
+		EXPECT_TRUE(isFocused(picker->kelvinField()));
+
+		type(picker->hexField(), "12");
+		mouseAt(free, true);
+		mouseAt(free, false);
+		EXPECT_TRUE(isFocused(picker->hexField()));
+		EXPECT_TRUE(picker->hexField()->isDirty());
+		EXPECT_EQ(picker->hexField()->valueText()->getText(), "12");
+		EXPECT_TRUE(sent.empty());
+
+		router.blur(window);
+		mouseAt(free, true);
+		mouseAt(free, false);
+		EXPECT_TRUE(isFocused(picker->entry()));
+	}
+
+	TEST_F(ColorPicker, PressOnAPartTakesTheTypedTextFirst) {
+		enum class Case {
+			eHexArea,
+			eHexBar,
+			eRedGreenTrack,
+			eRedGreenHandle,
+			eGreenGreenTrack,
+			eRefusedHexArea,
+			eKelvinArea
+		};
+
+		struct Shown {
+			Vector<Sent> sent;
+			math::dvec3 value;
+			math::dvec2 area;
+			f64 bar;
+			math::dvec3 numbers;
+			String hex;
+			String kelvin;
+		};
+
+		for (const auto part : {
+			Case::eHexArea,
+			Case::eHexBar,
+			Case::eRedGreenTrack,
+			Case::eRedGreenHandle,
+			Case::eGreenGreenTrack,
+			Case::eRefusedHexArea,
+			Case::eKelvinArea
+		}) {
+			SCOPED_TRACE(static_cast<s32>(part));
+			const auto rgb = part == Case::eRedGreenTrack || part == Case::eRedGreenHandle ||
+				part == Case::eGreenGreenTrack;
+			show(rgb ? uikit::ColorPickerTab::eRgb : uikit::ColorPickerTab::eTemperature);
+
+			// The reference blurs before the press, so the typed text is taken first for sure
+			const auto run = [&](const bool blurFirst_) {
+				router.blur(window);
+				picker->open(colorOf(0xBF8F60u));
+				tick(window);
+
+				const auto field = part == Case::eKelvinArea ? sptr<Widget> { picker->kelvinField() } :
+					not rgb ? sptr<Widget> { picker->hexField() } :
+					sptr<Widget> { picker->number(part == Case::eGreenGreenTrack ? 1u : 0u) };
+				// SliderField drops the open text of its own number
+				if (not blurFirst_ || part != Case::eGreenGreenTrack) {
+					type(field, part == Case::eRefusedHexArea ? "zz" : part == Case::eKelvinArea ? "3000" :
+						rgb ? "20" : "336699");
+				}
+				sent.clear();
+				if (blurFirst_) {
+					router.blur(window);
+				}
+
+				if (part == Case::eHexBar) {
+					const auto at = std::pair { barX(0.8), barY() };
+					mouseAt(at, true);
+					mouseAt(at, false);
+
+				} else if (not rgb) {
+					mouseAt(inArea(20, 20), true);
+					mouseAt(inArea(20, 20), false);
+
+				} else {
+					auto index = 0;
+					const auto track = findWidget(
+						picker,
+						[&index](ref<const sptr<Widget>> widget_) {
+							return Cast<uikit::SliderTrack>(widget_) != nullptr && index++ == 1;
+						}
+					);
+					const auto handle = Cast<uikit::SliderTrack>(track)->handle(0u);
+					const auto& layout = (part == Case::eRedGreenHandle ? sptr<Widget> { handle } : track)->getLayoutState();
+					const auto at = std::pair {
+						static_cast<s32>(
+							layout.layoutOffset.x +
+							layout.layoutSize.x * (part == Case::eRedGreenHandle ? 0.5F : 0.9F)
+						),
+						static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y / 2.F)
+					};
+					mouseAt(at, true);
+					if (part == Case::eRedGreenHandle) {
+						moveTo({ at.first + 30, at.second });
+						mouseAt({ at.first + 30, at.second }, false);
+
+					} else {
+						mouseAt(at, false);
+					}
+				}
+				tick(window);
+
+				return Shown {
+					.sent = sent,
+					.value = picker->value(),
+					.area = picker->area() != nullptr ? picker->area()->areaPosition() : math::dvec2 {},
+					.bar = picker->bar() != nullptr ? picker->bar()->position(0u) : 0.,
+					.numbers = rgb ?
+						math::dvec3 { picker->number(0u)->value(), picker->number(1u)->value(), picker->number(2u)->value() } :
+						math::dvec3 {},
+					.hex = String { picker->hexField()->valueText()->getText() },
+					.kelvin = String { picker->kelvinField()->valueText()->getText() }
+				};
+			};
+
+			const auto expected = run(true);
+			const auto actual = run(false);
+
+			const auto typed = part != Case::eGreenGreenTrack && part != Case::eRefusedHexArea;
+			EXPECT_GE(expected.sent.size(), typed ? 2uz : 1uz);
+			EXPECT_EQ(actual.sent.size(), expected.sent.size());
+			for (auto i = 0uz; i < std::min(actual.sent.size(), expected.sent.size()); ++i) {
+				SCOPED_TRACE(i);
+				EXPECT_EQ(actual.sent[i].phase, expected.sent[i].phase);
+				expectEqual(actual.sent[i].value, expected.sent[i].value);
+			}
+			expectEqual(actual.value, expected.value);
+			EXPECT_EQ(actual.area, expected.area);
+			EXPECT_EQ(actual.bar, expected.bar);
+			expectEqual(actual.numbers, expected.numbers);
+			EXPECT_EQ(actual.hex, expected.hex);
+			EXPECT_EQ(actual.kelvin, expected.kelvin);
+		}
+	}
+
+	TEST_F(ColorPicker, ListenerMayChangeThePickerInsideTheCommitOfAPress) {
+		const auto next = colorOf(0x336699u);
+		picker->open(next);
+		mouseAt(inArea(20, 20), true);
+		mouseAt(inArea(20, 20), false);
+		const auto clicked = picker->value();
+
+		picker->open(colorOf(0xBF8F60u));
+		type(picker->hexField(), "112233");
+		sent.clear();
+		then = [this, &next](const InputChangePhase) {
+			then = nullptr;
+			picker->open(next);
+		};
+		mouseAt(inArea(20, 20), true);
+		mouseAt(inArea(20, 20), false);
+		expectEqual(picker->value(), clicked);
+
+		type(picker->hexField(), "112233");
+		sent.clear();
+		const auto weak = wptr<uikit::ColorPicker> { picker };
+		then = [this](const InputChangePhase) {
+			then = nullptr;
+			provider->setChild(uikit::makeInputText());
+			picker.reset();
+		};
+		const auto at = inArea(20, 20);
+		mouseAt(at, true);
+		mouseAt(at, false);
+		EXPECT_TRUE(weak.expired());
+		EXPECT_EQ(sent.size(), 1uz);
+	}
+
+	TEST_F(ColorPicker, PressOnAPartMovesTheFocus) {
+		enum class Part {
+			eHex,
+			eKelvin,
+			eHue,
+			eRedNumber,
+			eBar,
+			eArea,
+			eRedTrack
+		};
+
+		constexpr auto parts = std::array {
+			Part::eHex,
+			Part::eKelvin,
+			Part::eHue,
+			Part::eRedNumber,
+			Part::eBar,
+			Part::eArea,
+			Part::eRedTrack
+		};
+
+		for (const auto part : parts) {
+			SCOPED_TRACE(static_cast<s32>(part));
+			const auto rgb = part == Part::eRedNumber || part == Part::eRedTrack;
+			show(
+				rgb ? uikit::ColorPickerTab::eRgb :
+				part == Part::eHue ? uikit::ColorPickerTab::eHsv :
+				uikit::ColorPickerTab::eTemperature
+			);
+			runBindings();
+			picker->open(colorOf(0x336699u));
+			const auto fromHex = part == Part::eBar || part == Part::eArea || part == Part::eRedTrack;
+			router.blur(window);
+			router.focus(
+				window,
+				fromHex ? sptr<Widget> { picker->hexField() } :
+				part == Part::eRedNumber ? picker->entry() :
+				sptr<Widget> { picker->area() }
+			);
+
+			auto target = sptr<Widget> {};
+			auto at = std::pair<s32, s32> {};
+			const auto within = [](ref<const sptr<Widget>> widget_, const s32 x_, const s32 y_) {
+				const auto offset = widget_->getLayoutState().layoutOffset;
+				return std::pair { static_cast<s32>(offset.x) + x_, static_cast<s32>(offset.y) + y_ };
+			};
+			if (part == Part::eHex) {
+				target = picker->hexField();
+				at = within(target, 5, 10);
+
+			} else if (part == Part::eKelvin) {
+				target = picker->kelvinField();
+				at = within(target, 20, 10);
+
+			} else if (part == Part::eHue || part == Part::eRedNumber) {
+				target = picker->number(0u);
+				at = within(target, 20, 10);
+
+			} else if (part == Part::eBar) {
+				target = picker->bar()->handle(0u);
+				at = { barX(0.8), barY() };
+
+			} else if (part == Part::eArea) {
+				target = picker->area();
+				at = inArea(20, 20);
+
+			} else {
+				// The handle of the red slider is the entry of RGB, its track is around it
+				target = picker->entry();
+				const auto track = findWidget(
+					picker,
+					[&target](ref<const sptr<Widget>> widget_) {
+						const auto found = Cast<uikit::SliderTrack>(widget_);
+						return found != nullptr && sptr<Widget> { found->handle(0u) } == target;
+					}
+				);
+				ASSERT_NE(track, nullptr);
+				at = within(track, 90, 14);
+			}
+
+			mouseAt(at, true);
+			EXPECT_TRUE(isFocused(target));
+			mouseAt(at, false);
+			EXPECT_TRUE(isFocused(target));
+		}
 	}
 }
