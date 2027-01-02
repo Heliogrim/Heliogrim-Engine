@@ -880,6 +880,11 @@ Theme editor::ui::makeEditorTheme(ref<const TypedAssetGuid<engine::assets::FontA
 			Names::directionGlobeLabel,
 			text(font_, sz.globeLabelText, TextAlign::eMiddleCenter, n.n8)
 		);
+		// The ring space of the numbers comes out of the gap
+		addSpace(theme, clear, Names::directionGap, sz.globeGap - sz.fieldRingSpace, None);
+		auto numberLabel = text(font_, t.type.small, TextAlign::eMiddleLeft, n.n9);
+		numberLabel.states.emplace_back(textLayer(StyleStates { InteractiveStateFlagBits::eDisable }, dimmed(n.n9)));
+		theme.addComponentStyle(Names::directionNumberLabel, ::hg::move(numberLabel));
 	}
 
 	theme.addComponentStyle(EditorUiComponentNames::panelPlaceholder, surface(n.n3, 0.F));

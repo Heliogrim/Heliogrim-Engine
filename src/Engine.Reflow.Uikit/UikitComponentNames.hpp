@@ -239,6 +239,8 @@ namespace hg::engine::reflow::uikit {
 		constexpr static auto directionGlobeDotBack = "direction-globe-dot-back"sv;
 		constexpr static auto directionGlobeDotMixed = "direction-globe-dot-mixed"sv;
 		constexpr static auto directionGlobeLabel = "direction-globe-label"sv;
+		constexpr static auto directionGap = "direction-gap"sv;
+		constexpr static auto directionNumberLabel = "direction-number-label"sv;
 
 		constexpr static auto dialogScrim = "dialog-scrim"sv;
 		constexpr static auto dialogCard = "dialog-card"sv;

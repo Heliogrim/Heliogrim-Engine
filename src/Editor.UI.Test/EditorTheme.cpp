@@ -5,6 +5,8 @@
 #include <Editor.UI.Theme/EditorTheme.hpp>
 #include <Editor.UI.Theme/EditorTokens.hpp>
 
+#include "PanelTestKit.hpp"
+
 import Editor.UI;
 import Engine.Common;
 import Engine.Graphics;
@@ -669,6 +671,8 @@ namespace hg::test {
 				uikit::UikitComponentNames::sliderHandle,
 				uikit::UikitComponentNames::sliderHandleMixed,
 				uikit::UikitComponentNames::sliderGap,
+				uikit::UikitComponentNames::directionGap,
+				uikit::UikitComponentNames::directionNumberLabel,
 				uikit::UikitComponentNames::sliderNumber,
 				uikit::UikitComponentNames::rangeNumber,
 				uikit::UikitComponentNames::cascadeTrack,
@@ -1681,5 +1685,40 @@ namespace hg::test {
 		// The ring of the face and the dot at its edge stay inside the box
 		EXPECT_LE(2.F * (sz.globeFace * 0.5F + sz.sliderHandleRing), sz.globe);
 		EXPECT_LE(sz.globeFace + sz.globeDot, sz.globe);
+	}
+
+	TEST(EditorTheme, DirectionFieldKeepsRoomForItsRings) {
+
+		const auto& sz = editor::ui::editorTokens.size;
+		const auto gap = boxOf(uikit::UikitComponentNames::directionGap);
+
+		EXPECT_FLOAT_EQ(gap.minWidth.value + sz.fieldRingSpace, sz.globeGap);
+	}
+
+	TEST(EditorTheme, DirectionNumberLabelDimsWithItsNumber) {
+
+		const auto& t = editor::ui::editorTokens;
+		const auto field = uikit::makeDirectionField();
+
+		auto themes = Vector<theming::Theme> {};
+		themes.emplace_back(editor::ui::makeEditorTheme({}));
+		auto provider = make_sptr<uikit::ThemeProvider>();
+		provider->setChild(field);
+		provider->setProviderThemes(::hg::move(themes));
+
+		const auto label = Cast<uikit::Text>(findText(field->number(0u), "Azimuth"));
+		ASSERT_NE(label, nullptr);
+
+		const auto colorNow = [&] {
+			provider->cascadeContextChange(false);
+			return label->getStyleAttributes().valueOf<attr::TextStyle::color>();
+		};
+		EXPECT_EQ(colorNow(), t.coal.n9);
+
+		field->disable();
+		EXPECT_NE(colorNow(), t.coal.n9);
+
+		field->enable();
+		EXPECT_EQ(colorNow(), t.coal.n9);
 	}
 }

@@ -207,6 +207,7 @@ namespace hg::editor::ui {
 		f32 globeNeedle = 2.F;
 		f32 globeLine = 1.F;
 		f32 globeLabelText = 7.F;
+		f32 globeGap = 10.F;
 		// The border box of the number beside a slider, and what lies between the two
 		f32 sliderNumberWidth = 64.F;
 		// Narrower, two of them share a row with their slider
