@@ -16,7 +16,8 @@ namespace AccelLang {
 
 		[[nodiscard]] Module parseOk(const StringView source_, const EntryKind entry_ = EntryKind::eCompute);
 
-		/* "[lo, hi]" of the local `r`, followed by " s" for a subgroup value; "none" without a range */
+		/* "[lo, hi]" of the local `r`, followed by " s" for a subgroup value and " l" if that one is loose;
+		 * "none" without a range */
 		[[nodiscard]] std::string rangeOfLocal(ref<const Module> mod_);
 
 		[[nodiscard]] std::string rangeOf(
@@ -145,8 +146,8 @@ namespace AccelLang {
 			return rangeOf(String { "let r = " } + value_.data() + ";", "65536, 65536, 1");
 		};
 		EXPECT_EQ(of("local_invocation_index"), wholeU32);
-		EXPECT_EQ(of("num_subgroups"), std::string { wholeU32 } + " s");
-		EXPECT_EQ(of("subgroup_id"), std::string { wholeU32 } + " s");
+		EXPECT_EQ(of("num_subgroups"), std::string { wholeU32 } + " s l");
+		EXPECT_EQ(of("subgroup_id"), std::string { wholeU32 } + " s l");
 		EXPECT_EQ(of("subgroup_count(true)"), "[1, 128] s");
 		EXPECT_EQ(of("subgroup_count(local_invocation_index == 0u)"), "[0, 128] s");
 		EXPECT_EQ(of("subgroup_exclusive_count(true)"), "[0, 127] s");
@@ -163,7 +164,7 @@ namespace AccelLang {
 				{ "6u * 7u", "[42, 42]" },
 				{ "(0 - 3) * 4", "[-12, -12]" },
 				{ "4294967295u * 4294967295u", wholeU32 },
-				{ "subgroup_size * 4294967295u", std::string { wholeU32 } + " s" },
+				{ "subgroup_size * 4294967295u", std::string { wholeU32 } + " s l" },
 				{ "17u / 5u", "[3, 3]" },
 				{ "(0 - 7) / 2", "[-3, -3]" },
 				{ "7u / (0u - 1u)", wholeU32 },
@@ -207,6 +208,8 @@ namespace AccelLang {
 		expectCases(
 			{
 				{ "subgroup_size + local_invocation_index", "[1, 191] s" },
+				{ "subgroup_size + subgroup_invocation_index", "[1, 255] s l" },
+				{ "(subgroup_size + subgroup_id) >> 1u", "[0, 95] s l" },
 				{ "200u - subgroup_size", "[72, 199] s" },
 				{ "local_invocation_index * subgroup_size", "[0, 8064] s" },
 				{ "(s32(local_invocation_index) - 32) * 3", "[-96, 93]" },
@@ -253,6 +256,16 @@ namespace AccelLang {
 		}
 	}
 
+	TEST(RangeTest, AnArrayWithoutANameIsWarnedAboutWithoutOne) {
+		const auto mod = parseOk(
+			"fn get() -> u32[4] {\n\tlet a: u32[4];\n\treturn a;\n}\n"
+			"@compute (local_size = [64, 1, 1])\nfn main() {\n\tlet r = get()[subgroup_invocation_index];\n}\n"
+		);
+		const auto warnings = checkAssumedSubgroupSize(mod);
+		ASSERT_EQ(warnings.size(), 1uz);
+		EXPECT_TRUE(StringView { warnings.front().message() }.starts_with("index can reach 127 but"));
+	}
+
 	TEST(RangeTest, ParametersAndLoadsAreUnknown) {
 		EXPECT_EQ(rangeOfLocal(parseOk("fn f(p: u32) {\n\tlet r = p;\n}\nfn main() {}\n")), wholeU32);
 		constexpr auto decls =
@@ -288,7 +301,7 @@ namespace AccelLang {
 					}
 
 					return "[" + std::to_string(range->lo) + ", " + std::to_string(range->hi) + "]" +
-						(range->subgroup ? " s" : "");
+						(range->subgroup ? range->loose ? " s l" : " s" : "");
 				}
 			}
 

@@ -138,6 +138,10 @@ Result<Intermediate, ir::Diagnostics> ir::lowerToIntermediate(
 		}
 	}
 
+	if (tier_ == Tier::eDeep) {
+		diags.append_range(checkAssumedSubgroupSize(resolved_));
+	}
+
 	// emitter warnings pass through; only errors fail lowering
 	if (std::ranges::any_of(diags, [](const auto& d_) { return d_.severity() == ir::Severity::eError; })) {
 		return Unexpected { std::move(diags) };

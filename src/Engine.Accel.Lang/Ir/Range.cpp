@@ -41,12 +41,12 @@ namespace {
 			}
 
 			if (type.scalar == ir::ScalarKind::eUInt) {
-				return SomeVal<ir::ValueRange>(ir::ValueRange { 0, std::numeric_limits<u32>::max() });
+				return SomeVal<ir::ValueRange>(ir::ValueRange { 0, std::numeric_limits<u32>::max(), false, true });
 			}
 
 			if (type.scalar == ir::ScalarKind::eInt) {
 				return SomeVal<ir::ValueRange>(
-					ir::ValueRange { std::numeric_limits<s32>::min(), std::numeric_limits<s32>::max() }
+					ir::ValueRange { std::numeric_limits<s32>::min(), std::numeric_limits<s32>::max(), false, true }
 				);
 			}
 
@@ -175,7 +175,17 @@ namespace {
 			}
 
 			if (const auto whole = wholeType(e.type); whole.has_value()) {
-				out[ref_.index] = SomeVal<ir::ValueRange>(evaluate(e, *whole));
+				auto value = evaluate(e, *whole);
+				auto sources = 0uz;
+				for (const auto operand : e.operands) {
+					const auto range = rangeOf(operand);
+					value.loose = value.loose || (range.has_value() && range->loose);
+					sources += range.has_value() && range->subgroup ? 1uz : 0uz;
+				}
+
+				/* two subgroup values depend on each other, their bounds need not be reached together */
+				value.loose = value.loose || (e.kind == ir::ExprKind::eBinary && sources > 1uz);
+				out[ref_.index] = SomeVal<ir::ValueRange>(value);
 			}
 		}
 
@@ -187,7 +197,7 @@ namespace {
 			const bool subgroup_
 		) {
 			if (lo_ < whole_.lo || hi_ > whole_.hi) {
-				return { whole_.lo, whole_.hi, subgroup_ };
+				return { whole_.lo, whole_.hi, subgroup_, true };
 			}
 
 			return { lo_, hi_, subgroup_ };
@@ -200,7 +210,7 @@ namespace {
 				subgroup = subgroup || (range.has_value() && range->subgroup);
 			}
 
-			const ir::ValueRange unknown { whole_.lo, whole_.hi, subgroup };
+			const ir::ValueRange unknown { whole_.lo, whole_.hi, subgroup, true };
 			switch (e_.kind) {
 				case ir::ExprKind::eLiteral: {
 					if (const auto value = ir::integerLiteral(e_); value.has_value()) {
@@ -294,7 +304,7 @@ namespace {
 			const bool subgroup_
 		) const {
 			const auto& name = e_.name;
-			const ir::ValueRange unknown { whole_.lo, whole_.hi, subgroup_ };
+			const ir::ValueRange unknown { whole_.lo, whole_.hi, subgroup_, true };
 
 			if (name == "local_invocation_index") {
 				return workgroup > 0 ? within(whole_, 0, workgroup - 1, false) : unknown;
@@ -309,19 +319,19 @@ namespace {
 			}
 
 			if (name == "num_subgroups") {
-				const ir::ValueRange any { whole_.lo, whole_.hi, true };
+				const ir::ValueRange any { whole_.lo, whole_.hi, true, true };
 				return workgroup > 0 ? within(whole_, 1, workgroup, true) : any;
 			}
 
 			if (name == "subgroup_id") {
-				const ir::ValueRange any { whole_.lo, whole_.hi, true };
+				const ir::ValueRange any { whole_.lo, whole_.hi, true, true };
 				return workgroup > 0 ? within(whole_, 0, workgroup - 1, true) : any;
 			}
 
 			const auto exclusive = name == "subgroup_exclusive_count";
 			if (exclusive || name == "subgroup_count" || name == "subgroup_inclusive_count") {
 				if (e_.operands.size() != 1uz || e_.operands.front().index >= mod.exprs.size()) {
-					return { whole_.lo, whole_.hi, true };
+					return { whole_.lo, whole_.hi, true, true };
 				}
 
 				const auto& operand = mod.exprs[e_.operands.front().index];
@@ -390,7 +400,7 @@ namespace {
 			ref<const ir::ValueRange> whole_,
 			const bool subgroup_
 		) const {
-			const ir::ValueRange unknown { whole_.lo, whole_.hi, subgroup_ };
+			const ir::ValueRange unknown { whole_.lo, whole_.hi, subgroup_, true };
 			if (e_.operands.size() != 2uz) {
 				return unknown;
 			}
@@ -497,4 +507,48 @@ Vector<Opt<ir::ValueRange>> ir::analyzeRanges(ref<const ir::Module> mod_) {
 	walker.walk();
 	walker.walk();
 	return std::move(walker.out);
+}
+
+ir::Diagnostics ir::checkAssumedSubgroupSize(ref<const Module> mod_) {
+	const auto ranges = analyzeRanges(mod_);
+	Diagnostics warnings {};
+	for (const auto& e : mod_.exprs) {
+		if (e.kind != ExprKind::eIndex || e.operands.size() != 2uz || e.operands[0].index >= mod_.exprs.size() ||
+			e.operands[1].index >= mod_.exprs.size()) {
+			continue;
+		}
+
+		const auto* base = std::addressof(mod_.exprs[e.operands[0].index]);
+		const auto& index = mod_.exprs[e.operands[1].index];
+		const auto range = ranges[e.operands[1].index];
+		if (base->type.index >= mod_.types.size() || not range.has_value() || not range->subgroup || range->loose) {
+			continue;
+		}
+
+		/* `count` is 0 for a runtime-sized array */
+		const auto& array = mod_.types[base->type.index];
+		if (array.kind != TypeKind::eArray || array.count == 0u || range->hi < s64 { array.count }) {
+			continue;
+		}
+
+		while (base->kind == ExprKind::eIndex && not base->operands.empty() &&
+			base->operands[0].index < mod_.exprs.size()) {
+			base = std::addressof(mod_.exprs[base->operands[0].index]);
+		}
+
+		/* the name of a call is the callee, not the array */
+		const auto named = base->kind == ExprKind::eNameRef || base->kind == ExprKind::eField;
+		warnings.emplace_back(
+			Diagnostic::warning(
+				codes::asl("assumed-subgroup-size"),
+				(named ? "index into '" + base->name + "'" : String { "index" }) + " can reach " +
+				String { std::to_string(range->hi) } +
+				" but the array has " + String { std::to_string(array.count) } + " elements"
+			)
+			.at(spanIn(mod_, index.loc))
+			.note("subgroup sizes from 1 to 128 are possible; clamp the index or size the array for the largest index")
+		);
+	}
+
+	return warnings;
 }
