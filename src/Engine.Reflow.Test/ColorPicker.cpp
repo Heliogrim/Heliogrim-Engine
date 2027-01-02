@@ -2,6 +2,8 @@
 
 /**/
 
+#include <Engine.Reflow.Uikit/Organism/Tooltip/TooltipService.hpp>
+
 #include "SliderFixture.hpp"
 #include "TestWindowManager.hpp"
 
@@ -35,6 +37,8 @@ namespace hg::test {
 		struct ColorPicker :
 			public ReflowModule::SliderFixture<Sent> {
 			sptr<uikit::ColorPicker> picker;
+			sptr<uikit::RecentColors> recent = make_sptr<uikit::RecentColors>();
+			sptr<uikit::TooltipService> tooltips = make_sptr<uikit::TooltipService>();
 
 			[[nodiscard]] sptr<uikit::SliderTrack> sliderTrack() const override {
 				return picker->bar();
@@ -46,10 +50,16 @@ namespace hg::test {
 				theme.addComponentStyle(UikitComponentNames::colorAreaHandle, sized(areaHandle_, areaHandle_));
 				theme.addComponentStyle(UikitComponentNames::colorBarTrack, sized(112.F, 28.F));
 				theme.addComponentStyle(UikitComponentNames::colorBarHandle, handleStyle());
+				theme.addComponentStyle(UikitComponentNames::sliderTrack, sized(112.F, 28.F));
+				theme.addComponentStyle(UikitComponentNames::sliderHandle, handleStyle());
+				theme.addComponentStyle(UikitComponentNames::fieldHost, sized(40.F, 20.F));
+				theme.addComponentStyle(UikitComponentNames::colorPickerEyedropper, sized(24.F, 24.F));
 				return theme;
 			}
 
 			void TearDown() override {
+				router.removeObserver(tooltips.get());
+				tooltips->clear();
 				TestWindowManager::uninstall(window);
 				SliderFixture::TearDown();
 			}
@@ -58,8 +68,9 @@ namespace hg::test {
 				SliderFixture::SetUp();
 				// A hidden page moves the focus out, which asks for the window manager
 				TestWindowManager::install(window);
+				router.addObserver(tooltips.get());
 
-				picker = makeColorPicker();
+				picker = makeColorPicker({ .recent = recent, .tooltips = tooltips });
 				::hg::discard = picker->onInputChange(
 					[this](ref<const InputChangeEvent> event_) {
 						sent.emplace_back(Sent { picker->value(), event_.phase });
@@ -112,6 +123,15 @@ namespace hg::test {
 			[[nodiscard]] s32 barY() const {
 				return static_cast<s32>(picker->bar()->getLayoutState().layoutOffset.y) + 14;
 			}
+
+			// Focuses a number, types into it and commits
+			void enter(const u32 index_, const StringView text_) {
+				// A number which kept the focus takes the text behind its own, a new focus selects all
+				router.blur(window);
+				router.focus(window, picker->number(index_));
+				::hg::discard = text(text_);
+				tap(key_code::enter);
+			}
 		};
 
 		void expectNear(ref<const math::dvec3> value_, ref<const math::dvec3> expected_, const f64 error_) {
@@ -124,6 +144,37 @@ namespace hg::test {
 			EXPECT_EQ(value_.x, expected_.x);
 			EXPECT_EQ(value_.y, expected_.y);
 			EXPECT_EQ(value_.z, expected_.z);
+		}
+
+		void expectNumbers(ref<const uikit::ColorPicker> picker_, ref<const math::dvec3> expected_) {
+			for (auto i = 0u; i < 3u; ++i) {
+				SCOPED_TRACE(i);
+				const auto number = picker_.number(i);
+				ASSERT_NE(number, nullptr);
+				EXPECT_EQ(number->value(), expected_[i]);
+			}
+		}
+
+		[[nodiscard]] bool isFocused(ref<const sptr<Widget>> widget_) {
+			return static_cast<bool>(widget_->styleStates() & InteractiveStateFlagBits::eFocus);
+		}
+
+		[[nodiscard]] sptr<Widget> findWidget(
+			ref<const sptr<Widget>> root_,
+			ref<const std::function<bool(ref<const sptr<Widget>>)>> matches_
+		) {
+			if (matches_(root_)) {
+				return root_;
+			}
+
+			if (const auto children = root_->children(); children != nullptr) {
+				for (const auto& child : *children) {
+					if (auto found = findWidget(child, matches_); found != nullptr) {
+						return found;
+					}
+				}
+			}
+			return nullptr;
 		}
 	}
 
@@ -155,24 +206,43 @@ namespace hg::test {
 		enum class Part {
 			eKelvinBar,
 			eHueBar,
-			eArea
+			eArea,
+			eRed,
+			eHue
 		};
 
-		for (const auto part : { Part::eKelvinBar, Part::eHueBar, Part::eArea }) {
+		for (const auto part : { Part::eKelvinBar, Part::eHueBar, Part::eArea, Part::eRed, Part::eHue }) {
 			SCOPED_TRACE(static_cast<s32>(part));
 
-			show(part == Part::eHueBar ? uikit::ColorPickerTab::eHsv : uikit::ColorPickerTab::eTemperature);
-			picker->open(colorOf(0xFFE1BDu));
+			show(
+				part == Part::eRed ? uikit::ColorPickerTab::eRgb :
+				part == Part::eHueBar || part == Part::eHue ? uikit::ColorPickerTab::eHsv :
+				uikit::ColorPickerTab::eTemperature
+			);
+			// The fields start between two bytes, so only the kept copy brings the colour back
+			picker->open(part < Part::eRed ? colorOf(0xFFE1BDu) : colorOf(0xBF8F60u) * 0.99);
 			sent.clear();
 
 			const auto value = picker->value();
-			const auto area = picker->area()->areaPosition();
+			// The RGB tab has neither
+			const auto area = picker->area() != nullptr ? picker->area()->areaPosition() : math::dvec2 {};
 			// The handle of the Kelvin bar follows the tint
-			const auto bar = picker->bar()->position(0u);
+			const auto bar = picker->bar() != nullptr ? picker->bar()->position(0u) : 0.;
+			const auto shown = picker->number(0u) != nullptr ? picker->number(0u)->value() : 0.;
 
 			if (part == Part::eArea) {
 				mouseAt(inArea(20, 20), true);
 				moveTo(inArea(70, 60));
+
+			} else if (part == Part::eRed || part == Part::eHue) {
+				const auto target = part == Part::eRed ? picker->entry() : sptr<Widget> { picker->number(0u) };
+				const auto& layout = target->getLayoutState();
+				const auto at = std::pair {
+					static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x / 2.F),
+					static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y / 2.F)
+				};
+				mouseAt(at, true);
+				moveTo({ at.first + 30, at.second });
 
 			} else {
 				mouseAt({ barX(0.8), barY() }, true);
@@ -186,8 +256,13 @@ namespace hg::test {
 			expectEqual(picker->value(), value);
 			expectEqual(sent.back().value, value);
 			EXPECT_EQ(sent.back().phase, InputChangePhase::eLive);
-			EXPECT_EQ(picker->area()->areaPosition(), area);
-			EXPECT_EQ(picker->bar()->position(0u), bar);
+			if (picker->area() != nullptr) {
+				EXPECT_EQ(picker->area()->areaPosition(), area);
+				EXPECT_EQ(picker->bar()->position(0u), bar);
+			}
+			if (picker->number(0u) != nullptr) {
+				EXPECT_EQ(picker->number(0u)->value(), shown);
+			}
 
 			mouseAt({ 0, 0 }, false);
 		}
@@ -204,7 +279,8 @@ namespace hg::test {
 		EXPECT_EQ(picker->area(), nullptr);
 
 		// The segments change the tab, too
-		const auto tabs = Cast<uikit::SegmentGroup>(picker->entry());
+		const auto layout = picker->children()->front();
+		const auto tabs = Cast<uikit::SegmentGroup>(layout->children()->front());
 		ASSERT_NE(tabs, nullptr);
 		tabs->onChange(0u);
 		runBindings();
@@ -422,6 +498,25 @@ namespace hg::test {
 		mouseAt(inArea(60, 60), false);
 		EXPECT_EQ(sent.size(), 1u);
 		expectEqual(picker->value(), next);
+
+		show(uikit::ColorPickerTab::eRgb);
+		picker->open(colorOf(0xBF8F60u));
+		const auto& layout = picker->entry()->getLayoutState();
+		const auto at = std::pair {
+			static_cast<s32>(layout.layoutOffset.x + layout.layoutSize.x / 2.F),
+			static_cast<s32>(layout.layoutOffset.y + layout.layoutSize.y / 2.F)
+		};
+		sent.clear();
+		mouseAt(at, true);
+		moveTo({ at.first + 30, at.second });
+		ASSERT_FALSE(sent.empty());
+
+		sent.clear();
+		picker->open(next);
+		moveTo({ at.first + 50, at.second });
+		mouseAt({ at.first + 50, at.second }, false);
+		EXPECT_TRUE(sent.empty());
+		expectEqual(picker->value(), next);
 	}
 
 	TEST_F(ColorPicker, ListenerMayChangeThePickerInsideAChange) {
@@ -554,5 +649,330 @@ namespace hg::test {
 				EXPECT_EQ(sent.size(), 1u);
 			}
 		}
+	}
+
+	TEST_F(ColorPicker, NumbersShowTheColour) {
+		// Set before the pages of the numbers are built
+		picker->open(colorOf(0xBF8F60u));
+
+		show(uikit::ColorPickerTab::eRgb);
+		expectNumbers(*picker, { 191., 143., 96. });
+
+		show(uikit::ColorPickerTab::eHsv);
+		expectNumbers(*picker, { 30., 50., 75. });
+
+		picker->open(colorOf(0x336699u));
+		expectNumbers(*picker, { 210., 67., 60. });
+		show(uikit::ColorPickerTab::eRgb);
+		expectNumbers(*picker, { 51., 102., 153. });
+		EXPECT_TRUE(sent.empty());
+	}
+
+	TEST_F(ColorPicker, SameNumberIsNoEdit) {
+		show(uikit::ColorPickerTab::eRgb);
+		picker->open(math::srgbToLinear(math::dvec3 { 127.6, 100.4, 50.2 } / 255.));
+		const auto value = picker->value();
+
+		for (const auto* const typed : { "128", "128.2" }) {
+			SCOPED_TRACE(typed);
+			enter(0u, typed);
+			EXPECT_TRUE(sent.empty());
+			expectEqual(picker->value(), value);
+			EXPECT_EQ(picker->number(0u)->value(), 128.);
+		}
+
+		// Only the typed channel is replaced
+		enter(0u, "129");
+		ASSERT_FALSE(sent.empty());
+		EXPECT_EQ(picker->value().x, math::srgbToLinear(math::dvec3 { 129. / 255. }).x);
+		EXPECT_EQ(picker->value().y, value.y);
+		EXPECT_EQ(picker->value().z, value.z);
+	}
+
+	TEST_F(ColorPicker, TypedNumbersOfHsvKeepTheOthers) {
+		show(uikit::ColorPickerTab::eHsv);
+		picker->open(colorOf(0xBF8F60u));
+		const auto value = picker->value();
+
+		enter(0u, "30");
+		EXPECT_TRUE(sent.empty());
+		expectEqual(picker->value(), value);
+
+		enter(2u, "0");
+		expectEqual(picker->value(), { 0., 0., 0. });
+		// V alone keeps the tint
+		expectNumbers(*picker, { 30., 50., 0. });
+
+		enter(2u, "75");
+		expectNear(picker->value(), value, 1e-2);
+
+		// Dimmed, the channels keep their linear ratios, which a new HSV colour would not
+		enter(2u, "10");
+		expectNear(picker->value(), *math::tintOf(value) * math::srgbToLinear(0.1), 1e-9);
+		enter(2u, "75");
+		enter(0u, "210");
+		expectNumbers(*picker, { 210., 50., 75. });
+	}
+
+	TEST_F(ColorPicker, RecentPicksItsTint) {
+		show(uikit::ColorPickerTab::eHsv);
+		picker->open({ 0., 0., 0. });
+		recent->add(colorOf(0x336699u));
+		tick(window);
+
+		const auto swatch = picker->recents()[0u];
+		ASSERT_TRUE(swatch->color().has_value());
+		// RecentColors keeps the tint
+		const auto tint = math::tintOf(colorOf(0x336699u));
+		expectEqual(*swatch->color(), *tint);
+		EXPECT_FALSE(picker->recents()[1u]->color().has_value());
+
+		// On black no channel changes, the parts still get the tint
+		swatch->onPick(*swatch->color());
+		EXPECT_EQ(sent.size(), 1u);
+		expectNumbers(*picker, { 210., 64., 0. });
+
+		// The value of the colour stays
+		picker->open({ 1., 1., 1. });
+		sent.clear();
+		swatch->onPick(*swatch->color());
+		ASSERT_EQ(sent.size(), 1u);
+		EXPECT_EQ(sent.front().phase, InputChangePhase::eLive);
+		expectNear(picker->value(), *tint, 1e-6);
+	}
+
+	TEST_F(ColorPicker, RecentPicksTheShownColour) {
+		picker->open({ 1., 1., 1. });
+		recent->add(colorOf(0x336699u));
+		tick(window);
+		const auto swatch = picker->recents()[0u];
+
+		// The list moves on before the swatches do
+		recent->add(colorOf(0x993333u));
+		swatch->onPick(*swatch->color());
+		expectNear(picker->value(), *math::tintOf(colorOf(0x336699u)), 1e-6);
+	}
+
+	TEST_F(ColorPicker, OpenDropsTypedText) {
+		for (const auto tab : { uikit::ColorPickerTab::eRgb, uikit::ColorPickerTab::eHsv }) {
+			SCOPED_TRACE(static_cast<s32>(tab));
+			show(tab);
+			picker->open(colorOf(0xBF8F60u));
+			sent.clear();
+
+			router.blur(window);
+			router.focus(window, picker->number(0u));
+			::hg::discard = text("20");
+
+			const auto next = colorOf(0x336699u) * 0.99;
+			picker->open(next);
+			tick(window);
+
+			EXPECT_TRUE(sent.empty());
+			expectEqual(picker->value(), next);
+			EXPECT_EQ(
+				picker->number(0u)->valueText()->getText(),
+				uikit::numberText(picker->number(0u)->value(), uikit::InputFloatPrecision::eF64)
+			);
+		}
+	}
+
+	TEST_F(ColorPicker, OpenDuringANumberScrubSendsNothing) {
+		for (const auto tab : { uikit::ColorPickerTab::eRgb, uikit::ColorPickerTab::eHsv }) {
+			SCOPED_TRACE(static_cast<s32>(tab));
+			show(tab);
+			picker->open(colorOf(0xBF8F60u));
+			picker->number(1u)->scrubBy(20.F, 0u);
+			ASSERT_TRUE(picker->number(1u)->isScrubbing());
+			sent.clear();
+
+			const auto next = colorOf(0x336699u) * 0.99;
+			picker->open(next);
+
+			EXPECT_TRUE(sent.empty());
+			EXPECT_FALSE(picker->number(1u)->isScrubbing());
+			expectEqual(picker->value(), next);
+		}
+	}
+
+	TEST_F(ColorPicker, TabChangeCommitsTypedText) {
+		show(uikit::ColorPickerTab::eRgb);
+		picker->open(colorOf(0xBF8F60u));
+		router.focus(window, picker->number(0u));
+		::hg::discard = text("20");
+
+		show(uikit::ColorPickerTab::eHsv);
+
+		ASSERT_EQ(sent.size(), 1u);
+		EXPECT_EQ(sent.front().phase, InputChangePhase::eLive);
+		EXPECT_EQ(picker->value().x, math::srgbToLinear(math::dvec3 { 20. / 255. }).x);
+	}
+
+	TEST_F(ColorPicker, DropInsideANumberChangeIsSafe) {
+		for (const auto byTab : { false, true }) {
+			SCOPED_TRACE(byTab);
+			picker = makeColorPicker({ .recent = recent, .tooltips = tooltips });
+			::hg::discard = picker->onInputChange(
+				[this](ref<const InputChangeEvent>) {
+					provider->setChild(make_sptr<uikit::VerticalLayout>());
+					picker.reset();
+					return EventResponse::eConsumed;
+				}
+			);
+			provider->setChild(picker);
+			runBindings();
+			show(uikit::ColorPickerTab::eRgb);
+			const auto weak = wptr<uikit::ColorPicker> { picker };
+
+			router.focus(window, picker->number(0u));
+			::hg::discard = text("20");
+			if (byTab) {
+				picker->setTab(uikit::ColorPickerTab::eHsv);
+
+			} else {
+				tap(key_code::enter);
+			}
+
+			EXPECT_TRUE(weak.expired());
+		}
+	}
+
+	TEST_F(ColorPicker, CancelWithoutChangeSendsNothing) {
+		// On black the area stays where it is, and a Kelvin pick changes the tint alone
+		picker->open({ 0., 0., 0. });
+		picker->area()->onMove(picker->area()->areaPosition(), InputChangePhase::eLive);
+		picker->area()->onMove(picker->area()->areaPosition(), InputChangePhase::eCancel);
+		EXPECT_TRUE(sent.empty());
+
+		picker->bar()->onMove(0u, 0.9, InputChangePhase::eLive);
+		picker->bar()->onMove(0u, 0.9, InputChangePhase::eCancel);
+		EXPECT_EQ(sent.size(), 2u);
+	}
+
+	TEST_F(ColorPicker, ChannelsOutsideTheRange) {
+		show(uikit::ColorPickerTab::eRgb);
+
+		const auto cases = std::array {
+			std::pair { 2., "345" },
+			std::pair { -0.1, "-329" },
+			std::pair { -0.001, "-3" },
+			std::pair { -1e-5, "0" }
+		};
+		for (const auto& [channel, shown] : cases) {
+			SCOPED_TRACE(channel);
+			picker->open({ channel, 0.25, 0.5 });
+			tick(window);
+
+			EXPECT_EQ(picker->number(0u)->valueText()->getText(), shown);
+			EXPECT_EQ(picker->number(1u)->valueText()->getText(), "137");
+			EXPECT_EQ(picker->number(2u)->valueText()->getText(), "188");
+
+			enter(1u, "10");
+			EXPECT_EQ(picker->value().x, channel);
+			EXPECT_EQ(picker->value().y, math::srgbToLinear(math::dvec3 { 10. / 255. }).x);
+			EXPECT_EQ(picker->value().z, 0.5);
+		}
+	}
+
+	TEST_F(ColorPicker, SwatchShowsBeforeAndNow) {
+		constexpr auto nan = std::numeric_limits<f64>::quiet_NaN();
+		picker->open({ nan, 0.25, 0.5 });
+		ASSERT_TRUE(picker->before()->color().has_value());
+		expectEqual(*picker->before()->color(), { 0., 0.25, 0.5 });
+
+		picker->open(colorOf(0xBF8F60u));
+		const auto value = picker->value();
+		expectEqual(*picker->before()->color(), value);
+		expectEqual(*picker->now()->color(), value);
+
+		picker->area()->onMove({ 0.25, 0.5 }, InputChangePhase::eCommit);
+
+		ASSERT_NE(picker->value(), value);
+		expectEqual(*picker->before()->color(), value);
+		expectEqual(*picker->now()->color(), picker->value());
+	}
+
+	TEST_F(ColorPicker, TabsKeepOneHeight) {
+		auto theme = pickerTheme(12.F);
+		theme.addComponentStyle(UikitComponentNames::colorPickerPage, sized(200.F, 180.F));
+		useTheme(::hg::move(theme));
+		provider->cascadeContextChange(false);
+		runBindings();
+
+		// The footer is below the page
+		const auto top = picker->before()->getLayoutState().layoutOffset.y;
+		for (const auto tab : { uikit::ColorPickerTab::eRgb, uikit::ColorPickerTab::eHsv }) {
+			show(tab);
+			runBindings();
+			EXPECT_EQ(picker->before()->getLayoutState().layoutOffset.y, top);
+		}
+	}
+
+	TEST_F(ColorPicker, TabOrder) {
+		recent->add(colorOf(0x336699u));
+		show(uikit::ColorPickerTab::eHsv);
+		runBindings();
+
+		router.focus(window, picker->area());
+		const auto stops = std::array {
+			sptr<Widget> { picker->bar()->handle(0u) },
+			sptr<Widget> { picker->number(0u) },
+			sptr<Widget> { picker->number(1u) },
+			sptr<Widget> { picker->number(2u) },
+			sptr<Widget> { picker->recents()[0u] }
+		};
+		for (const auto& stop : stops) {
+			tap(key_code::tab);
+			EXPECT_TRUE(isFocused(stop));
+		}
+
+		// Past the empty recent colours and the eyedropper, over the tabs to the area again
+		tap(key_code::tab);
+		tap(key_code::tab);
+		EXPECT_TRUE(isFocused(picker->area()));
+	}
+
+	TEST_F(ColorPicker, HiddenPageTakesNoFocus) {
+		show(uikit::ColorPickerTab::eRgb);
+		runBindings();
+		const auto hidden = std::array {
+			picker->entry(),
+			sptr<Widget> { picker->number(0u) }
+		};
+		show(uikit::ColorPickerTab::eHsv);
+		runBindings();
+
+		router.focus(window, picker->area());
+		for (auto i = 0; i < 16; ++i) {
+			tap(key_code::tab);
+			for (const auto& widget : hidden) {
+				EXPECT_FALSE(isFocused(widget));
+			}
+		}
+	}
+
+	TEST_F(ColorPicker, EyedropperSaysWhy) {
+		const auto button = findWidget(
+			picker,
+			[](ref<const sptr<Widget>> widget_) { return Cast<uikit::ActionButton>(widget_) != nullptr; }
+		);
+		ASSERT_NE(button, nullptr);
+		EXPECT_FALSE(Cast<uikit::ActionButton>(button)->isEnabled());
+
+		const auto& layout = button->getLayoutState();
+		::hg::discard = move(layout.layoutOffset.x + 5.F, layout.layoutOffset.y + 5.F);
+		const auto start = std::chrono::steady_clock::time_point {} + std::chrono::seconds { 1000 };
+		tooltips->tick(start);
+		tooltips->tick(start + std::chrono::milliseconds { 500 });
+		ASSERT_TRUE(tooltips->isOpen());
+
+		const auto reason = findWidget(
+			window,
+			[](ref<const sptr<Widget>> widget_) {
+				const auto text = Cast<uikit::Text>(widget_);
+				return text != nullptr && text->getText() == "Not available yet.";
+			}
+		);
+		EXPECT_NE(reason, nullptr);
 	}
 }

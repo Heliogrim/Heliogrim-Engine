@@ -3,6 +3,7 @@
 #include "ColorPickerOptions.hpp"
 #include "ColorPickerTab.hpp"
 #include "PickedColor.hpp"
+#include "RecentColors.hpp"
 
 #if not defined(HG_MODULE_INTERFACE_UNIT)
 import Engine.Common;
@@ -12,8 +13,12 @@ import std;
 
 namespace hg::engine::reflow::uikit {
 	class ColorArea;
+	class ColorSwatch;
+	class InputFloat;
 	class SegmentGroup;
+	class SliderField;
 	class SliderTrack;
+	class VerticalLayout;
 
 	/**
 	 * Picks a linear colour, 0..1, with a colour area, a bar and tabs. Every change by the user sends eLive.
@@ -29,10 +34,14 @@ namespace hg::engine::reflow::uikit {
 		using value_type = math::dvec3;
 
 	private:
-		// Built at the first show of its tab, the RGB one stays empty
+		// Built at the first show of its tab
 		struct Page {
 			SharedPtr<ColorArea> area {};
 			SharedPtr<SliderTrack> bar {};
+			// R, G and B, each the owner of one of numbers
+			std::array<SharedPtr<SliderField>, 3uz> sliders {};
+			// R, G, B or H, S, V
+			std::array<SharedPtr<InputFloat>, 3uz> numbers {};
 		};
 
 	public:
@@ -52,6 +61,11 @@ namespace hg::engine::reflow::uikit {
 		SharedPtr<SegmentGroup> _tabs;
 		// Indexed by ColorPickerTab
 		std::array<Page, 3uz> _pages;
+		SharedPtr<ColorSwatch> _beforeSwatch;
+		SharedPtr<ColorSwatch> _nowSwatch;
+		std::array<SharedPtr<ColorSwatch>, RecentColors::capacity> _recentSwatches;
+		// The revision of the recent colours which the swatches show
+		u32 _recentRevision;
 		bool _focusWaits;
 
 	public:
@@ -71,6 +85,15 @@ namespace hg::engine::reflow::uikit {
 		[[nodiscard]] SharedPtr<ColorArea> area() const noexcept;
 
 		[[nodiscard]] SharedPtr<SliderTrack> bar() const noexcept;
+
+		// R, G, B or H, S, V of the current tab, null while it is not built and in Temperature
+		[[nodiscard]] SharedPtr<InputFloat> number(const u32 index_) const noexcept;
+
+		[[nodiscard]] SharedPtr<ColorSwatch> before() const noexcept;
+
+		[[nodiscard]] SharedPtr<ColorSwatch> now() const noexcept;
+
+		[[nodiscard]] ref<const std::array<SharedPtr<ColorSwatch>, RecentColors::capacity>> recents() const noexcept;
 
 		// The part which takes the focus first, null while its page is not built
 		[[nodiscard]] SharedPtr<Widget> entry() const noexcept;
@@ -92,6 +115,15 @@ namespace hg::engine::reflow::uikit {
 
 		[[nodiscard]] SharedPtr<Widget> buildPage(const ColorPickerTab tab_);
 
+		// R, G and B, one above the other
+		void buildSliders(ref<const SharedPtr<VerticalLayout>> layout_);
+
+		// H, S and V in one row
+		void buildNumbers(ref<const SharedPtr<VerticalLayout>> layout_);
+
+		// Before and now, the recent colours and the eyedropper, below every page
+		[[nodiscard]] SharedPtr<Widget> buildFooter();
+
 		// Waits for the next tick while entry() is not there
 		void focusNow();
 
@@ -102,12 +134,20 @@ namespace hg::engine::reflow::uikit {
 		// A key on a bar, which leaves the handle to its owner
 		void keyBar(const ColorPickerTab tab_, const f64 position_);
 
+		void onSliderField(const u32 index_, const InputChangePhase phase_);
+
+		void onNumber(const u32 index_, const InputChangePhase phase_);
+
+		void onRecent(const u32 index_, ref<const math::dvec3> color_);
+
 		void change(const ptr<const Widget> part_, const InputChangePhase phase_, FnRef<void()> apply_);
 
 		void cancelParts();
 
 		// Shows the picked colour in every built part but skip_
 		void writeParts(const ptr<const Widget> skip_);
+
+		void writeRecents();
 
 		void emit(const InputChangePhase phase_);
 	};
