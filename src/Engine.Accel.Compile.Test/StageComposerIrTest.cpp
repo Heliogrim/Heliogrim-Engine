@@ -14,6 +14,7 @@ import Engine.Accel.Lang;
 import Engine.Accel.Pipeline;
 import Engine.Accel.Storage;
 import Engine.Common;
+import Engine.Diagnostics;
 import Engine.Graphics;
 import Engine.Logging;
 import vulkan;
@@ -43,6 +44,61 @@ namespace AccelCompile {
 			}
 			return result;
 		}
+
+		/* warnings as the emitter leaves them in a lowered stage */
+		[[nodiscard]] Intermediate loweredWithWarnings() {
+			auto lowered = Intermediate {};
+			lowered.warnings.emplace_back(
+				Diagnostic::warning(hg::engine::accel::lang::codes::asl("internal-spirv-optimize"), "synthetic")
+			);
+			lowered.warnings.emplace_back(Diagnostic::warning(hg::engine::accel::lang::codes::asl("toggle-override"), "second"));
+			return lowered;
+		}
+
+		/* puts the log file into a fresh directory, the logger opens it below the working directory */
+		class LogDirectory {
+		public:
+			/* delegates, so that the destructor restores even if the body throws */
+			LogDirectory() :
+				LogDirectory(std::filesystem::current_path()) {
+				std::filesystem::create_directories(_directory);
+				std::filesystem::current_path(_directory);
+				Logger::destroy();
+				Logger::setup();
+			}
+
+			LogDirectory(ref<const LogDirectory>) = delete;
+
+			~LogDirectory() {
+				auto ignored = std::error_code {};
+				std::filesystem::current_path(_previous, ignored);
+				try {
+					/* the other tests of this binary rely on a logger */
+					Logger::destroy();
+					Logger::setup();
+					std::filesystem::remove_all(_directory, ignored);
+				} catch (...) {
+					ADD_FAILURE() << "could not restore the logger";
+				}
+			}
+
+		private:
+			explicit LogDirectory(std::filesystem::path previous_) :
+				_previous(std::move(previous_)),
+				_directory(
+					std::filesystem::temp_directory_path() /
+					std::format("hg-lowering-log-{}", std::chrono::steady_clock::now().time_since_epoch().count())
+				) {}
+
+		private:
+			std::filesystem::path _previous;
+			std::filesystem::path _directory;
+
+		public:
+			[[nodiscard]] std::filesystem::path logs() const {
+				return _directory / "logs";
+			}
+		};
 
 		constexpr auto profileSource =
 			"@input (mode = bind, id = \"camera\", class = uniform) block camera { f32vec4 tint; };\n"
@@ -249,6 +305,51 @@ namespace AccelCompile {
 		auto cache = VariantCache {};
 		const auto derivat = composeStageIr(stage, EffectProfile {}, TestSpecification { {} }, StageFlagBits::eFragment, cache);
 		EXPECT_TRUE(derivat.has_value());
+	}
+
+	TEST(StageIrTest, LoweringWarningsReachTheSink) {
+		const auto lowered = loweredWithWarnings();
+		auto sink = hg::engine::diag::CollectingSink {};
+		reportLoweringWarnings(lowered, "light_cull", sink);
+
+		ASSERT_EQ(sink.items().size(), 2uLL);
+		EXPECT_FALSE(sink.hasErrors());
+		EXPECT_EQ(sink.items().front().code()->key, "internal-spirv-optimize");
+		ASSERT_FALSE(sink.items().back().notes().empty());
+		EXPECT_EQ(sink.items().back().notes().back(), "while lowering shader 'light_cull'");
+		ASSERT_EQ(lowered.warnings.size(), 2uLL);
+		EXPECT_TRUE(lowered.warnings.front().notes().empty());
+		EXPECT_TRUE(lowered.warnings.back().notes().empty());
+	}
+
+	TEST(StageIrTest, LoweringWithoutWarningsReportsNothing) {
+		auto sink = hg::engine::diag::CollectingSink {};
+		reportLoweringWarnings(Intermediate {}, "light_cull", sink);
+		EXPECT_TRUE(sink.items().empty());
+	}
+
+	TEST(StageIrTest, LoweringWarningReachesTheLog) {
+		const auto log = LogDirectory {};
+
+		auto sink = hg::engine::diag::LogSink {};
+		reportLoweringWarnings(loweredWithWarnings(), "light_cull", sink);
+		/* an error flushes the file */
+		Logger::error("lowering log end");
+
+		/* the logger is async; a line that never arrives fails instead of hanging */
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds { 30 };
+		auto text = std::string {};
+		while (not text.contains("lowering log end") && std::chrono::steady_clock::now() < deadline) {
+			std::this_thread::yield();
+			text.clear();
+			for (const auto& entry : std::filesystem::directory_iterator { log.logs() }) {
+				auto file = std::ifstream { entry.path() };
+				text.append(std::istreambuf_iterator<char> { file }, std::istreambuf_iterator<char> {});
+			}
+		}
+
+		EXPECT_TRUE(text.contains("synthetic")) << text;
+		EXPECT_TRUE(text.contains("light_cull")) << text;
 	}
 
 	TEST(StageIrTest, TargetSymbolsSliceOutputs) {

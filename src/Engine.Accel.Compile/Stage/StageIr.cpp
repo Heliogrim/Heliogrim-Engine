@@ -7,6 +7,7 @@
 import Engine.Accel.Lang;
 import Engine.Accel.Pipeline;
 import Engine.Common;
+import Engine.Diagnostics;
 import Engine.Graphics;
 import Engine.Logging;
 
@@ -39,6 +40,19 @@ namespace {
 	);
 
 	[[nodiscard]] bool usesMaterial(ref<const Vector<ptr<const Module>>> modules_, ref<const Module> material_);
+}
+
+void hg::engine::accel::reportLoweringWarnings(
+	ref<const Intermediate> lowered_,
+	const StringView shader_,
+	ref<engine::diag::DiagnosticSink> sink_
+) {
+
+	for (const auto& warning : lowered_.warnings) {
+		auto logged = engine::diag::Diagnostic { warning };
+		logged.addNote("while lowering shader '" + String { shader_ } + "'");
+		sink_.emit(std::move(logged));
+	}
 }
 
 Result<smr<const hg::engine::accel::lang::ir::Resolved>, Diagnostics> hg::engine::accel::resolveStageIr(
@@ -344,6 +358,9 @@ Result<Vector<smr<StageDerivat>>, Diagnostics> hg::engine::accel::composePipelin
 					failure = std::move(stage).error();
 					return {};
 				}
+
+				auto sink = engine::diag::LogSink {};
+				reportLoweringWarnings(stage.value(), resolved[idx]->mod.name, sink);
 				lowered.emplace_back(std::move(stage).value());
 			}
 
