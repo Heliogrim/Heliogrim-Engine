@@ -96,4 +96,30 @@ namespace hg::test {
 		set.limits.maxDescriptorSetStorageBuffers = 19uL;
 		EXPECT_TRUE(set.rejectsNaming("maxDescriptorSetStorageBuffers"));
 	}
+
+	TEST(DeviceRequirements, SubgroupOperationBitsMapToTheirMember) {
+		const auto supportOf = [](const vk::SubgroupFeatureFlagBits operation_) {
+			vk::PhysicalDeviceVulkan11Properties v11 {};
+			v11.subgroupSupportedOperations = operation_;
+			const auto support = subgroupSupportOf(v11);
+			EXPECT_FALSE(support.compute);
+			EXPECT_FALSE(support.maximalReconvergence);
+			return std::array { support.vote, support.ballot, support.arithmetic };
+		};
+
+		EXPECT_EQ(supportOf(vk::SubgroupFeatureFlagBits::eVote), (std::array { true, false, false }));
+		EXPECT_EQ(supportOf(vk::SubgroupFeatureFlagBits::eBallot), (std::array { false, true, false }));
+		EXPECT_EQ(supportOf(vk::SubgroupFeatureFlagBits::eArithmetic), (std::array { false, false, true }));
+	}
+
+	TEST(DeviceRequirements, SubgroupComputeFollowsTheSupportedStages) {
+		vk::PhysicalDeviceVulkan11Properties v11 {};
+		v11.subgroupSupportedStages = vk::ShaderStageFlagBits::eFragment;
+		EXPECT_FALSE(subgroupSupportOf(v11).compute);
+
+		v11.subgroupSupportedStages = vk::ShaderStageFlagBits::eCompute;
+		const auto support = subgroupSupportOf(v11);
+		EXPECT_TRUE(support.compute);
+		EXPECT_FALSE(support.vote or support.ballot or support.arithmetic or support.maximalReconvergence);
+	}
 }

@@ -120,6 +120,7 @@ namespace vk {
 	struct CommandBufferSubmitInfo;
 	struct PhysicalDeviceFeatures;
 	struct PhysicalDeviceLimits;
+	struct PhysicalDeviceVulkan11Properties;
 	struct PhysicalDeviceVulkan12Features;
 	struct PhysicalDeviceVulkan12Properties;
 	struct SemaphoreSubmitInfo;

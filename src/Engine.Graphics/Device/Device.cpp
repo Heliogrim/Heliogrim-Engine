@@ -103,6 +103,17 @@ Opt<String> hg::engine::graphics::checkDeviceRequirements(
 	return None;
 }
 
+SubgroupSupport hg::engine::graphics::subgroupSupportOf(ref<const vk::PhysicalDeviceVulkan11Properties> v11_) noexcept {
+	const auto operations = v11_.subgroupSupportedOperations;
+	return SubgroupSupport {
+		.compute = static_cast<bool>(v11_.subgroupSupportedStages & vk::ShaderStageFlagBits::eCompute),
+		.vote = static_cast<bool>(operations & vk::SubgroupFeatureFlagBits::eVote),
+		.ballot = static_cast<bool>(operations & vk::SubgroupFeatureFlagBits::eBallot),
+		.arithmetic = static_cast<bool>(operations & vk::SubgroupFeatureFlagBits::eArithmetic),
+		.maximalReconvergence = false
+	};
+}
+
 Device::Device(cref<Application> application_, const ptr<Surface> surface_) noexcept :
 	_alloc(nullptr),
 	_computeQueue(nullptr),
@@ -254,10 +265,16 @@ void Device::setup() {
 	}
 
 	{
-		auto chain = vk::StructureChain<vk::PhysicalDeviceProperties2, vk::PhysicalDeviceVulkan13Properties> {};
+		auto chain = vk::StructureChain<
+			vk::PhysicalDeviceProperties2,
+			vk::PhysicalDeviceVulkan11Properties,
+			vk::PhysicalDeviceVulkan13Properties
+		> {};
 		vk::PhysicalDevice { _physicalDevice }.getProperties2(&chain.get<vk::PhysicalDeviceProperties2>());
 		_maxBufferSize = chain.get<vk::PhysicalDeviceVulkan13Properties>().maxBufferSize;
 		_limits = make_uptr<vk::PhysicalDeviceLimits>(chain.get<vk::PhysicalDeviceProperties2>().properties.limits);
+
+		_subgroupSupport = subgroupSupportOf(chain.get<vk::PhysicalDeviceVulkan11Properties>());
 	}
 
 	{
@@ -601,6 +618,10 @@ u64 Device::maxBufferSize() const noexcept {
 
 ref<const vk::PhysicalDeviceLimits> Device::limits() const noexcept {
 	return *_limits;
+}
+
+ref<const SubgroupSupport> Device::subgroupSupport() const noexcept {
+	return _subgroupSupport;
 }
 
 nmpt<memory::GlobalPooledAllocator> Device::allocator() const noexcept {
